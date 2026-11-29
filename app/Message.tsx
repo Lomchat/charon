@@ -23,6 +23,8 @@ import { formatMessageTime, useTodayStart } from './messageTime';
 import { findTextLinks, messageFileTarget, remarkCodeUrls, remarkFilePaths } from './messageLinks';
 import type { MessageFileTarget } from './messageLinks';
 import { rehypeTrimBlockEdges } from './rehypeTrimBlockEdges';
+import { hasMathDelimiters, MATH_REMARK_PLUGINS, mathCodeKind } from './markdownMath';
+import MathFormula from './MathFormula';
 import { openTab as openWorkspaceTab } from './tabStore';
 import { revealLine, revealView } from './revealLine';
 import { peerRequestTarget } from './peerMessageLinks';
@@ -57,7 +59,8 @@ const MermaidDiagram = dynamic(() => import('./MermaidDiagram'), {
 });
 export const MARKDOWN_REHYPE_PLUGINS: NonNullable<React.ComponentProps<typeof ReactMarkdown>['rehypePlugins']> = [
   rehypeTrimBlockEdges,
-  [rehypeHighlight, { detect: true, ignoreMissing: true }],
+  // `math` = a `$$` display or a ```math fence: CodeBlock draws it, never hljs.
+  [rehypeHighlight, { detect: true, ignoreMissing: true, plainText: ['math'] }],
 ];
 // An `http:` image on the `https:` hub is mixed content: the browser upgrades it
 // to https and, when the host speaks only plain HTTP, draws a broken icon. A
@@ -76,8 +79,16 @@ export function MarkdownImage({ src, alt, ...props }: React.ComponentProps<'img'
   return <img {...props} src={src} alt={alt ?? ''} />;
 }
 
+// Inline math (`markdownMath.ts`) arrives as a classed `code`; any other code
+// renders as it always did.
+function MarkdownCode({ node, ...props }: React.ComponentProps<'code'> & { node?: unknown }) {
+  const math = mathCodeKind(props.className);
+  return math ? <MathFormula tex={hastText(node)} display={math === 'display'} /> : <code {...props} />;
+}
+
 export const MARKDOWN_COMPONENTS: NonNullable<React.ComponentProps<typeof ReactMarkdown>['components']> = {
   pre: CodeBlock,
+  code: MarkdownCode,
   img: ({ node: _node, ...props }) => <MarkdownImage {...props} />,
   table: ({ node: _node, ...props }) => (
     <div className="md-table-scroll" role="region" aria-label="Scrollable table" tabIndex={0}>
@@ -381,11 +392,16 @@ export const MessageMarkdown = memo(function MessageMarkdown({ content, vpsId, c
   content: string; vpsId?: string; cwd?: string | null;
 }) {
   // Bare paths become explorer links too — only where a VPS can open them.
+  // Math parsing only for a text that holds a delimiter (markdownMath.ts).
+  const math = hasMathDelimiters(content);
   const remarkPlugins = useMemo<NonNullable<React.ComponentProps<typeof ReactMarkdown>['remarkPlugins']>>(
-    () => (vpsId
-      ? [...MARKDOWN_REMARK_PLUGINS, [remarkFilePaths, { accept: (href: string) => !!messageFileTarget(href, vpsId, cwd) }]]
-      : MARKDOWN_REMARK_PLUGINS),
-    [vpsId, cwd],
+    () => {
+      const plugins: NonNullable<React.ComponentProps<typeof ReactMarkdown>['remarkPlugins']> = vpsId
+        ? [...MARKDOWN_REMARK_PLUGINS, [remarkFilePaths, { accept: (href: string) => !!messageFileTarget(href, vpsId, cwd) }]]
+        : MARKDOWN_REMARK_PLUGINS;
+      return math ? [...plugins, ...MATH_REMARK_PLUGINS] : plugins;
+    },
+    [vpsId, cwd, math],
   );
   const urlTransform = useCallback<NonNullable<React.ComponentProps<typeof ReactMarkdown>['urlTransform']>>(
     (url, key) => key === 'href' && messageFileTarget(url, vpsId, cwd) ? url : defaultUrlTransform(url),
@@ -1087,7 +1103,9 @@ function CopyMessageButton({ content }: { content: string }) {
 // long line.
 function CodeBlock({ node, children, ...props }: React.ComponentPropsWithoutRef<'pre'> & { node?: unknown }) {
   const text = hastText(node);
-  const mermaid = hastCodeLanguage(node) === 'mermaid';
+  const language = hastCodeLanguage(node);
+  if (language === 'math') return <MathFormula tex={text} display />;
+  const mermaid = language === 'mermaid';
   return (
     <div className={`code-block${mermaid ? ' mermaid-block' : ''}`}>
       {mermaid ? <MermaidDiagram source={text} /> : <pre {...props}>{children}</pre>}
