@@ -155,6 +155,7 @@ async def _run_probe(account_id: str) -> dict[str, Any]:
                     os.close(fd)
                 except OSError:
                     pass
+    _prune_logs(probe)
     if not isinstance(payload, dict) or not isinstance(payload.get("quota"), dict):
         return {"ok": False, "reason": "no_quota", "error": "agy reported no quota (signed out, or no network)"}
     buckets: dict[str, Any] = {}
@@ -167,6 +168,22 @@ async def _run_probe(account_id: str) -> dict[str, Any]:
         if isinstance(payload.get(src), str) and payload[src]:
             result[dst] = payload[src]
     return result
+
+
+def _prune_logs(probe: Path, keep: int = 5) -> None:
+    """Each TUI run leaves a log (and maybe a crash report): keep the newest."""
+    app = probe / "home" / ".gemini" / rt.APP_DIR
+    for sub in ("log", "crashes"):
+        try:
+            files = sorted((p for p in (app / sub).iterdir() if p.is_file()),
+                           key=lambda p: p.stat().st_mtime, reverse=True)
+        except OSError:
+            continue
+        for old in files[keep:]:
+            try:
+                old.unlink()
+            except OSError:
+                pass
 
 
 async def read_quota(params: dict[str, Any]) -> dict[str, Any]:

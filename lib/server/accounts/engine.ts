@@ -1,4 +1,5 @@
 import 'server-only';
+import { networkInterfaces } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { db, providerAccounts, vps as vpsTable } from '@/lib/db';
@@ -308,10 +309,17 @@ async function pollCursorAgentLogin(a: Attempt): Promise<void> {
 // Antigravity: `agy acp --login` on a connected VPS with the runtime, in a
 // throwaway home; the token comes back to the hub and the box keeps nothing.
 function agyCapableVpsIds(): string[] {
-  return db.select().from(vpsTable).all().map((v) => v.id).filter((id) => {
-    const client = getAgentClientForVpsId(id);
-    return client.status === 'connected' && !!client.hello?.antigravity_available && !!client.hello?.global_accounts;
-  });
+  // The hub's own box first: the quota probe starts an agy every reading, and
+  // a customer's VPS should not pay for it while the hub's can.
+  const local = new Set(['127.0.0.1', 'localhost', '::1', ...Object.values(networkInterfaces())
+    .flatMap((list) => (list ?? []).map((a) => a.address))]);
+  return db.select().from(vpsTable).all()
+    .filter((v) => {
+      const client = getAgentClientForVpsId(v.id);
+      return client.status === 'connected' && !!client.hello?.antigravity_available && !!client.hello?.global_accounts;
+    })
+    .sort((a, b) => Number(local.has(b.ip)) - Number(local.has(a.ip)))
+    .map((v) => v.id);
 }
 
 function agyCapableVps(): string | null {

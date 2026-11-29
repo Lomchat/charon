@@ -25,6 +25,7 @@ import asyncio
 import json
 import os
 import re
+import sqlite3
 import time
 import traceback
 import uuid
@@ -257,6 +258,52 @@ def _project_item(n: int, item: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+# The session log's error step (CORTEX_STEP_TYPE_ERROR_MESSAGE): its payload
+# leads with the harness's rendering of the Google API error.
+_ERROR_STEP_TYPE = 17
+_API_ERROR = re.compile(r"Error (\d{3}), Message: ((?:(?!, Status: |Error \d{3}, Message: ).)+), Status: ([A-Z_]+|\d{3}[^,\n]*)", re.S)
+_STATUS_ERROR = re.compile(r"(?<![A-Z_])([A-Z_]+) \(code (\d{3})\): ([^\x00-\x1f]+)")
+_QUOTA_EXHAUSTED = re.compile(r"\breason:QUOTA_EXHAUSTED\b")
+_RESET_STAMP = re.compile(r"\bquotaResetTimeStamp:([^\s\]]+)")
+_RESET_DELAY = re.compile(r"\b(?:quotaResetDelay|retryDelay):((?:\d+(?:\.\d+)?(?:ns|us|µs|ms|h|m|s))+)(?=[\s\]])")
+_RESETS_IN = re.compile(r"\bResets in ((?:\d+(?:\.\d+)?(?:ns|us|µs|ms|h|m|s))+)(?!\w|\.\d)")
+_GO_DURATION = re.compile(r"(\d+(?:\.\d+)?)(ns|us|µs|ms|h|m|s)")
+_GO_UNIT_S = {"ns": 1e-9, "us": 1e-6, "µs": 1e-6, "ms": 1e-3, "s": 1, "m": 60, "h": 3600}
+
+
+def _reset_from(text: str) -> Optional[int]:
+    """The quota's reset, unix seconds: a stamp, else a delay from now."""
+    m = _RESET_STAMP.search(text)
+    if m:
+        try:
+            from datetime import datetime
+            return int(datetime.fromisoformat(m.group(1).replace("Z", "+00:00")).timestamp())
+        except ValueError:
+            pass
+    m = _RESET_DELAY.search(text) or _RESETS_IN.search(text)
+    if not m:
+        return None
+    seconds = sum(float(n) * _GO_UNIT_S[u] for n, u in _GO_DURATION.findall(m.group(1)))
+    return int(time.time() + seconds) if seconds > 0 else None
+
+
+def _classify_failure(text: str, reason: str) -> tuple[str, str, Optional[int]]:
+    """An error step's payload (or a bare `refusal`) → (kind, message, reset)."""
+    api = _API_ERROR.search(text)
+    http, message, status = (api.group(1), api.group(2).strip(), api.group(3)) if api else (None, None, None)
+    if api is None:
+        m = _STATUS_ERROR.search(text)
+        if m:
+            http, message, status = m.group(2), m.group(3).strip(), m.group(1)
+    if reason == "refusal" or _QUOTA_EXHAUSTED.search(text):
+        return "rate_limit", "You have reached your Antigravity quota for this period.", _reset_from(text)
+    if http == "429" or status == "RESOURCE_EXHAUSTED":
+        return "rate_limit", message or "Antigravity is rate limited.", _reset_from(text)
+    if http in ("401", "403") and status in ("UNAUTHENTICATED", "PERMISSION_DENIED") and _is_auth_text(text):
+        return "authentication_failed", message or "Antigravity's Google sign-in was refused.", None
+    return "turn_failed", (message or "Antigravity stopped this turn because of an error.")[:2000], None
+
+
 def _is_auth_text(text: str) -> bool:
     lowered = text.lower()
     return any(s in lowered for s in (
@@ -352,6 +399,7 @@ class AntigravitySession:
         self._children: dict[str, dict[str, Any]] = {}
         self._launches: list[dict[str, Any]] = []
         self._child_watch: Optional[asyncio.Task] = None
+        self._turn_step_start = -1
 
     # ── plumbing ────────────────────────────────────────────────────────────
 
@@ -688,6 +736,8 @@ class AntigravitySession:
                             name=f"antigravity-prompt-{self.session_id}-{seq}")
 
     def _open_turn(self, *, peer_request_id: Optional[str] = None, unprompted: bool = False) -> None:
+        # Where this turn's steps start in the session log (`_turn_failure`).
+        self._turn_step_start = self._last_step_index()
         self._cancel_quiet()
         self._turn_open = True
         self._unprompted = unprompted
@@ -740,11 +790,60 @@ class AntigravitySession:
         reason = str(result.get("stopReason") or "end_turn")
         if reason == "cancelled":
             self._end_turn(subtype="cancelled")
-        elif reason == "refusal":
-            self._emit("turn_error", kind="refusal")
-            self._end_turn(subtype="error", stop_reason=reason)
-        else:
+            return
+        # agy reports a failed API call (quota, 5xx, 429) as a chat message and
+        # `end_turn`; the proof is the error step its session log ends the
+        # turn with. A `refusal` is how it maps an exhausted quota.
+        failure = await self._turn_failure(reason)
+        if failure is None:
             self._end_turn(stop_reason=reason)
+            return
+        kind, message, reset_at = failure
+        if reset_at is not None:
+            self._emit("rate_limit", status="rejected", resets_at=reset_at)
+        self._emit("error", msg=message, fatal=False)
+        self._emit("turn_error", kind=kind)
+        self._end_turn(subtype="error", stop_reason=reason)
+
+    def _conversation_db(self) -> Optional[Path]:
+        if self._home is None or not self.claude_session_id or not _NATIVE_ID.fullmatch(self.claude_session_id):
+            return None
+        return self._home / rt.APP_DIR / "conversations" / f"{self.claude_session_id}.db"
+
+    def _read_steps(self, query: str, args: tuple) -> Any:
+        """One read-only query on the session's log; None when unreadable."""
+        path = self._conversation_db()
+        if path is None or not path.is_file():
+            return None
+        try:
+            db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=0.2)
+        except sqlite3.Error:
+            return None
+        try:
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='steps'").fetchone() is None:
+                return None
+            return db.execute(query, args).fetchone()
+        except sqlite3.Error:
+            return None
+        finally:
+            db.close()
+
+    def _last_step_index(self) -> int:
+        row = self._read_steps("SELECT max(idx) FROM steps", ())
+        return row[0] if row and isinstance(row[0], int) else -1
+
+    async def _turn_failure(self, reason: str) -> Optional[tuple[str, str, Optional[int]]]:
+        """(turn_error kind, message, reset unix s) when this turn failed."""
+        row = await asyncio.to_thread(
+            self._read_steps,
+            "SELECT step_type, substr(step_payload, 1, 16384) FROM steps WHERE idx > ? ORDER BY idx DESC LIMIT 1",
+            (self._turn_step_start,))
+        text = ""
+        if row and row[0] == _ERROR_STEP_TYPE and isinstance(row[1], (bytes, bytearray, str)):
+            text = row[1].decode("utf-8", "replace") if not isinstance(row[1], str) else row[1]
+        elif reason != "refusal":
+            return None
+        return _classify_failure(text, reason)
 
     def _emit_usage(self, usage: dict[str, Any]) -> None:
         def num(key: str) -> int:

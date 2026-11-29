@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from charon_agent import antigravity_runtime as rt
-from charon_agent.antigravity_session import AntigravitySession
+from charon_agent.antigravity_session import AntigravitySession, _classify_failure
 
 FAKE = os.path.join(os.path.dirname(__file__), 'fixtures', 'fake_agy.py')
 
@@ -78,6 +78,25 @@ class AntigravitySessionTest(unittest.IsolatedAsyncioTestCase):
         result = self.of('tool_result')[0]
         self.assertEqual((result['content'], result['is_error']), ('file.txt\n', False))
         self.assertIn('allowed', ''.join(e['delta'] for e in self.of('assistant_text')))
+
+
+class AntigravityFailureTest(unittest.TestCase):
+    """agy reports an exhausted quota as chat text + `end_turn`: only the error
+    step's payload (or a `refusal`) says so. Missed, a limited session looks
+    finished and never waits for its reset."""
+
+    def test_quota_and_api_errors(self):
+        self.assertEqual(_classify_failure('', 'refusal')[0], 'rate_limit')
+        kind, _, reset = _classify_failure(
+            'RESOURCE_EXHAUSTED (code 429): Quota exhausted. Resets in 4m42s.', 'end_turn')
+        self.assertEqual(kind, 'rate_limit')
+        self.assertAlmostEqual(reset, int(__import__('time').time()) + 282, delta=5)
+        kind, _, reset = _classify_failure(
+            'Error 429, Message: over quota, Status: RESOURCE_EXHAUSTED '
+            '[reason:QUOTA_EXHAUSTED quotaResetTimeStamp:2030-01-01T00:00:00Z]', 'end_turn')
+        self.assertEqual((kind, reset), ('rate_limit', 1893456000))
+        self.assertEqual(_classify_failure('Error 503, Message: overloaded, Status: UNAVAILABLE', 'end_turn')[:2],
+                         ('turn_failed', 'overloaded'))
 
 
 if __name__ == '__main__':
