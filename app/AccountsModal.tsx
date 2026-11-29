@@ -6,6 +6,8 @@ import { PROVIDERS, SESSION_PROVIDERS, type SessionProvider } from '@/lib/sessio
 import { providerName } from '@/lib/providerText';
 import { apiErrorText, loginDaysLeft, providerAccountLabel, LOGIN_EXPIRY_WARN_DAYS, type ProviderAccount } from '@/lib/providerAccounts';
 import AgentLogo from './AgentLogo';
+import Switch from './Switch';
+import { IconEye } from './icons';
 import { UsageRings } from './UsageMeter';
 import { refreshAccounts, useAccounts } from './accountsStore';
 
@@ -76,6 +78,9 @@ function AccountRow({ account: a, usage, canUp, canDown, onMove, onLogin }: {
   const [name, setName] = useState(a.name);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The switch moves at once; the row's own value takes over once the PATCH
+  // settled and the list was re-read (a failure falls back to it).
+  const [alwaysShow, setAlwaysShow] = useState<boolean | null>(null);
   const label = providerAccountLabel(providerName(a.provider), a);
   const days = loginDaysLeft(a);
   const ending = days != null && days <= LOGIN_EXPIRY_WARN_DAYS;
@@ -122,6 +127,14 @@ function AccountRow({ account: a, usage, canUp, canDown, onMove, onLogin }: {
               onBlur={() => setConfirmRemove(false)} autoFocus>Confirm remove</button>
           : <button type="button" className="wiz-btn ghost" onClick={() => setConfirmRemove(true)}>Remove</button>}
       </div>
+      <label className="accounts-pin" title="Always in the header, even with no session running">
+        <IconEye />
+        <Switch size="sm" label="Always in the header" checked={alwaysShow ?? a.alwaysShow}
+          onChange={(next) => {
+            setAlwaysShow(next);
+            void run(() => api.setAccountAlwaysShow(a.id, next)).finally(() => setAlwaysShow(null));
+          }} />
+      </label>
     </div>
   );
 }

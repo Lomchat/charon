@@ -21,6 +21,8 @@ export type ProviderAccount = {
   loginExpiresAt: number | null;
   lastRefreshAt: number | null;
   createdAt: number;
+  /** Its header button shows even with no live session (lib/accountGroups.ts). */
+  alwaysShow: boolean;
 };
 
 /** "Claude 2 · Perso" style: the user's name when given, else the login's

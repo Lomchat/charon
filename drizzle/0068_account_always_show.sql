@@ -1,0 +1,1 @@
+ALTER TABLE `provider_accounts` ADD `always_show` integer DEFAULT 0 NOT NULL;

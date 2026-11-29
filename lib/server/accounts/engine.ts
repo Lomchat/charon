@@ -378,6 +378,12 @@ export function renameAccount(id: string, name: string): void {
   emitAccountsChanged();
 }
 
+/** Header button always, or only while one of its sessions is live. */
+export function setAccountAlwaysShow(id: string, on: boolean): void {
+  db.update(providerAccounts).set({ alwaysShow: on ? 1 : 0 }).where(eq(providerAccounts.id, id)).run();
+  emitAccountsChanged();
+}
+
 export function reorderAccounts(provider: SessionProvider, ids: string[]): void {
   db.transaction((tx) => {
     ids.forEach((id, i) => tx.update(providerAccounts).set({ position: i })

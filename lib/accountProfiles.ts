@@ -16,6 +16,8 @@ export type AccountProfile = {
   /** Public plan / organization of that login (the account menu's fields). */
   subscriptionType?: string | null;
   organization?: string | null;
+  /** Hub account (§14.115): its header button shows with no live session too. */
+  alwaysShow?: boolean;
 };
 
 export function accountProfileId(config: unknown): string {

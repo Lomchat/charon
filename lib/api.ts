@@ -573,6 +573,7 @@ export const api = {
     send<{ attempt: AccountLoginAttempt }>('POST', `/api/accounts/login/${encodeURIComponent(attemptId)}`, { code }, { timeoutMs: 60_000 }),
   cancelAccountLogin: (attemptId: string) => send<OkResponse>('DELETE', `/api/accounts/login/${encodeURIComponent(attemptId)}`),
   renameAccount: (id: string, name: string) => send<OkResponse>('PATCH', '/api/accounts', { id, name }),
+  setAccountAlwaysShow: (id: string, alwaysShow: boolean) => send<OkResponse>('PATCH', '/api/accounts', { id, alwaysShow }),
   reorderAccounts: (provider: SessionProvider, order: string[]) => send<OkResponse>('PATCH', '/api/accounts', { provider, order }),
   removeAccount: (id: string) => send<OkResponse>('DELETE', '/api/accounts', { id }),
   refreshAccountUsage: (id: string) => send<{ usage: AccountUsage | null }>('POST', `/api/accounts/${encodeURIComponent(id)}/usage`, undefined, { timeoutMs: 60_000 }),

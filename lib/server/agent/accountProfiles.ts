@@ -75,7 +75,7 @@ function globalProfiles(vpsId?: string): AccountProfile[] {
       // accounts that is the user's own name for it, else the (unique) email —
       // two accounts of one person share a provider display name.
       loggedIn: a.status !== 'expired', accountKey: a.accountKey, email: a.email, displayName: a.name?.trim() || null,
-      subscriptionType: a.plan, organization: a.organization });
+      subscriptionType: a.plan, organization: a.organization, alwaysShow: a.alwaysShow });
   }
   return out;
 }

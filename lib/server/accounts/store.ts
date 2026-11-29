@@ -97,7 +97,7 @@ export function publicAccounts(rows: AccountRow[] = listAccountRows()): Provider
       email: r.email, displayName: r.displayName, organization: r.organization, plan: r.plan,
       accountKey: r.accountKey, status: r.status as ProviderAccount['status'], lastError: r.lastError,
       accessExpiresAt: r.accessExpiresAt, loginExpiresAt: r.loginExpiresAt, lastRefreshAt: r.lastRefreshAt,
-      createdAt: r.createdAt,
+      createdAt: r.createdAt, alwaysShow: r.alwaysShow === 1,
     };
   });
 }

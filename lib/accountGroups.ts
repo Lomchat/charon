@@ -15,10 +15,12 @@
 // the login (§4 customEndpoints), so they neither make a member nor count
 // towards `sessionCount`.
 //
-// Visibility: a group gets a button ONLY while at least one of its
-// non-archived sessions is LIVE (`isLiveRow`, lib/sessionAttention.ts). A
-// signed-in profile with nothing connected shows nothing; once visible, the
-// dropdown lists every session of the login (finished ones included).
+// Visibility: a group gets a button while at least one of its non-archived
+// sessions is LIVE (`isLiveRow`, lib/sessionAttention.ts), or ALWAYS when one
+// of its signed-in profiles is an account switched to `alwaysShow` (Accounts
+// modal). Otherwise a signed-in profile with nothing connected shows nothing;
+// once visible, the dropdown lists every session of the login (finished ones
+// included).
 import type { SessionListItem } from '@/lib/types/api';
 import type { AccountUsage } from '@/lib/server/hub/types';
 import { SESSION_PROVIDERS, asSessionProvider, type SessionProvider } from './sessionCapabilities';
@@ -141,7 +143,8 @@ export function buildAccountGroups(input: {
   }
 
   const connected = (x: SessionListItem) => !(x as { archived?: unknown }).archived && isLiveRow(x);
-  const groups = [...drafts.values()].filter((d) => d.sessions.some(connected)).map((d): AccountGroup => {
+  const pinned = (d: Draft) => [...d.members.values()].some((m) => m.profile?.alwaysShow && m.profile.loggedIn === true);
+  const groups = [...drafts.values()].filter((d) => d.sessions.some(connected) || pinned(d)).map((d): AccountGroup => {
     const members = [...d.members.values()].sort((a, b) =>
       a.vpsId.localeCompare(b.vpsId) || (a.profile?.number ?? 0) - (b.profile?.number ?? 0)
       || a.profileId.localeCompare(b.profileId));

@@ -1,6 +1,6 @@
 import { requireApiSession } from '@/lib/server/session';
 import { isSessionProvider } from '@/lib/sessionCapabilities';
-import { listProviderAccounts, removeAccount, renameAccount, reorderAccounts, accountUsage } from '@/lib/server/accounts/engine';
+import { listProviderAccounts, removeAccount, renameAccount, reorderAccounts, accountUsage, setAccountAlwaysShow } from '@/lib/server/accounts/engine';
 import { migrationBacklog } from '@/lib/server/accounts/migration';
 import { seenResetNotices } from '@/lib/server/accounts/resetNotices';
 
@@ -22,6 +22,7 @@ export async function PATCH(req: Request) {
   try {
     const body = await req.json();
     if (typeof body.id === 'string' && typeof body.name === 'string') renameAccount(body.id, body.name);
+    else if (typeof body.id === 'string' && typeof body.alwaysShow === 'boolean') setAccountAlwaysShow(body.id, body.alwaysShow);
     else if (isSessionProvider(body.provider) && Array.isArray(body.order) && body.order.every((x: unknown) => typeof x === 'string')) reorderAccounts(body.provider, body.order);
     else throw new Error('Nothing to change');
     return Response.json({ ok: true });
