@@ -1592,13 +1592,16 @@
   padding: 0 8px;
   gap: 6px;
 }
-/* Two lines at rest, then grows with its text to about a quarter of the pane
-   and scrolls (ChatInputBar measures it where `field-sizing` is missing). */
+/* Two lines at rest, then grows with its text to `--ci-max-lines` lines (never
+   past about a quarter of the pane) and scrolls (SessionView measures it where
+   `field-sizing` is missing). */
 .desk .dk-sv .app-input-bar.is-compact textarea {
   flex: 1 1 100%;
   field-sizing: content;
-  min-height: calc(2.8em + 14px);
-  max-height: 28cqh;
+  --ci-chrome: 14px;
+  --ci-max-h: min(calc(var(--ci-max-lines, 3) * 1lh + var(--ci-chrome)), 28cqh);
+  min-height: min(calc(2.8em + 14px), var(--ci-max-h));
+  max-height: var(--ci-max-h);
   padding: 6px 8px;
   font-size: 13px;
   line-height: 1.4;

@@ -3754,6 +3754,9 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
      (and remembers it — the corner forgot it on every session switch). */
   resize: none; min-height: 76px;
   outline: none;
+  /* Vertical padding + border: N lines of text are `N * 1lh` plus this
+     (`--ci-max-lines`, set inline by SessionView from Settings). */
+  --ci-chrome: 22px;
 }
 .app-input-bar textarea:focus { border-color: var(--accent); }
 .app-input-bar textarea:disabled { opacity: 0.4; cursor: not-allowed; }
@@ -6179,15 +6182,16 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
     border-radius: 0;      /* square, like 📎, send and the textarea */
   }
   /* The text owns the width and grows with what is typed: ONE line at rest,
-     up to 40% of the screen, then it scrolls inside (ChatInputBar measures it
-     where `field-sizing` is missing). A grip-set min-height still wins.
-     16px: iOS zooms the page into any smaller input. */
+     up to `--ci-max-lines` lines (never past 40% of the screen), then it
+     scrolls inside (SessionView measures it where `field-sizing` is missing).
+     A grip-set min-height still wins. 16px: iOS zooms the page into any
+     smaller input. */
   .app-input-bar textarea {
     flex: 1 1 100%;
     font-size: 16px; line-height: 1.4;
     field-sizing: content;
     min-height: calc(1.4em + 22px);   /* 1 line + padding + border */
-    max-height: 40dvh;
+    max-height: min(calc(var(--ci-max-lines, 3) * 1lh + var(--ci-chrome)), 40dvh);
   }
   .app-input-bar .ci-grip { height: 10px; }   /* = the top padding above */
   .app-input-bar .ci-send-col { order: 2; flex: 0 0 auto; flex-direction: row; gap: 8px; }
@@ -6235,7 +6239,16 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
   .app-input-bar:not(.is-compact):not(.is-collapsed) .ci-mode .m-btn { flex: 1 1 auto; width: 100%; min-width: 0; height: 30px; padding: 0 9px; gap: 7px; letter-spacing: 0.1em; }
   .app-input-bar:not(.is-compact):not(.is-collapsed) .ci-mode .m-label { letter-spacing: 0.1em; }
   .app-input-bar:not(.is-compact):not(.is-collapsed) .ci-mode .picker-chevron { margin-left: auto; opacity: 0.75; }
-  .app-input-bar:not(.is-compact):not(.is-collapsed) textarea { grid-area: text; height: 64px; min-height: 0; }
+  /* Grows with its text from the rest height to `--ci-max-lines` lines (never
+     past 60dvh, COMPOSER_MAX_VIEWPORT_SHARE), then scrolls; at the bottom, by
+     the buttons, when the setting makes it shorter than its columns. */
+  .app-input-bar:not(.is-compact):not(.is-collapsed) textarea {
+    grid-area: text; align-self: end;
+    field-sizing: content;
+    --ci-max-h: min(calc(var(--ci-max-lines, 3) * 1lh + var(--ci-chrome)), 60dvh);
+    max-height: var(--ci-max-h);
+    min-height: min(64px, var(--ci-max-h));
+  }
   .app-input-bar:not(.is-compact):not(.is-collapsed) .ci-send-col { display: contents; }
   .app-input-bar:not(.is-compact):not(.is-collapsed) .ci-attach {
     grid-area: attach; height: 26px; min-height: 0; padding: 0; gap: 6px;
@@ -6830,6 +6843,7 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
 .st-row-note { font-size: 11.5px; color: var(--text-muted); }
 .st-row-c > .picker-trigger { width: auto; min-width: 220px; max-width: 100%; height: 30px; padding: 0 10px; font-size: 12.5px; }
 .st-row-c > .ss-picker { flex: 1; min-width: 0; margin: 0; }
+.settings-modal .st-row-c > .rt-stepper { margin-top: 0; }
 
 /* Segmented: a small closed choice; the selected option tinted by its tone. */
 .st-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; max-width: 100%; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-inset); }
@@ -7041,19 +7055,19 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
 }
 .routines-modal .rt-folder-chooser .wiz-pick-list { max-height: 240px; overflow-y: auto; }
 .routines-modal .rt-folder-cancel { margin-top: 4px; font-size: 12px; }
-/* runs kept: −  4  + , never the browser's spinner. */
-.routines-modal .rt-stepper {
+/* runs kept: −  4  + , never the browser's spinner (also Settings → Message box). */
+.settings-modal .rt-stepper {
   display: inline-flex; align-items: center; gap: 2px; margin-top: 6px; padding: 3px;
   border: 1px solid var(--border); border-radius: 999px; background: var(--bg-inset);
 }
-.routines-modal .rt-stepper button {
+.settings-modal .rt-stepper button {
   width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
   background: transparent; color: var(--text-muted); font: 500 16px/1 var(--body);
   display: grid; place-items: center; transition: background .15s ease, color .15s ease;
 }
-.routines-modal .rt-stepper button:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent-strong); }
-.routines-modal .rt-stepper button:disabled { opacity: .35; cursor: default; }
-.routines-modal .rt-stepper-value { min-width: 30px; text-align: center; font: 600 14px var(--mono); color: var(--text); }
+.settings-modal .rt-stepper button:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent-strong); }
+.settings-modal .rt-stepper button:disabled { opacity: .35; cursor: default; }
+.settings-modal .rt-stepper-value { min-width: 30px; text-align: center; font: 600 14px var(--mono); color: var(--text); }
 .routines-modal .rt-runs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .routines-modal .rt-runs li {
   display: flex; align-items: center; gap: 12px; padding: 10px 12px;

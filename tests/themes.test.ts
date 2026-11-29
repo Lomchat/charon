@@ -98,8 +98,9 @@ describe('theme tokens', () => {
       for (const m of read(sheet).matchAll(/^\s*(--[a-z0-9-]+)\s*:/gm)) local.add(m[1]);
     }
     // --c: the sidebar card stripe; --acct-pop-x/-gap: AccountNav places its
-    // popovers and sizes their hover bridge.
-    const runtime = new Set(['--c', '--acct-pop-x', '--acct-pop-gap']);
+    // popovers and sizes their hover bridge; --ci-max-lines: the composer's
+    // lines before scrolling (Settings, this browser).
+    const runtime = new Set(['--c', '--acct-pop-x', '--acct-pop-gap', '--ci-max-lines']);
     const missing = new Set<string>();
     for (const sheet of SHEETS) {
       for (const m of read(sheet).matchAll(/var\((--[a-z0-9-]+)/g)) {

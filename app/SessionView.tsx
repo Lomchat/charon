@@ -19,7 +19,7 @@ import { FoldEdge, foldRootProps, setFoldScope, useBubbleFold } from './bubbleFo
 import { coldResumeShare, fmtTokens as fmtDriverTokens } from '@/lib/usageDrivers';
 import type { InsightUsage } from './SessionInsight';
 import type { TurnLedger } from '@/lib/promptCache';
-import { Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref, type RefObject, type SyntheticEvent } from 'react';
+import { Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type Ref, type RefObject, type SyntheticEvent } from 'react';
 import type { Vps } from '@/lib/db/schema';
 import { addOverlay, getSummary, subscribeSummaries } from './sync/summaryStore';
 import { getFocusTicket } from './globalEventStream';
@@ -84,7 +84,7 @@ import {
 import { setDraft, useInputDraft } from './inputDraftStore';
 import { useLatest, useStableCallback, useStableOptionalCallback, useStableValue, shallowEqualRows } from './useStable';
 import { useUsage } from './usageStore';
-import { COMPOSER_MAX_VIEWPORT_SHARE, DEFAULT_COMPOSER_SIZE, revealComposer, useComposerSize, type ComposerSize } from './composerSize';
+import { COMPOSER_MAX_VIEWPORT_SHARE, DEFAULT_COMPOSER_SIZE, revealComposer, useComposerMaxLines, useComposerSize, type ComposerSize } from './composerSize';
 import { formatQuote, insertQuoteBlock } from './chatQuote';
 import QuoteSelectionButton from './QuoteSelectionButton';
 import ComposerGrip from './ComposerGrip';
@@ -2269,6 +2269,9 @@ const ChatInputBar = memo(function ChatInputBar({
   const [sizePreview, setSizePreview] = useState<ComposerSize | null>(null);
   const shownSize = compact ? DEFAULT_COMPOSER_SIZE : (sizePreview ?? composerSize);
   const sized = !shownSize.hidden && shownSize.height != null;
+  // Lines shown before the text scrolls (Settings, this browser): app.css
+  // reads it as `--ci-max-lines`.
+  const maxLines = useComposerMaxLines();
 
   const footerRef = useRef<HTMLElement | null>(null);
   const taRef = useRef<HTMLTextAreaElement | null>(null);
@@ -2289,16 +2292,15 @@ const ChatInputBar = memo(function ChatInputBar({
   const inputRef = useRef(input);
   useEffect(() => { inputRef.current = input; }, [input]);
 
-  // On a phone the box grows with its text (`field-sizing: content` in
-  // app.css, between its min and max heights). An engine without it gets
-  // the same from scrollHeight; everywhere else the stylesheet owns the height.
+  // The box grows with its text (`field-sizing: content` in app.css, between
+  // its rest height and `--ci-max-lines` lines). An engine without it gets the
+  // same from scrollHeight, clamped by the same min/max-height.
   useLayoutEffect(() => {
     const ta = taRef.current;
     if (!ta || typeof CSS === 'undefined' || CSS.supports('field-sizing', 'content')) return;
-    if (!compact && !window.matchMedia?.('(max-width: 820px)').matches) { ta.style.height = ''; return; }
     ta.style.height = '0px';
     ta.style.height = `${ta.scrollHeight + ta.offsetHeight - ta.clientHeight}px`;
-  }, [input, compact]);
+  }, [input, compact, shownSize.hidden]);
 
   // What is being dragged over the page, or null. Two kinds land in the same
   // place (the caret) but do very different things on the way: 'files' uploads
@@ -2840,9 +2842,10 @@ const ChatInputBar = memo(function ChatInputBar({
         rows={3}
         // Inline: a user-chosen value must outrank every density/breakpoint
         // min-height. Clamped to the same viewport share the grip allows.
-        style={sized
-          ? { minHeight: `min(${shownSize.height}px, ${COMPOSER_MAX_VIEWPORT_SHARE * 100}dvh)` }
-          : undefined}
+        style={{
+          '--ci-max-lines': maxLines,
+          ...(sized ? { minHeight: `min(${shownSize.height}px, ${COMPOSER_MAX_VIEWPORT_SHARE * 100}dvh)` } : null),
+        } as CSSProperties}
       />
       <div className="ci-send-col">
         <button

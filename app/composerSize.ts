@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 
 /**
  * The composer's size, set by dragging the grip on its top edge
@@ -91,58 +91,88 @@ export function parseComposerSize(raw: string | null): ComposerSize {
   }
 }
 
-const g = globalThis as unknown as {
-  __charonComposerSize?: ComposerSize;
-  __charonComposerSizeSubs?: Set<() => void>;
-  __charonComposerSizeSync?: boolean;
-};
-g.__charonComposerSizeSubs ??= new Set<() => void>();
+/**
+ * How many lines of text the composer shows before it scrolls: below that, the
+ * box grows with what is typed (`field-sizing`, app.css; SessionView measures
+ * it where that is missing). A grip size taller than N lines still wins.
+ * Browser-local like the size (Settings → General, "this browser").
+ */
+export const COMPOSER_MAX_LINES_KEY = 'hub.composerMaxLines.v1';
+export const DEFAULT_COMPOSER_MAX_LINES = 3;
+export const COMPOSER_MAX_LINES_MIN = 1;
+export const COMPOSER_MAX_LINES_MAX = 30;
 
-function notify(): void {
-  for (const fn of g.__charonComposerSizeSubs!) fn();
+export function parseComposerMaxLines(raw: string | null): number {
+  const n = raw == null || raw === '' ? NaN : Number(raw);
+  return Number.isInteger(n) && n >= COMPOSER_MAX_LINES_MIN && n <= COMPOSER_MAX_LINES_MAX
+    ? n : DEFAULT_COMPOSER_MAX_LINES;
 }
 
-/** Read lazily on the client: the server snapshot is the default, and React
- *  re-renders after hydration when the stored size differs. */
-function getSnapshot(): ComposerSize {
-  if (!g.__charonComposerSize) {
-    let raw: string | null = null;
-    try { raw = localStorage.getItem(COMPOSER_SIZE_KEY); } catch {}
-    g.__charonComposerSize = parseComposerSize(raw);
-  }
-  return g.__charonComposerSize;
+/** One localStorage value shared by every session of this browser, and kept in
+ *  step with its other tabs. Read lazily on the client: the server snapshot is
+ *  the default, and React re-renders after hydration when the stored one differs. */
+type Pref<T> = { value?: T; subs: Set<() => void>; synced: boolean };
+const g = globalThis as unknown as { __charonComposerPrefs?: Record<string, Pref<unknown>> };
+g.__charonComposerPrefs ??= {};
+
+function browserPref<T>(key: string, fallback: T, parse: (raw: string | null) => T,
+  serialize: (v: T) => string, same: (a: T, b: T) => boolean) {
+  const state = (g.__charonComposerPrefs![key] ??= { subs: new Set(), synced: false }) as Pref<T>;
+  const notify = () => { for (const fn of state.subs) fn(); };
+  const get = (): T => {
+    if (state.value === undefined) {
+      let raw: string | null = null;
+      try { raw = localStorage.getItem(key); } catch {}
+      state.value = parse(raw);
+    }
+    return state.value;
+  };
+  const subscribe = (fn: () => void) => {
+    state.subs.add(fn);
+    if (!state.synced && typeof window !== 'undefined') {
+      state.synced = true;
+      window.addEventListener('storage', (e) => {
+        if (e.key !== key) return;
+        state.value = parse(e.newValue);
+        notify();
+      });
+    }
+    return () => { state.subs.delete(fn); };
+  };
+  const set = (next: T) => {
+    if (same(get(), next)) return;
+    state.value = next;
+    try { localStorage.setItem(key, serialize(next)); } catch {}
+    notify();
+  };
+  const useValue = (): T => useSyncExternalStore(subscribe, get, () => fallback);
+  return { get, set, useValue };
 }
 
-function subscribe(fn: () => void): () => void {
-  g.__charonComposerSizeSubs!.add(fn);
-  // Another tab of this browser resized it: follow, so every open session of
-  // the client agrees.
-  if (!g.__charonComposerSizeSync && typeof window !== 'undefined') {
-    g.__charonComposerSizeSync = true;
-    window.addEventListener('storage', (e) => {
-      if (e.key !== COMPOSER_SIZE_KEY) return;
-      g.__charonComposerSize = parseComposerSize(e.newValue);
-      notify();
-    });
-  }
-  return () => { g.__charonComposerSizeSubs!.delete(fn); };
-}
+const sizePref = browserPref(COMPOSER_SIZE_KEY, DEFAULT_COMPOSER_SIZE, parseComposerSize,
+  (v) => JSON.stringify(v), sameComposerSize);
+const maxLinesPref = browserPref(COMPOSER_MAX_LINES_KEY, DEFAULT_COMPOSER_MAX_LINES,
+  parseComposerMaxLines, String, (a, b) => a === b);
 
 export function writeComposerSize(next: ComposerSize): void {
-  if (sameComposerSize(getSnapshot(), next)) return;
-  g.__charonComposerSize = next;
-  try { localStorage.setItem(COMPOSER_SIZE_KEY, JSON.stringify(next)); } catch {}
-  notify();
+  sizePref.set(next);
 }
 
 /** Something is being put into the message (a drop, a path, a prefill): the
  *  user has to see it, so a hidden composer comes back. */
 export function revealComposer(): void {
-  const cur = getSnapshot();
-  if (cur.hidden) writeComposerSize({ ...cur, hidden: false });
+  const cur = sizePref.get();
+  if (cur.hidden) sizePref.set({ ...cur, hidden: false });
 }
 
 export function useComposerSize(): [ComposerSize, (next: ComposerSize) => void] {
-  const value = useSyncExternalStore(subscribe, getSnapshot, () => DEFAULT_COMPOSER_SIZE);
-  return [value, useCallback((next: ComposerSize) => writeComposerSize(next), [])];
+  return [sizePref.useValue(), writeComposerSize];
+}
+
+export function writeComposerMaxLines(n: number): void {
+  maxLinesPref.set(Math.min(COMPOSER_MAX_LINES_MAX, Math.max(COMPOSER_MAX_LINES_MIN, Math.round(n))));
+}
+
+export function useComposerMaxLines(): number {
+  return maxLinesPref.useValue();
 }

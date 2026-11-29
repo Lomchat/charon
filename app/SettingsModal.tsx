@@ -37,6 +37,9 @@ import {
 import { THEMES, DEFAULT_THEME_ID } from './themes';
 import { applyTheme, currentThemeId } from './themeClient';
 import { applyDensity, currentDensity, DEFAULT_DENSITY, resolveDensity } from './density';
+import {
+  COMPOSER_MAX_LINES_MAX, COMPOSER_MAX_LINES_MIN, useComposerMaxLines, writeComposerMaxLines,
+} from './composerSize';
 import { applyFileIcons, currentFileIcons, DEFAULT_FILE_ICONS, resolveFileIcons, type FileIconStyle } from './fileIconStyle';
 import { FileIconSample } from './fileIcons';
 import { useCodexSpeedChoices } from './codexModelsCache';
@@ -94,7 +97,7 @@ const NAV_GROUPS: { id: string; label: string; cats: { id: Cat; label: string }[
 
 /** What the nav search also matches, beyond each section's name. */
 const NAV_KEYWORDS: Partial<Record<Cat, string>> = {
-  general: 'theme display size density file icons ssh key public url',
+  general: 'theme display size density message box lines scroll composer file icons ssh key public url',
   notifications: 'telegram browser sound events exceptions bot chat',
   endpoints: 'endpoint api server provider test model',
   commands: 'slash prompt command',
@@ -122,6 +125,8 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
   }, [onClose]);
   const [sessionSettings, setSessionSettings] = useState<NotificationSession | null>(null);
   const browserNotifications = useBrowserNotifications();
+  // Browser-local and applied at once, like the browser notifications.
+  const composerMaxLines = useComposerMaxLines();
   const [browserBusy, setBrowserBusy] = useState(false);
   const [browserError, setBrowserError] = useState<string | null>(null);
   async function updateBrowser(value: typeof browserNotifications) {
@@ -432,6 +437,17 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                           </label>
                         ))}
                       </div>
+                    </SetCard>
+                    <SetCard title="Message box" aside="This browser">
+                      <SetRow label="Lines before scrolling" hint="It grows up to this">
+                        <div className="rt-stepper" role="group" aria-label="lines before scrolling">
+                          <button type="button" aria-label="fewer lines" disabled={composerMaxLines <= COMPOSER_MAX_LINES_MIN}
+                            onClick={() => writeComposerMaxLines(composerMaxLines - 1)}>−</button>
+                          <span className="rt-stepper-value" aria-live="polite">{composerMaxLines}</span>
+                          <button type="button" aria-label="more lines" disabled={composerMaxLines >= COMPOSER_MAX_LINES_MAX}
+                            onClick={() => writeComposerMaxLines(composerMaxLines + 1)}>+</button>
+                        </div>
+                      </SetRow>
                     </SetCard>
                     <SetCard title="File icons" aside="Explorer, tabs and search">
                       <div className="fi-choice-grid">
