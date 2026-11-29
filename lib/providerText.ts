@@ -35,6 +35,10 @@ export const PROVIDER_ACCOUNT_LINKS: Record<SessionProvider, string> = {
   cursor: 'https://cursor.com/dashboard',
 };
 
+/** Antigravity's quota pools, as its status line names them (`<pool>-5h`,
+ *  `<pool>-weekly`): Gemini, and the one Claude and GPT share. */
+export const ANTIGRAVITY_QUOTA_POOLS = [['gemini', 'Gemini'], ['3p', 'Claude & GPT']] as const;
+
 export function accountAuthLabel(method: string): string | undefined {
   const labels: Record<string, string> = {
     'claude.ai': 'Claude subscription', chatgpt: 'ChatGPT account',

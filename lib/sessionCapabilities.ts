@@ -501,10 +501,9 @@ export const PROVIDERS: Readonly<Record<SessionProvider, ProviderDescriptor>> = 
     logo: '/agents/antigravity.png',
     modes: ANTIGRAVITY_MODES,
     defaultMode: 'default',
-    // agy exposes no quota read yet (`_antigravity/quota` is not served), and
-    // the hub reading Google's internal endpoints with the account's token is
-    // what T3 Code backed out of. The plan page says what each tier gets.
-    usageDashboardUrl: 'https://antigravity.google/docs/plans',
+    // The gauges ARE the answer: agy's own 5h/weekly windows (Gemini, and the
+    // pool Claude/GPT share), read from its TUI status line (engine § agyUsage).
+    usageDashboardUrl: null,
     // A Google AI subscription: quota, never money; agy reports no cost.
     turnCost: 'none',
     // Cache read/write counters arrive per turn, but no TTL and no per-request

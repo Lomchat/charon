@@ -2421,6 +2421,7 @@ class Server:
         "cursor_archive_agent", "cursor_unarchive_agent",
         "antigravity_login_start", "antigravity_login_submit", "antigravity_login_cancel",
         "antigravity_list_models", "antigravity_list_sessions", "antigravity_session_messages",
+        "antigravity_quota",
         "endpoint_probe", "list_dir",
         "git_status", "git_workspace", "git_diff", "git_commit", "git_push",
         "git_pull", "git_discard",
@@ -3067,6 +3068,9 @@ class Server:
         if method == "antigravity_session_messages":
             from . import antigravity_catalog
             return await antigravity_catalog.session_messages(params)
+        if method == "antigravity_quota":
+            from . import antigravity_quota
+            return await antigravity_quota.read_quota(params)
 
         # ── Cursor (§14.103) ────────────────────────────────────────────────
         # Sign-in is the SDK's browser-link flow driven through the wheel's own

@@ -837,8 +837,8 @@ export const PROVIDER_USAGE: Record<SessionProvider, ProviderUsageAdapter> = {
     poll: async () => null,
     needsForce: () => false,
   },
-  // agy serves no quota read yet (its `_antigravity/quota` answers -32601),
-  // so there are no windows to draw; per-turn tokens still ride `turn_usage`.
+  // Hub accounts only: their gauges are the account's (engine § agyUsage),
+  // never a per-VPS reading.
   antigravity: {
     snapshot: () => null,
     ageMs: () => Infinity,

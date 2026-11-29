@@ -1,0 +1,191 @@
+"""Antigravity quota windows: 5-hour and weekly, for Gemini and for the pool
+the Claude and GPT models share.
+
+agy serves them to no ACP client (google-antigravity/antigravity-cli#1968);
+its interactive TUI hands them to a `statusLine` command. So a probe runs a
+hidden `agy` TUI in a pseudo-terminal, in a private HOME holding a COPY of the
+account's token, with a status-line hook that saves the payload, and stops it
+as soon as a payload carries `quota`. agy makes its own request, as it does
+for the human at a terminal.
+
+⚠ Never Google's internal endpoints directly (`cloudcode-pa…:retrieveUserQuota*`):
+Google told T3 Code that calling them can get the account flagged.
+
+RPC: antigravity_quota {account_profile} → {ok, plan?, email?, buckets: {id: {remaining_fraction, reset_time}}}
+"""
+from __future__ import annotations
+
+import asyncio
+import fcntl
+import json
+import os
+import shlex
+import shutil
+import signal
+import struct
+import sys
+import termios
+import time
+from pathlib import Path
+from typing import Any
+
+from . import antigravity_runtime as rt
+
+PROBE_TIMEOUT_S = 45.0
+_HOOK = '''import json, os, sys
+try:
+    data = json.loads(sys.stdin.read())
+except Exception:
+    data = None
+quota = data.get("quota") if isinstance(data, dict) else None
+if isinstance(quota, dict) and quota:
+    out = sys.argv[1]
+    with open(out + ".tmp", "w") as f:
+        json.dump({"quota": quota, "plan_tier": data.get("plan_tier"), "email": data.get("email")}, f)
+    os.replace(out + ".tmp", out)
+print("")
+'''
+_locks: dict[str, asyncio.Lock] = {}
+_last: dict[str, dict[str, Any]] = {}
+
+
+def _probe_dir(account_id: str) -> Path:
+    from . import global_accounts
+    return global_accounts.account_dir("antigravity", account_id) / "quota-probe"
+
+
+def _prepare(account_id: str, account_home: Path) -> tuple[Path, Path, Path]:
+    """The probe's private HOME: the TUI reads `~/.gemini/antigravity-cli`, so
+    it never touches the account home the ACP sessions run in (same app dir)."""
+    probe = _probe_dir(account_id)
+    app = probe / "home" / ".gemini" / rt.APP_DIR
+    (app / "cache").mkdir(parents=True, exist_ok=True, mode=0o700)
+    token = rt.token_path(account_home)
+    shutil.copyfile(token, app / rt.TOKEN_FILE)
+    os.chmod(app / rt.TOKEN_FILE, 0o600)
+    state = account_home / rt.APP_DIR / "cache" / "acp-auth-state.json"
+    if state.is_file():
+        shutil.copyfile(state, app / "cache" / "acp-auth-state.json")
+    hook = probe / "status_hook.py"
+    if not hook.is_file() or hook.read_text() != _HOOK:
+        hook.write_text(_HOOK)
+    out = probe / "status.json"
+    try:
+        out.unlink()
+    except FileNotFoundError:
+        pass
+    return probe, hook, out
+
+
+def _env(probe: Path) -> dict[str, str]:
+    env = rt.process_env(probe)  # scrubbed credentials, no browser, file storage
+    env.pop("GEMINI_HOME", None)  # the TUI reads ~/.gemini: our private HOME
+    env.update({"HOME": str(probe / "home"), "TERM": "xterm-256color",
+                "TMPDIR": str(probe / "home" / ".gemini" / rt.APP_DIR / "cache")})
+    return env
+
+
+async def _run_probe(account_id: str) -> dict[str, Any]:
+    binary = rt.require_binary()
+    home = rt.account_home(account_id)
+    if home is None:
+        return {"ok": False, "reason": "logged_out", "error": "no Antigravity login for this account on this VPS"}
+    probe, hook, out = _prepare(account_id, home)
+    command = f"{shlex.quote(sys.executable)} -I {shlex.quote(str(hook))} {shlex.quote(str(out))}"
+    settings = json.dumps({"statusLine": {"type": "command", "command": command}})
+    master, slave = os.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
+    loop = asyncio.get_running_loop()
+
+    def drain() -> None:
+        try:
+            if not os.read(master, 65536):
+                loop.remove_reader(master)
+        except OSError:
+            loop.remove_reader(master)
+
+    proc = None
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            str(binary), "--settings", settings,
+            stdin=slave, stdout=slave, stderr=slave, cwd=str(probe), env=_env(probe),
+            start_new_session=True,  # its hook processes go down with it
+        )
+        os.close(slave)
+        slave = -1
+        loop.add_reader(master, drain)
+        deadline = time.monotonic() + PROBE_TIMEOUT_S
+        while time.monotonic() < deadline and proc.returncode is None:
+            if out.is_file():
+                try:
+                    payload = json.loads(out.read_text())
+                except ValueError:
+                    payload = None
+                if isinstance(payload, dict):
+                    if not payload.get("plan_tier"):
+                        # The plan joins the payload a refresh later.
+                        await asyncio.sleep(1.0)
+                        try:
+                            payload = json.loads(out.read_text())
+                        except ValueError:
+                            pass
+                    break
+            await asyncio.sleep(0.25)
+        else:
+            payload = None
+    finally:
+        if proc is not None and proc.returncode is None:
+            for sig, wait in ((signal.SIGTERM, 3.0), (signal.SIGKILL, 3.0)):
+                try:
+                    os.killpg(proc.pid, sig)
+                except (ProcessLookupError, PermissionError):
+                    break
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=wait)
+                    break
+                except asyncio.TimeoutError:
+                    continue
+        try:
+            loop.remove_reader(master)
+        except Exception:
+            pass
+        for fd in (master, slave):
+            if fd >= 0:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+    if not isinstance(payload, dict) or not isinstance(payload.get("quota"), dict):
+        return {"ok": False, "reason": "no_quota", "error": "agy reported no quota (signed out, or no network)"}
+    buckets: dict[str, Any] = {}
+    for key, bucket in payload["quota"].items():
+        if isinstance(bucket, dict) and isinstance(bucket.get("remaining_fraction"), (int, float)):
+            buckets[str(key)] = {"remaining_fraction": float(bucket["remaining_fraction"]),
+                                 "reset_time": bucket.get("reset_time")}
+    result: dict[str, Any] = {"ok": True, "buckets": buckets, "checked_at": int(time.time() * 1000)}
+    for src, dst in (("plan_tier", "plan"), ("email", "email")):
+        if isinstance(payload.get(src), str) and payload[src]:
+            result[dst] = payload[src]
+    return result
+
+
+async def read_quota(params: dict[str, Any]) -> dict[str, Any]:
+    account_id = (params or {}).get("account_profile")
+    from . import global_accounts
+    if not global_accounts.valid_id(account_id):
+        return {"ok": False, "reason": "error", "error": "account_profile required"}
+    ok, why = rt.availability()
+    if not ok:
+        return {"ok": False, "reason": "unavailable", "error": why}
+    lock = _locks.setdefault(account_id, asyncio.Lock())
+    if lock.locked():
+        # One probe per account at a time: a second caller takes its answer.
+        async with lock:
+            return dict(_last.get(account_id) or {"ok": False, "reason": "busy", "error": "probe in progress"})
+    async with lock:
+        try:
+            result = await _run_probe(account_id)
+        except Exception as e:
+            result = {"ok": False, "reason": "error", "error": f"{type(e).__name__}: {e}"[:300]}
+        _last[account_id] = result
+        return result

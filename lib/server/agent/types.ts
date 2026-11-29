@@ -552,6 +552,9 @@ export type AgentMethodName =
   | 'antigravity_list_models'
   | 'antigravity_list_sessions'
   | 'antigravity_session_messages'
+  // The 5h/weekly quota windows, read through a hidden agy TUI's status line
+  // (agy serves them to no ACP client).
+  | 'antigravity_quota'
   // Subdirs of a path — hub path autocomplete (agent >= 0.17.0, fsnav.py).
   // The fs route falls back to a one-shot ssh ls on older agents. NB: no
   // semicolon CHARACTER anywhere in comments inside this union —

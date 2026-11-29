@@ -7,7 +7,7 @@ import type { AccountResetOutcome, AccountUsage } from '@/lib/server/hub/types';
 import type { AccountLoginAttempt, ProviderAccount } from '@/lib/providerAccounts';
 import type { AgentClient } from '@/lib/server/agent/AgentClient';
 import { getAgentClientForVpsId, listAgentClients } from '@/lib/server/agent/AgentClientPool';
-import { providerName } from '@/lib/providerText';
+import { ANTIGRAVITY_QUOTA_POOLS, providerName } from '@/lib/providerText';
 import { emitGlobalAccountProfiles, emitGlobalHubAccountUsage, emitGlobalVpsRuntimeFromDb } from '@/lib/server/agent/sessionOps';
 import {
   accountKeyFor, agentAccount, getAccountRow, listAccountRows, newAccountId, openSecret, publicAccounts, sealSecret,
@@ -73,7 +73,8 @@ const CLAUDE_REFRESH_LEAD_MS = 75 * 60_000;
 const CODEX_REFRESH_LEAD_MS = 3 * 86_400_000;
 const REFRESH_RETRY_MS = 5 * 60_000;
 const USAGE_STEADY_MS: Record<SessionProvider, number> = {
-  claude: 10 * 60_000, codex: 5 * 60_000, cursor: Infinity, antigravity: Infinity,
+  // Antigravity: each reading starts a hidden agy TUI on one VPS (~3 s).
+  claude: 10 * 60_000, codex: 5 * 60_000, cursor: Infinity, antigravity: 10 * 60_000,
 };
 const USAGE_MIN_GAP_MS = 2 * 60_000;
 
@@ -569,7 +570,7 @@ export function accountUsage(id: string): AccountUsage | null {
 
 export function pollAccountUsage(id: string, opts: { force?: boolean; steady?: boolean } = {}): Promise<AccountUsage | null> {
   const row = getAccountRow(id);
-  if (!row || row.provider === 'cursor' || row.provider === 'antigravity' || row.status === 'expired') {
+  if (!row || row.provider === 'cursor' || row.status === 'expired') {
     return Promise.resolve(accountUsage(id));
   }
   const st = usageState(id);
@@ -591,6 +592,8 @@ export function pollAccountUsage(id: string, opts: { force?: boolean; steady?: b
           ? { ok: true, usage: r.body, subscription_type: secret.subscriptionType ?? null, org_id: r.orgId } as never
           : { ok: false, error: 'http_error', status_code: r.status } as never);
         if (next.ok) next.resets = claudeResets(r.body?.cedar_ember);
+      } else if (row.provider === 'antigravity') {
+        next = await agyUsage(row);
       } else {
         const secret = openSecret<CodexSecret>(row);
         const r = await codexUsage(secret);
@@ -607,6 +610,47 @@ export function pollAccountUsage(id: string, opts: { force?: boolean; steady?: b
   })().catch(() => null).finally(() => { st.inflight = null; });
   st.inflight = run;
   return run;
+}
+
+/** agy's quota buckets → the gauges. Read on ONE box that has the CLI: the
+ *  agent runs a hidden agy TUI and keeps its status line (antigravity_quota.py);
+ *  never Google's internal endpoints, which can get the account flagged. */
+async function agyUsage(row: AccountRow): Promise<AccountUsage> {
+  const fetchedAt = Date.now();
+  const vpsId = agyCapableVps();
+  if (!vpsId) return { ok: false, fetchedAt, provider: 'antigravity', error: 'no_vps', statusCode: null };
+  const r = await getAgentClientForVpsId(vpsId).call<{ ok: boolean; error?: string; plan?: string; email?: string;
+    buckets?: Record<string, { remaining_fraction: number; reset_time?: string | null }> }>(
+    'antigravity_quota', { account_profile: row.id }, { timeoutMs: 75_000 });
+  if (!r?.ok || !r.buckets) return { ok: false, fetchedAt, provider: 'antigravity', error: r?.error ?? 'no_quota', statusCode: null };
+  if (r.plan && r.plan !== row.plan) {
+    db.update(providerAccounts).set({ plan: r.plan }).where(eq(providerAccounts.id, row.id)).run();
+    emitAccountsChanged();
+  }
+  const window = (key: string): { percent: number; resetsAt: string | null } | null => {
+    const b = r.buckets?.[key];
+    if (!b || typeof b.remaining_fraction !== 'number') return null;
+    const percent = Math.round(Math.max(0, Math.min(1, 1 - b.remaining_fraction)) * 1000) / 10;
+    // An untouched window reports the epoch: no clock is running.
+    const reset = typeof b.reset_time === 'string' && !b.reset_time.startsWith('1970-') ? b.reset_time : null;
+    return { percent, resetsAt: reset };
+  };
+  const severity = (pct: number) => (pct >= 90 ? 'critical' : pct >= 75 ? 'warning' : 'normal');
+  const limits: AccountUsage['limits'] = [];
+  for (const [pool, label] of ANTIGRAVITY_QUOTA_POOLS) {
+    for (const [span, kind, group] of [['5h', 'session', 'session'], ['weekly', 'weekly_scoped', 'weekly']] as const) {
+      const w = window(`${pool}-${span}`);
+      if (w) limits.push({ kind, group, percent: w.percent, severity: severity(w.percent), resetsAt: w.resetsAt, scopeModel: label });
+    }
+  }
+  const gem5 = window('gemini-5h');
+  const gemWeek = window('gemini-weekly');
+  return {
+    ok: true, fetchedAt, provider: 'antigravity', subscriptionType: r.plan ?? row.plan ?? null,
+    fiveHour: gem5 ? { utilization: gem5.percent, resetsAt: gem5.resetsAt } : null,
+    sevenDay: gemWeek ? { utilization: gemWeek.percent, resetsAt: gemWeek.resetsAt } : null,
+    limits,
+  };
 }
 
 const CREDIT_DETAILS_MAX_AGE_MS = 30 * 60_000;
