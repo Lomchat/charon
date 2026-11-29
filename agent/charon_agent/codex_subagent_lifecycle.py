@@ -14,7 +14,7 @@ import datetime
 import glob
 import json
 import os
-import sqlite3
+from .sqlite_compat import sqlite3  # never a bare import: see sqlite_compat.py
 from typing import Any
 
 from .account_profiles import profile_env

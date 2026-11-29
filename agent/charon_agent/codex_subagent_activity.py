@@ -26,7 +26,7 @@ import json
 import os
 import re
 import shlex
-import sqlite3
+from .sqlite_compat import sqlite3  # never a bare import: see sqlite_compat.py
 from typing import Any
 
 PAGE_ITEMS = 120

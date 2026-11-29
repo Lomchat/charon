@@ -48,7 +48,7 @@ import concurrent.futures
 import json
 import os
 import re
-import sqlite3
+from .sqlite_compat import sqlite3  # never a bare import: see sqlite_compat.py
 import subprocess
 import sys
 import time
