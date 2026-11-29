@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import type { InstallStatus } from '@/lib/types/api';
 import { IconTools, IconRobot } from './icons';
+import { PROVIDERS } from '@/lib/sessionCapabilities';
 
 // Local mirror of BootstrapEvent (defined server-side in
 // `lib/server/hub/bootstrap.ts`). We redeclare it to avoid importing a
@@ -11,6 +12,7 @@ export type BootstrapEvent = {
   phase: 'verify' | 'detect_os' | 'install_python' | 'install_sdk'
        | 'install_codex'
        | 'install_cursor'
+       | 'install_antigravity'
        | 'install_claude_cli'
        | 'install_agent' | 'install_service' | 'ping_agent'
        | 'check_login' | 'done';
@@ -39,6 +41,7 @@ const PHASE_LABEL: Record<BootstrapEvent['phase'], string> = {
   install_sdk:        'installing claude-agent-sdk',
   install_codex:      'installing openai-codex',
   install_cursor:     'installing cursor-sdk',
+  install_antigravity: `installing the ${PROVIDERS.antigravity.label} CLI`,
   install_claude_cli: 'installing claude CLI',
   install_agent:      'deploying charon-agent',
   install_service:    'systemd-user service',

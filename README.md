@@ -12,8 +12,8 @@
 >
 > 1. **A coding-agent hub** — [Claude Code](https://docs.claude.com/en/docs/claude-code)
 >    ([Agent SDK](https://docs.claude.com/en/docs/claude-code/sdk)),
->    [OpenAI Codex](https://github.com/openai/codex) and Cursor sessions side by
->    side on any SSH-reachable VPS.
+>    [OpenAI Codex](https://github.com/openai/codex), Google Antigravity and
+>    Cursor sessions side by side on any SSH-reachable VPS.
 > 2. **A small IDE over SSH** — tabs, a file explorer, a conflict-safe editor,
 >    language servers and source control.
 > 3. **A persistent shell manager** — xterm.js terminals that survive hub,
@@ -37,14 +37,16 @@ the hub. Charon is only the control plane.
 
 ---
 
-## 1 · Coding sessions — Claude, Codex and Cursor, one UI
+## 1 · Coding sessions — Claude, Codex, Antigravity and Cursor, one UI
 
 <img src="./docs/img/chat.png" alt="Claude session: model and effort controls, paired tool calls and the live file explorer" width="49%"></img>
 <img src="./docs/img/codex-chat.png" alt="Codex session: model and effort controls, a security audit and permission modes" width="49%"></img>
 
 Each session runs **on the VPS**: a `ClaudeSDKClient`, a Codex thread (via the
-Codex app-server) or a Cursor SDK agent. Claude and Codex share the controls
-below; [Cursor](#cursor-sessions) exposes the subset its SDK supports.
+Codex app-server), Google's `agy` CLI (over the Agent Client Protocol) or a
+Cursor SDK agent. Claude and Codex share the controls below;
+[Antigravity](#antigravity-sessions) and [Cursor](#cursor-sessions) expose the
+subset their runtimes support.
 
 - **Live transcripts.** Streamed answers, collapsible reasoning, tool calls
   paired with results, shell output, plans, patches, images, compaction markers
@@ -99,6 +101,23 @@ Controls follow each backend's declared capabilities. Claude alone has fallback
 models, exit-plan questions and slash commands; Codex alone has apps,
 OAuth-aware MCP servers, native review, permission profiles and the automatic
 reviewer.
+
+### Antigravity sessions
+
+Antigravity (Google's `agy` CLI) is an optional backend. Enable it in
+**Settings**: the agent update then installs the CLI from Google's release
+manifest (checksum-verified) on every VPS and keeps it current. Add a Google
+account in **Accounts** — open the link, paste the code the page shows; the
+account's plan decides the models (Gemini, and Claude/GPT on paid tiers).
+
+Sessions get per-request approval cards (modes: plan, default, accept edits,
+allow all), agy's questions, live text and thinking, edits with before/after
+snapshots, the context gauge, the account's models and thinking levels, its
+slash commands (`/goal`, `/schedule`, `/compact`…), sleep/resume, `@handle`
+and peer messaging, and import of the box's agy conversations — the terminal
+`agy` and Charon share one history. A message sent mid-turn joins the running
+turn. agy exposes no quota or cost API, no native fork and no rewind;
+cross-provider handoffs use transcript transfer.
 
 ### Cursor sessions
 
@@ -273,7 +292,8 @@ brings its own.
 **Each VPS:** SSH **by key**, Python ≥ 3.10, and `git` for source control. The
 bootstrap installer handles the rest on Ubuntu/Debian (apt), Fedora/RHEL (dnf),
 Alpine (apk) and Arch (pacman): a venv with `claude-agent-sdk` and
-`openai-codex` (plus `cursor-sdk` when Cursor is enabled), the `claude` CLI for
+`openai-codex` (plus `cursor-sdk` / the `agy` CLI when Cursor / Antigravity is
+enabled), the `claude` CLI for
 sign-in, and the agent. A failed backend install is reported without aborting
 the others. Sign in only to the backends you use. Other distros are untested;
 macOS/Windows/\*BSD VPSes are unsupported.

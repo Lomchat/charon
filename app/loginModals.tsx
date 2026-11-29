@@ -52,5 +52,7 @@ const noLocalSignOut = async () => ({ ok: false, error: 'Accounts are managed on
 export const PROVIDER_LOGIN: Record<SessionProvider, ProviderLoginSurface> = {
   claude: { Modal: hubLogin('claude'), signOut: noLocalSignOut, closesWizard: true },
   codex: { Modal: hubLogin('codex'), signOut: noLocalSignOut, closesWizard: false },
+  // A pasted code, like Claude's: the wizard would sit under it.
+  antigravity: { Modal: hubLogin('antigravity'), signOut: noLocalSignOut, closesWizard: true },
   cursor: { Modal: hubLogin('cursor'), signOut: noLocalSignOut, closesWizard: false },
 };

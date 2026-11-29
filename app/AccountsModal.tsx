@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '@/lib/api';
-import { SESSION_PROVIDERS, type SessionProvider } from '@/lib/sessionCapabilities';
+import { PROVIDERS, SESSION_PROVIDERS, type SessionProvider } from '@/lib/sessionCapabilities';
 import { providerName } from '@/lib/providerText';
 import { apiErrorText, loginDaysLeft, providerAccountLabel, LOGIN_EXPIRY_WARN_DAYS, type ProviderAccount } from '@/lib/providerAccounts';
 import AgentLogo from './AgentLogo';
@@ -109,7 +109,7 @@ function AccountRow({ account: a, usage, canUp, canDown, onMove, onLogin }: {
         {error && <div className="accounts-error">{error}</div>}
       </div>
       <span className={`accounts-status ${status.cls}`}>{status.text}</span>
-      {a.provider !== 'cursor' && (
+      {!PROVIDERS[a.provider].usageDashboardUrl && (
         <UsageRings usage={usage} accountLabel={label} kind={a.provider} className="accounts-usage"
           onRefresh={() => void api.refreshAccountUsage(a.id).catch(() => {})} />
       )}

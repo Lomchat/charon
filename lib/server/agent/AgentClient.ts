@@ -83,6 +83,10 @@ export type VpsStatusExtra = {
   cursorAvailable?: number | null;
   cursorSdkVersion?: string | null;
   cursorLoggedIn?: number | null;
+  // Antigravity (`agy`), same contract.
+  antigravityAvailable?: number | null;
+  antigravityVersion?: string | null;
+  antigravityLoggedIn?: number | null;
   // Codex login flag — emitted by the codex/login route on a completed
   // device-code login (hello doesn't know it; the usage poll discovers it).
   codexLoggedIn?: number | null;
@@ -830,6 +834,8 @@ export class AgentClient {
             // probe omits cursor_* and must not blank what a newer one wrote.
             ...(hello.cursor_available !== undefined ? { cursorAvailable: hello.cursor_available ? 1 : 0 } : {}),
             ...(hello.cursor_sdk_version !== undefined ? { cursorSdkVersion: hello.cursor_sdk_version } : {}),
+            ...(hello.antigravity_available !== undefined ? { antigravityAvailable: hello.antigravity_available ? 1 : 0 } : {}),
+            ...(hello.antigravity_version !== undefined ? { antigravityVersion: hello.antigravity_version } : {}),
           }).where(eq(vpsTable.id, this.vps.id)).run();
         } catch {}
         // Live push so open tabs flip the sidebar badge without an F5
@@ -846,6 +852,8 @@ export class AgentClient {
           ...(hello.codex_cli_version !== undefined ? { codexCliVersion: hello.codex_cli_version } : {}),
           ...(hello.cursor_available !== undefined ? { cursorAvailable: hello.cursor_available ? 1 : 0 } : {}),
           ...(hello.cursor_sdk_version !== undefined ? { cursorSdkVersion: hello.cursor_sdk_version } : {}),
+          ...(hello.antigravity_available !== undefined ? { antigravityAvailable: hello.antigravity_available ? 1 : 0 } : {}),
+          ...(hello.antigravity_version !== undefined ? { antigravityVersion: hello.antigravity_version } : {}),
         });
         // Re-subscribe to everything. This is the critical path for
         // "Charon was down, agent kept emitting events" — we want the

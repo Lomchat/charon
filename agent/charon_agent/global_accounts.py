@@ -18,6 +18,11 @@ file below is what makes a profile GLOBAL. Per provider:
   the access token is handed to each app-server in memory
   (`account/login/start` chatgptAuthTokens), which ignores any `auth.json`.
 - Cursor: the API key is passed explicitly to each session.
+- Antigravity: `<root>/accounts/antigravity/<id>/` is the session's GEMINI_HOME,
+  holding agy's token file WITH its refresh token — the one exception to
+  hub-only refresh: agy keeps the token in memory and never re-reads the file,
+  so it must refresh itself; Google refresh tokens do not rotate, so boxes
+  refreshing one login never race (antigravity_runtime).
 
 Codex and Cursor credentials are also kept on disk (0600) so sessions the
 daemon restores at boot run before the hub reconnects.
@@ -34,7 +39,7 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
-PROVIDERS = ("claude", "codex", "cursor")
+PROVIDERS = ("claude", "codex", "antigravity", "cursor")
 MARKER = ".charon-global"
 _ID = re.compile(r"[a-f0-9]{16}")
 _CRED_FILE = {"codex": "codex-tokens.json", "cursor": "cursor-key.json"}
@@ -197,6 +202,9 @@ def credentials(provider: str, account_id: str) -> Optional[dict[str, Any]]:
     if provider == "claude":
         token = claude_token(account_id)
         return {"accessToken": token} if token else None
+    if provider == "antigravity":
+        from .antigravity_runtime import read_token
+        return read_token(account_dir(provider, account_id))
     try:
         data = json.loads((account_dir(provider, account_id) / _CRED_FILE[provider]).read_text())
         return data if isinstance(data, dict) else None
@@ -206,6 +214,28 @@ def credentials(provider: str, account_id: str) -> Optional[dict[str, Any]]:
 
 def _apply_secret(provider: str, account_id: str, account: dict[str, Any]) -> None:
     creds = account.get("credentials") or {}
+    if provider == "antigravity":
+        from .antigravity_runtime import prepare_home, write_token
+        token = creds.get("token") if isinstance(creds, dict) else None
+        if not isinstance(token, dict) or not isinstance(token.get("refresh_token"), str):
+            raise ValueError("antigravity credentials need agy's token file")
+        directory = account_dir(provider, account_id)
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        prepare_home(directory)
+        # Rewritten only for a NEW login: the hub re-pushes the same one on
+        # every reconnect, and the file here may hold agy's own fresher copy
+        # (refreshed access token, or a refresh token Google rotated).
+        import hashlib
+        stamp = directory / ".pushed-login"
+        digest = hashlib.sha256(token["refresh_token"].encode()).hexdigest()
+        try:
+            same = stamp.read_text().strip() == digest
+        except OSError:
+            same = False
+        if not same or credentials(provider, account_id) is None:
+            write_token(directory, creds)
+            _write_private(stamp, digest)
+        return
     if provider == "codex":
         if not (isinstance(creds.get("accessToken"), str) and isinstance(creds.get("accountId"), str)):
             raise ValueError("codex credentials need accessToken and accountId")

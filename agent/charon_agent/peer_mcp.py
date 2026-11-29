@@ -31,7 +31,7 @@ PEER_MODEL_INSTRUCTIONS = (
     "start_sub_session opens a NEW Charon session under this one, visible in the "
     "user's Charon sidebar: use it only when the user asks for a Charon session or "
     "sub-session, for work they can open and follow in Charon, or for another "
-    "provider than yours (Claude, Codex, Cursor). A bare \"agent\", \"subagent\" or "
+    "provider than yours (Claude, Codex, Antigravity, Cursor). A bare \"agent\", \"subagent\" or "
     "\"in parallel\" means your native subagent tool; ordinary coding tasks need "
     "neither. Its final answer arrives later as a <charon-peer-reply>, once its "
     "background work and its own sub-sessions are done (a failure arrives the same "
@@ -115,7 +115,7 @@ _TOOLS = [
         "name": "start_sub_session",
         "description": (
             "Open a NEW, separate Charon session under this one (same VPS, shown in the "
-            "user's Charon sidebar; Claude, Codex or Cursor) and send it `task`. Not your "
+            "user's Charon sidebar; Claude, Codex, Antigravity or Cursor) and send it `task`. Not your "
             "native subagent tool: use it only when the user asks for a Charon session or "
             "sub-session, something they can follow in Charon, or another provider. "
             "Returns its @handle at once; its final answer arrives later as a "
@@ -128,7 +128,7 @@ _TOOLS = [
             "properties": {
                 "task": {"type": "string", "description": "Full instructions for the sub-session"},
                 "name": {"type": "string", "description": "Optional display name"},
-                "provider": {"type": "string", "enum": ["claude", "codex", "cursor"],
+                "provider": {"type": "string", "enum": ["claude", "codex", "antigravity", "cursor"],
                              "description": "Default: same as this session"},
                 "model": {"type": "string"},
                 "effort": {"type": "string"},

@@ -40,6 +40,8 @@ export type BootstrapPhase =
                          //   like the SDK; failure is loud but non-blocking)
   | 'install_cursor'     // cursor-sdk (3rd backend — installed on EVERY VPS,
                          //   like the others; failure is loud but non-blocking)
+  | 'install_antigravity' // Google's `agy` binary (when Antigravity is on;
+                         //   failure is loud but non-blocking)
   | 'install_claude_cli' // `claude` CLI (curl install.sh — for `claude login`)
   | 'install_agent'      // drops the .pyz
   | 'install_service'    // systemd-user unit (or fallback)
@@ -403,6 +405,8 @@ export async function pingAgent(
   codexCliVersion?: string;
   cursorAvailable?: boolean;
   cursorSdkVersion?: string;
+  antigravityAvailable?: boolean;
+  antigravityVersion?: string;
   detail: string;
 }> {
   // Give the daemon a bit of time to start
@@ -425,6 +429,8 @@ export async function pingAgent(
   let codexCliVersion: string | undefined;
   let cursorAvailable: boolean | undefined;
   let cursorSdkVersion: string | undefined;
+  let antigravityAvailable: boolean | undefined;
+  let antigravityVersion: string | undefined;
   let pingOk = false;
   for (const l of lines) {
     try {
@@ -440,11 +446,14 @@ export async function pingAgent(
       // Cursor hello keys (§14.103). Same typeof guard, same reason.
       if (typeof msg?.result?.cursor_available === 'boolean') cursorAvailable = msg.result.cursor_available;
       if (typeof msg?.result?.cursor_sdk_version === 'string') cursorSdkVersion = msg.result.cursor_sdk_version;
+      if (typeof msg?.result?.antigravity_available === 'boolean') antigravityAvailable = msg.result.antigravity_available;
+      if (typeof msg?.result?.antigravity_version === 'string') antigravityVersion = msg.result.antigravity_version;
     } catch {}
   }
   if (!pingOk) return { ok: false, detail: 'no pong response: ' + r.stdout.slice(-300) };
   const codexNote = codexAvailable ? ` · codex ${codexSdkVersion ?? 'on'}` : '';
   const cursorNote = cursorAvailable ? ` · cursor ${cursorSdkVersion ?? 'on'}` : '';
+  const agyNote = antigravityAvailable ? ` · agy ${antigravityVersion ?? 'on'}` : '';
   return {
     ok: true,
     version,
@@ -454,7 +463,9 @@ export async function pingAgent(
     codexCliVersion,
     cursorAvailable,
     cursorSdkVersion,
-    detail: `agent ${version ?? '?'}${pyzSha ? ` (${pyzSha})` : ''}${codexNote}${cursorNote}`,
+    antigravityAvailable,
+    antigravityVersion,
+    detail: `agent ${version ?? '?'}${pyzSha ? ` (${pyzSha})` : ''}${codexNote}${cursorNote}${agyNote}`,
   };
 }
 
@@ -772,6 +783,136 @@ export async function ensureCursorLatest(
   }
 }
 
+// Antigravity: Google's ONE native executable (`agy`, file `antigravity`),
+// installed from the manifest its own updater reads, below the shared venv:
+//   <venv>/antigravity/<version>/antigravity  +  <venv>/antigravity/current
+// The agent reads `current` on every use (antigravity_runtime), so a running
+// daemon picks up a new version without a restart; a running session keeps the
+// binary it started with (the previous version stays on disk).
+const INSTALL_ANTIGRAVITY_TIMEOUT_MS = 600_000;
+const INSTALL_ANTIGRAVITY_PY = Buffer.from(String.raw`
+import hashlib
+import json
+import os
+import platform
+import re
+import shutil
+import sys
+import tarfile
+import tempfile
+import urllib.request
+from pathlib import Path
+
+root = Path(sys.argv[1]).expanduser()
+machine = platform.machine().lower()
+cpu = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}.get(machine)
+if sys.platform != "linux" or cpu is None:
+    raise RuntimeError("unsupported Antigravity platform: %s/%s" % (sys.platform, machine))
+musl = platform.libc_ver()[0] != "glibc"
+target = "linux_%s%s" % (cpu, "_musl" if musl else "")
+base = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/"
+
+req = urllib.request.Request(base + target + ".json", headers={"Accept": "application/json", "User-Agent": "charon-agent"})
+with urllib.request.urlopen(req, timeout=45) as response:
+    manifest = json.load(response)
+version = str(manifest.get("version") or "")
+url = str(manifest.get("url") or "")
+sha512 = str(manifest.get("sha512") or "").lower()
+if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+    raise RuntimeError("invalid Antigravity version in the manifest")
+if not re.fullmatch(r"[0-9a-f]{128}", sha512):
+    raise RuntimeError("invalid Antigravity checksum in the manifest")
+if not url.startswith("https://storage.googleapis.com/antigravity-public/antigravity-cli/%s-" % version) \
+        or not url.endswith(".tar.gz"):
+    raise RuntimeError("unexpected Antigravity download URL: %s" % url[:200])
+
+root.mkdir(parents=True, exist_ok=True)
+binary = root / version / "antigravity"
+current = root / "current"
+if binary.is_file() and os.access(binary, os.X_OK) and current.is_file() and current.read_text().strip() == version:
+    print("[install_antigravity] OK version=" + version)
+    sys.exit(0)
+free = shutil.disk_usage(root).free
+if free < 800 * 1024 * 1024:
+    raise RuntimeError("not enough disk space for Antigravity (%d MiB free, 800 MiB needed)" % (free // 1048576))
+
+fd, archive = tempfile.mkstemp(prefix=".agy-", suffix=".tar.gz", dir=root)
+os.close(fd)
+stage = root / (".install-%d" % os.getpid())
+try:
+    digest = hashlib.sha512()
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "charon-agent"}), timeout=300) as response, \
+            open(archive, "wb") as output:
+        while True:
+            chunk = response.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+            output.write(chunk)
+    if digest.hexdigest() != sha512:
+        raise RuntimeError("Antigravity download checksum mismatch")
+    stage.mkdir()
+    with tarfile.open(archive, "r:gz") as bundle:
+        member = next((m for m in bundle.getmembers() if m.isfile() and m.name.lstrip("./") == "antigravity"), None)
+        if member is None or member.size <= 0 or member.size > 2 * 1024 * 1024 * 1024:
+            raise RuntimeError("the Antigravity archive holds no valid executable")
+        source = bundle.extractfile(member)
+        with source, open(stage / "antigravity", "wb") as output:
+            shutil.copyfileobj(source, output, length=1024 * 1024)
+    os.chmod(stage / "antigravity", 0o755)
+    (root / version).mkdir(exist_ok=True)
+    os.replace(stage / "antigravity", binary)
+    tmp = root / (".current-%d" % os.getpid())
+    tmp.write_text(version + "\n")
+    os.replace(tmp, current)
+    # Keep the active version and the one before it (a running session may
+    # still execute it); older ones go.
+    versions = sorted((p for p in root.iterdir() if p.is_dir() and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", p.name)),
+                      key=lambda p: tuple(int(x) for x in p.name.split(".")), reverse=True)
+    for old in [p for p in versions if p.name != version][1:]:
+        shutil.rmtree(old, ignore_errors=True)
+finally:
+    try:
+        os.unlink(archive)
+    except FileNotFoundError:
+        pass
+    shutil.rmtree(stage, ignore_errors=True)
+print("[install_antigravity] OK version=" + version)
+`, 'utf8').toString('base64');
+
+const INSTALL_ANTIGRAVITY_CMD = [
+  `set -o pipefail`,
+  `if [ ! -x ${VENV_PY} ]; then`,
+  `  echo "[install_antigravity] venv not ready (claude-agent-sdk install must run first)"; exit 12;`,
+  `fi`,
+  `echo "[install_antigravity] install the Antigravity CLI in ${VENV_DIR}/antigravity"`,
+  `${VENV_PY} -c "import base64; exec(compile(base64.b64decode('${INSTALL_ANTIGRAVITY_PY}'), '<antigravity-install>', 'exec'))" "${VENV_DIR}/antigravity" || exit 13`,
+].join('\n');
+
+export type EnsureAntigravityResult = {
+  ok: boolean; antigravityVersion?: string; error?: string; sshError?: string;
+};
+
+export async function ensureAntigravityLatest(
+  vps: Vps, session?: SshSession, onData?: (chunk: string) => void,
+): Promise<EnsureAntigravityResult> {
+  const own = session ?? openSshSession(vps);
+  try {
+    const r = await sshExec(vps, INSTALL_ANTIGRAVITY_CMD,
+      { timeoutMs: INSTALL_ANTIGRAVITY_TIMEOUT_MS, session: own, onData });
+    const sshErr = detectSshFailure(r);
+    if (sshErr) return { ok: false, error: sshErr, sshError: sshErr };
+    const out = r.stdout + r.stderr;
+    const m = out.match(/^\[install_antigravity\] OK version=(\S+)/m);
+    if (!r.ok || !m) return { ok: false, error: (out.slice(-600) || `exit ${r.code}`).trim() };
+    return { ok: true, antigravityVersion: m[1] };
+  } catch (e: any) {
+    return { ok: false, error: String(e?.message ?? e) };
+  } finally {
+    if (!session) await closeSshSession(own);
+  }
+}
+
 const INSTALL_CODEX_CMD = [
   `set -o pipefail`,
   `set -e`,
@@ -868,6 +1009,9 @@ export type UpdateAgentResult = {
   // back (§14.102, pinned by tests/providerRegistry).
   cursorSdkVersion?: string;
   cursorAvailable?: boolean;
+  // The `agy` binary, same contract (field = the vps column).
+  antigravityVersion?: string;
+  antigravityAvailable?: boolean;
   detail: string;
   // PARTIAL failures on an ok:true update (the pip sub-steps are non-fatal by
   // design: the pyz deploy succeeded but claude-agent-sdk and/or openai-codex
@@ -922,6 +1066,15 @@ export async function updateVpsAgent(vps: Vps): Promise<UpdateAgentResult> {
       : cursor.ok
         ? `cursor sdk ${cursor.cursorVersion}`
         : `cursor ${cursor.sshError ? 'skipped (ssh)' : 'skipped'}: ${(cursor.error ?? '').slice(-160)}`;
+
+    // Step 1.8: the Antigravity CLI (`agy`), same contract and same gate as
+    // Cursor: a ~100 MB download nobody asked for while the backend is off.
+    const agy = isBackendEnabled('antigravity') ? await ensureAntigravityLatest(vps, session) : null;
+    const agyNote = !agy
+      ? 'agy off'
+      : agy.ok
+        ? `agy ${agy.antigravityVersion}`
+        : `agy ${agy.sshError ? 'skipped (ssh)' : 'skipped'}: ${(agy.error ?? '').slice(-160)}`;
 
     // Step 2: restart. Try systemd-user then nohup fallback.
     // IMPORTANT: join with '\n' to preserve shell syntax (if/then/else/fi).
@@ -997,6 +1150,8 @@ export async function updateVpsAgent(vps: Vps): Promise<UpdateAgentResult> {
     // A DISABLED backend is not a partial failure — it is the operator's
     // choice, and toasting it on every update would be noise.
     if (cursor && !cursor.ok) warnings.push(cursorNote);
+    if (agy && !agy.ok) warnings.push(agyNote);
+    const antigravityVersion = ping.antigravityVersion ?? (agy?.ok ? agy.antigravityVersion : undefined);
     return {
       ok: true,
       newVersion: ping.version,
@@ -1007,7 +1162,9 @@ export async function updateVpsAgent(vps: Vps): Promise<UpdateAgentResult> {
       ...(ping.codexAvailable !== undefined ? { codexAvailable: ping.codexAvailable } : {}),
       ...(cursorSdkVersion ? { cursorSdkVersion } : {}),
       ...(ping.cursorAvailable !== undefined ? { cursorAvailable: ping.cursorAvailable } : {}),
-      detail: `${ping.detail} · ${sdkNote} · ${codexNote} · ${cursorNote}`,
+      ...(antigravityVersion ? { antigravityVersion } : {}),
+      ...(ping.antigravityAvailable !== undefined ? { antigravityAvailable: ping.antigravityAvailable } : {}),
+      detail: `${ping.detail} · ${sdkNote} · ${codexNote} · ${cursorNote} · ${agyNote}`,
       ...(warnings.length ? { warnings } : {}),
     };
   } finally {
@@ -1253,6 +1410,21 @@ async function* bootstrapVpsInner(
     }
   }
 
+  // Phase 1.4c: Google's `agy` binary — same contract as Cursor (gated on
+  // the backend being on, loud but non-blocking).
+  if (!isBackendEnabled('antigravity')) {
+    yield { phase: 'install_antigravity', status: 'warn', detail: 'Antigravity is off in Settings — skipped (enable it, then update the agent)' };
+  } else {
+    yield { phase: 'install_antigravity', status: 'running', detail: `download the Antigravity CLI into ${VENV_DIR}/antigravity` };
+    const agyRes = await ensureAntigravityLatest(vps, session, tail('install_antigravity'));
+    if (agyRes.ok) {
+      yield { phase: 'install_antigravity', status: 'ok', detail: `agy ${agyRes.antigravityVersion ?? ''} in ${VENV_DIR}/antigravity`.replace(/\s+/g, ' ') };
+    } else {
+      const agyError = (agyRes.sshError ?? agyRes.error ?? 'install failed').slice(-300);
+      yield { phase: 'install_antigravity', status: 'error', detail: `Antigravity NOT installed — its sessions are unavailable on this VPS: ${agyError}` };
+    }
+  }
+
   // Phase 1.5: install Claude CLI (`claude`) if missing.
   // This is the shell CLI distinct from the Python SDK: required for
   // `claude login` (OAuth). The agent can run without it (it uses the
@@ -1391,6 +1563,8 @@ async function* bootstrapVpsInner(
       ...(pingR.codexCliVersion !== undefined ? { codexCliVersion: pingR.codexCliVersion } : {}),
       ...(pingR.cursorAvailable !== undefined ? { cursorAvailable: pingR.cursorAvailable ? 1 : 0 } : {}),
       ...(pingR.cursorSdkVersion !== undefined ? { cursorSdkVersion: pingR.cursorSdkVersion } : {}),
+      ...(pingR.antigravityAvailable !== undefined ? { antigravityAvailable: pingR.antigravityAvailable ? 1 : 0 } : {}),
+      ...(pingR.antigravityVersion !== undefined ? { antigravityVersion: pingR.antigravityVersion } : {}),
     };
     db.update(vpsTable).set({
       agentStatus: 'ok',

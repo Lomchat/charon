@@ -104,6 +104,7 @@ from .cursor_runtime import (
     CURSOR_IMPORT_ERROR,
     CURSOR_SDK_VERSION,
 )
+from . import antigravity_runtime
 from .session import AgentSession, SDK_AVAILABLE, SDK_IMPORT_ERROR, SDK_VERSION
 from .codex_session import (
     CODEX_AVAILABLE,
@@ -1482,9 +1483,16 @@ class Server:
         row["session_id"] = s.session_id
         return row
 
+    @staticmethod
+    def _antigravity_hello() -> dict[str, Any]:
+        available, error = antigravity_runtime.availability()
+        return {"antigravity_available": available, "antigravity_error": error,
+                "antigravity_version": antigravity_runtime.runtime_version()}
+
     def _runtime_versions(self) -> dict[str, Any]:
         return {"claude": SDK_VERSION, "codex": CODEX_SDK_VERSION,
-                "codex_cli": CODEX_CLI_VERSION, "cursor": CURSOR_SDK_VERSION}
+                "codex_cli": CODEX_CLI_VERSION, "cursor": CURSOR_SDK_VERSION,
+                "antigravity": antigravity_runtime.runtime_version()}
 
     def _current_versions(self) -> dict[str, Any]:
         """What a runtime of THIS daemon's generation runs (versions.json)."""
@@ -2411,6 +2419,8 @@ class Server:
         "cursor_auth_status", "cursor_logout",
         "cursor_list_models", "cursor_list_agents", "cursor_agent_messages",
         "cursor_archive_agent", "cursor_unarchive_agent",
+        "antigravity_login_start", "antigravity_login_submit", "antigravity_login_cancel",
+        "antigravity_list_models", "antigravity_list_sessions", "antigravity_session_messages",
         "endpoint_probe", "list_dir",
         "git_status", "git_workspace", "git_diff", "git_commit", "git_push",
         "git_pull", "git_discard",
@@ -2477,6 +2487,10 @@ class Server:
                 "cursor_available": CURSOR_AVAILABLE,
                 "cursor_error": CURSOR_IMPORT_ERROR,
                 "cursor_sdk_version": CURSOR_SDK_VERSION,
+                # Antigravity: the managed `agy` binary (antigravity_runtime).
+                # Read per hello: the update flow installs it under a live
+                # daemon. Same no-null-clobber contract.
+                **self._antigravity_hello(),
                 "pid": os.getpid(),
                 "sessions": [s.to_info() for s in self.sessions.values()],
                 # Session runtimes (§14.117): a restart of THIS process leaves
@@ -3031,6 +3045,28 @@ class Server:
             if not isinstance(thread_id, str) or not thread_id:
                 raise RpcError(ERR_INVALID_PARAMS, "thread_id required")
             return await codex_set_thread_archived(thread_id, False, profile_id(params.get("account_profile")))
+
+        # ── Antigravity (`agy` over ACP) ────────────────────────────────────
+        # Sign-in drives `agy acp --login` (a link + a pasted code); catalog
+        # and import go through a SHORT-LIVED `agy acp`.
+        if method == "antigravity_login_start":
+            from . import antigravity_login
+            return await antigravity_login.login_start(params)
+        if method == "antigravity_login_submit":
+            from . import antigravity_login
+            return await antigravity_login.login_submit(params)
+        if method == "antigravity_login_cancel":
+            from . import antigravity_login
+            return await antigravity_login.login_cancel(params)
+        if method == "antigravity_list_models":
+            from . import antigravity_catalog
+            return await antigravity_catalog.list_models(params)
+        if method == "antigravity_list_sessions":
+            from . import antigravity_catalog
+            return await antigravity_catalog.list_sessions(params)
+        if method == "antigravity_session_messages":
+            from . import antigravity_catalog
+            return await antigravity_catalog.session_messages(params)
 
         # ── Cursor (§14.103) ────────────────────────────────────────────────
         # Sign-in is the SDK's browser-link flow driven through the wheel's own

@@ -28,6 +28,11 @@ const NPM_CODEX_URL = 'https://registry.npmjs.org/@openai%2Fcodex/latest';
 // its own Node runtime for the SDK bridge. The standalone `cursor-agent` CLI
 // self-updates and Charon deliberately does not drive it (§14.103).
 const PYPI_CURSOR_URL = 'https://pypi.org/pypi/cursor-sdk/json';
+// Antigravity: Google's own release manifest for the native `agy` binary (the
+// endpoint its built-in updater reads). `bootstrap.ts § INSTALL_ANTIGRAVITY`
+// installs from the same manifest.
+export const ANTIGRAVITY_MANIFEST_URL =
+  'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json';
 const TTL_MS = 12 * 60 * 60 * 1000; // 12h
 const FETCH_TIMEOUT_MS = 15_000;
 
@@ -98,6 +103,11 @@ export const LATEST_LINES: Readonly<Record<string, {
     get: getCursorLatestVersion,
     refresh: () => refreshCursorLatest(),
     refreshIfStale: () => refreshCursorLatestIfStale(),
+  },
+  antigravityLatestVersion: {
+    get: getAntigravityLatestVersion,
+    refresh: () => refreshAntigravityLatest(),
+    refreshIfStale: () => refreshAntigravityLatestIfStale(),
   },
 };
 
@@ -200,6 +210,49 @@ export function refreshCursorLatestIfStale(): void {
   cursorInflight = refreshCursorLatest()
     .catch(() => {})
     .finally(() => { cursorInflight = null; });
+}
+
+// ── Antigravity (`agy`) manifest-latest tracking — mirror of the above ─────
+
+/** Latest `agy` release we know of (null = never synced). */
+export function getAntigravityLatestVersion(): string | null {
+  return getSetting('antigravity.latest_version') || null;
+}
+
+/** Read Google's manifest now. Never throws. */
+export async function refreshAntigravityLatest(): Promise<SdkRefreshResult> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(ANTIGRAVITY_MANIFEST_URL, {
+      signal: ctrl.signal, headers: { accept: 'application/json' }, cache: 'no-store',
+    });
+    if (!res.ok) return { ok: false, error: `manifest http ${res.status}` };
+    const data: any = await res.json();
+    const version = String(data?.version ?? '').trim();
+    if (!/^\d+\.\d+\.\d+$/.test(version)) {
+      return { ok: false, error: `unexpected version shape: ${JSON.stringify(version).slice(0, 60)}` };
+    }
+    const now = Date.now();
+    setSetting('antigravity.latest_version', version);
+    setSetting('antigravity.latest_version_at', String(now));
+    return { ok: true, version, syncedAt: now };
+  } catch (e: any) {
+    return { ok: false, error: String(e?.message ?? e) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+let antigravityInflight: Promise<unknown> | null = null;
+
+export function refreshAntigravityLatestIfStale(): void {
+  const at = Number(getSetting('antigravity.latest_version_at') || '0');
+  if (Number.isFinite(at) && Date.now() - at < TTL_MS) return;
+  if (antigravityInflight) return;
+  antigravityInflight = refreshAntigravityLatest()
+    .catch(() => {})
+    .finally(() => { antigravityInflight = null; });
 }
 
 let codexInflight: Promise<unknown> | null = null;

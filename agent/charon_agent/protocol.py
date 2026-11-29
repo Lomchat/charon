@@ -101,6 +101,12 @@ METHODS = {
     "cursor_agent_messages",
     "cursor_archive_agent",
     "cursor_unarchive_agent",
+    "antigravity_login_start",
+    "antigravity_login_submit",
+    "antigravity_login_cancel",
+    "antigravity_list_models",
+    "antigravity_list_sessions",
+    "antigravity_session_messages",
     "codex_unarchive_thread",
     # Filesystem navigation for the hub's path autocomplete - subdirs of a
     # given path over the persistent pipe. Agent >= 0.17.0, fsnav.py.

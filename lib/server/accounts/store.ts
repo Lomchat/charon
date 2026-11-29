@@ -23,7 +23,14 @@ export type ClaudeSecret = {
 };
 export type CodexSecret = { idToken: string; accessToken: string; refreshToken: string; accountId: string; planType?: string | null };
 export type CursorSecret = { apiKey: string; expiresAt?: number | null };
-export type AccountSecret = ClaudeSecret | CodexSecret | CursorSecret;
+/** agy's own token file, verbatim (`antigravity-oauth-token`): an OAuth token
+ *  WITH its refresh token, because agy refreshes it itself on the box — it
+ *  holds the token in memory and never re-reads the file (antigravity_runtime). */
+export type AntigravitySecret = {
+  token: { access_token?: string; refresh_token: string; token_type?: string; expiry?: string; expires_in?: number };
+  auth_method?: string; id_token_email?: string;
+};
+export type AccountSecret = ClaudeSecret | CodexSecret | CursorSecret | AntigravitySecret;
 
 export type AccountRow = typeof providerAccounts.$inferSelect;
 
@@ -52,6 +59,7 @@ export function accountKeyFor(provider: SessionProvider, parts: { accountUuid?: 
   if (provider === 'claude' && parts.accountUuid && parts.organizationUuid) identity = ['claude', parts.accountUuid, parts.organizationUuid];
   else if (provider === 'codex' && parts.accountId && parts.email) identity = ['codex', parts.accountId, parts.email.toLowerCase()];
   else if (provider === 'cursor' && parts.email) identity = ['cursor', parts.email.toLowerCase()];
+  else if (provider === 'antigravity' && parts.email) identity = ['antigravity', parts.email.toLowerCase()];
   return identity ? createHash('sha256').update(JSON.stringify(identity)).digest('hex') : null;
 }
 
@@ -108,6 +116,7 @@ export function agentCredentials(row: AccountRow): Record<string, unknown> | nul
     const s = secret as CodexSecret;
     return { accessToken: s.accessToken, accountId: s.accountId, planType: s.planType ?? null };
   }
+  if (row.provider === 'antigravity') return secret as AntigravitySecret;
   const s = secret as CursorSecret;
   return { apiKey: s.apiKey, expiresAt: s.expiresAt ?? null };
 }

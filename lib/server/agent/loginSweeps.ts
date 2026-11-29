@@ -28,6 +28,9 @@ const PROVIDER_LOGIN_SWEEPS: Record<
   // The minted key EXPIRES (90 days), so this sweep is what turns "it worked
   // last month" into a button rather than a failing turn (§14.104).
   cursor: (v) => refreshCursorLoginStatusIfStale(v),
+  // The hub account mirror is the answer (syncVpsLoginColumns); a lapsed
+  // Google login surfaces as an auth `turn_error`, like Codex's.
+  antigravity: null,
 };
 
 /** Run every declared sweep for one VPS. Never throws, never awaits: these are

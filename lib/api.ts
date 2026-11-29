@@ -902,6 +902,9 @@ export const api = {
   // getClaudeModels but sourced from the agent's list_codex_models RPC.
   getCodexModels: (vpsId: string, profile = "default") =>
     send<import('@/lib/types/api').CodexModelsResponse>('GET', `/api/codex/models?vpsId=${encodeURIComponent(vpsId)}&profile=${encodeURIComponent(profile)}`),
+  // The signed-in Google account's Antigravity catalog (hub-wide).
+  getAntigravityModels: (vpsId: string) =>
+    send<import('@/lib/types/api').CodexModelsResponse>('GET', `/api/antigravity/models?vpsId=${encodeURIComponent(vpsId)}`),
   // Short aliases + API catalog, cached per tab in app/modelsCache.ts.
   getClaudeModels: () =>
     send<ClaudeModelsResponse>('GET', '/api/claude/models'),

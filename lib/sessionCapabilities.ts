@@ -22,7 +22,7 @@
 import { isModelParamSet } from './modelParams';
 
 /** THE declaration point. Everything else in Charon derives from this array. */
-export const SESSION_PROVIDERS = ['claude', 'codex', 'cursor'] as const;
+export const SESSION_PROVIDERS = ['claude', 'codex', 'antigravity', 'cursor'] as const;
 export type SessionProvider = typeof SESSION_PROVIDERS[number];
 
 /** The provider an unlabelled/legacy row belongs to. Charon shipped Claude-only,
@@ -44,9 +44,14 @@ export type CodexSandboxMode = 'read-only' | 'workspace-write' | 'accept-all';
  *  other two rungs combine it with `sandbox_options.enabled` and the per-send
  *  `force` flag, which is what a user actually thinks of as "how much rope". */
 export type CursorMode = 'plan' | 'sandbox' | 'agent' | 'force';
-export type SessionMode = ClaudeMode | CodexSandboxMode | CursorMode;
+/** Antigravity (`agy`): its own three session modes (`plan`, `default` = ask
+ *  before edits and commands, `accept-edits`), plus `allow-all` = Charon
+ *  answers every tool gate itself, like Claude's `bypass`. */
+export type AntigravityMode = 'plan' | 'default' | 'accept-edits' | 'allow-all';
+export type SessionMode = ClaudeMode | CodexSandboxMode | CursorMode | AntigravityMode;
 
 export const CURSOR_MODES: readonly CursorMode[] = ['plan', 'sandbox', 'agent', 'force'];
+export const ANTIGRAVITY_MODES: readonly AntigravityMode[] = ['plan', 'default', 'accept-edits', 'allow-all'];
 
 export const CLAUDE_PERMISSION_MODES: readonly ClaudeMode[] = [
   'normal', 'acceptEdits', 'auto', 'bypass',
@@ -59,7 +64,10 @@ export const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultraco
 export const CODEX_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
 export type ClaudeEffort = typeof CLAUDE_EFFORTS[number];
 export type CodexEffort = typeof CODEX_EFFORTS[number];
-export type SessionEffort = ClaudeEffort | CodexEffort;
+/** agy's `thought_level` choices; each model offers a subset (the catalog). */
+export const ANTIGRAVITY_EFFORTS = ['low', 'medium', 'high', 'xhigh'] as const;
+export type AntigravityEffort = typeof ANTIGRAVITY_EFFORTS[number];
+export type SessionEffort = ClaudeEffort | CodexEffort | AntigravityEffort;
 
 export type SessionCapability =
   | 'fork' | 'crossProviderFork' | 'compact' | 'rewind' | 'review' | 'archive'
@@ -484,6 +492,88 @@ export const PROVIDERS: Readonly<Record<SessionProvider, ProviderDescriptor>> = 
       install: {
         label: '⇩ install codex',
         title: 'install openai-codex in the venv (runs the agent update)',
+      },
+    },
+  },
+  antigravity: {
+    id: 'antigravity',
+    label: 'Antigravity',
+    logo: '/agents/antigravity.png',
+    modes: ANTIGRAVITY_MODES,
+    defaultMode: 'default',
+    // agy exposes no quota read yet (`_antigravity/quota` is not served), and
+    // the hub reading Google's internal endpoints with the account's token is
+    // what T3 Code backed out of. The plan page says what each tier gets.
+    usageDashboardUrl: 'https://antigravity.google/docs/plans',
+    // A Google AI subscription: quota, never money; agy reports no cost.
+    turnCost: 'none',
+    // Cache read/write counters arrive per turn, but no TTL and no per-request
+    // ledger the indicator could trust.
+    promptCache: null,
+    // `thought_level`, a fixed vocabulary each model offers a subset of
+    // (`session_info.model_efforts` narrows the picker).
+    efforts: ANTIGRAVITY_EFFORTS,
+    effortAxis: 'static',
+    // An edit's tool update carries the WHOLE file before and after.
+    editSnapshot: 'contents',
+    instructionsFile: 'AGENTS.md',
+    thinkingDelivery: 'delta',
+    // agy sets no deadline of its own; the agent expires a card at 30 min.
+    interactionTimeoutS: { permission: 1801, question: 1801 },
+    capabilities: {
+      // One conversation per agy session; no native branch point to fork at.
+      fork: 'none', crossProviderFork: 'adapted',
+      // `/compact` is agy's own slash command.
+      compact: 'native', rewind: 'none', review: 'adapted',
+      archive: 'adapted', stableHandle: 'adapted', peerMessaging: 'adapted',
+      // `session/request_permission` cards, answered per request.
+      permissions: 'native',
+      // `usage_update` = tokens used of the model's window.
+      contextUsage: 'native', turnUsage: 'native',
+      structuredOutput: 'none', skills: 'none',
+      // Charon's MCP server passed per session; agy lists no inventory.
+      mcp: 'adapted', subagents: 'none', backgroundWork: 'none',
+      fallbackModel: 'none', exitPlan: 'none',
+      // The pre-image is the snapshot's `before`.
+      safeFileRevert: 'adapted',
+      autoReviewer: 'none', permissionProfiles: 'none', apps: 'none',
+      // `available_commands_update`: /goal, /schedule, /plan, skills…
+      slashCommands: 'native', mcpToggle: 'none', mcpOauth: 'none',
+      permissionSuggestions: 'none', goal: 'none', sideQuestion: 'none',
+      // A prompt sent mid-run is steered into it at once.
+      sendNow: 'none',
+    },
+    nativeRpc: { archive: null, unarchive: null, forkPoints: null },
+    deployment: { installPhase: 'install_antigravity', scanRouteDir: 'antigravity', historyIndex: false },
+    settings: {
+      enabledKey: 'antigravity.enabled', autoUpdateKey: 'antigravity.auto_update',
+      // Opt-in: it needs the CLI installed and a Google account signed in.
+      defaultEnabled: false,
+    },
+    backend: {
+      availability: { via: 'flag', column: 'antigravityAvailable', blocksLaunch: true },
+      loggedInColumn: 'antigravityLoggedIn',
+      loggedInCheckedAtColumn: 'antigravityLoggedInCheckedAt',
+      loginUnknownIsUsable: true,
+      versions: [{
+        // Google's native `agy` binary, installed below the shared venv from
+        // its release manifest — independently of the pyz.
+        column: 'antigravityVersion', chipLabel: 'cli',
+        packageLabel: 'antigravity-cli', short: 'agy', runtimeKey: 'antigravity',
+        latestKey: 'antigravityLatestVersion', latestSettingKey: 'antigravity.latest_version',
+        notifiedKey: 'antigravity.last_notified_version',
+        independentInstall: true,
+      }],
+      packageName: 'antigravity-cli',
+      signInHint: 'sign in with the Google link',
+      login: {
+        action: 'antigravity-login',
+        label: 'agy login',
+        title: 'sign in to Antigravity (Google link + pasted code — no VPS shell needed)',
+      },
+      install: {
+        label: '⇩ install agy',
+        title: 'install the Antigravity CLI (runs the agent update)',
       },
     },
   },

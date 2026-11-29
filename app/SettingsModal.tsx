@@ -19,6 +19,7 @@ import CursorModelPicker from './CursorModelPicker';
 import { CursorDefaultRows } from './CursorEffortPicker';
 import { pruneCursorEffort } from './cursorEffort';
 import { catalogVpsFor } from './modelPickers';
+import { AntigravityEffortPicker, AntigravityModelPicker } from './AntigravityPickers';
 import { MODE_LABELS, MODE_SWITCH_META, providerText } from '@/lib/providerText';
 import AgentLogo from './AgentLogo';
 import { IconArrowRepeat, IconBellFill, IconGear, IconPlug, IconSearch, IconTelegram, IconTerminal } from './icons';
@@ -26,7 +27,7 @@ import { Ladder, Segmented, SetCard, SetChip, SetHeader, SetRow } from './Settin
 import { useClaudeEffortLevels, useCodexEffortLevels } from './effortOptions';
 import { invalidateModels } from './modelsCache';
 import {
-  CLAUDE_PERMISSION_MODES, CODEX_SANDBOX_MODES, CURSOR_MODES, PROVIDERS,
+  ANTIGRAVITY_MODES, CLAUDE_PERMISSION_MODES, CODEX_SANDBOX_MODES, CURSOR_MODES, PROVIDERS,
   SESSION_PROVIDERS, defaultSessionMode, isSessionProvider, type SessionProvider,
 } from '@/lib/sessionCapabilities';
 import SettingSourcesPicker from './SettingSourcesPicker';
@@ -102,6 +103,7 @@ const NAV_KEYWORDS: Partial<Record<Cat, string>> = {
   claude: 'model fallback effort speed fast ultracode recap mode settings files catalog api key',
   codex: 'model effort speed fast ultrafast mode approve reviewer',
   cursor: 'model effort speed fast thinking context mode usage',
+  antigravity: 'agy gemini google model thinking mode plan',
 };
 
 const Toggle = Switch;
@@ -146,6 +148,7 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
   // and the picker then looks like the provider has no models (§14.103).
   const cursorVps = useMemo(() => catalogVpsFor('cursor', vpsList), [vpsList]);
   const codexVps = useMemo(() => catalogVpsFor('codex', vpsList), [vpsList]);
+  const agyVps = useMemo(() => catalogVpsFor('antigravity', vpsList), [vpsList]);
   const codexSpeedChoices = useCodexSpeedChoices(codexVps?.id ?? null);
 
   useEffect(() => {
@@ -635,6 +638,32 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                         'No per-request approval: the mode is the whole gate')}
                     </SetCard>
                     {usageCard('cursor')}
+                  </>
+                )}
+
+                {cat === 'antigravity' && (
+                  <>
+                    {agentHeader('antigravity', agyVps)}
+                    <SetCard title="New sessions start with">
+                      <SetRow label="Model" hint={agyVps ? undefined : 'No catalog yet: no VPS with the CLI'}>
+                        {agyVps
+                          ? <AntigravityModelPicker catalogVersion={modelNotices.antigravity.map((m) => m.id).join(',')} vpsId={agyVps.id}
+                              value={s['antigravity.default_model'] ?? ''} onChange={(v) => set('antigravity.default_model', v)}
+                              inheritPlaceholder="account default" />
+                          : <input className="st-input st-mono" aria-label="Default model" value={s['antigravity.default_model'] ?? ''}
+                              onChange={(e) => set('antigravity.default_model', e.target.value)} placeholder="gemini-4-neon" autoComplete="off" spellCheck={false} />}
+                      </SetRow>
+                      <SetRow label="Thinking">
+                        {agyVps
+                          ? <AntigravityEffortPicker vpsId={agyVps.id} modelId={s['antigravity.default_model'] ?? ''}
+                              value={s['antigravity.default_effort'] ?? ''} onChange={(v) => set('antigravity.default_effort', v)}
+                              inheritPlaceholder="model default" />
+                          : <input className="st-input st-mono" aria-label="Default thinking level" value={s['antigravity.default_effort'] ?? ''}
+                              onChange={(e) => set('antigravity.default_effort', e.target.value)} placeholder="high" autoComplete="off" spellCheck={false} />}
+                      </SetRow>
+                      {modeRow('antigravity', 'antigravity.default_permission_mode', ANTIGRAVITY_MODES, defaultSessionMode('antigravity'))}
+                    </SetCard>
+                    {usageCard('antigravity')}
                   </>
                 )}
 

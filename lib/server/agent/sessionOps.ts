@@ -349,6 +349,8 @@ function resolveProviderConfig(
       return resolveClaudeConfig(requested as ClaudeSessionConfig | null, vpsRow);
     case 'cursor':
       return resolveCursorConfig(requested as CursorSessionConfig | null);
+    case 'antigravity':
+      return { ...(requested ?? {}) };
     default:
       return unhandledProvider(kind);
   }
@@ -554,6 +556,8 @@ export function emitGlobalVpsStatus(
     codexLoggedIn?: number | null; claudeLoggedIn?: number | null;
     cursorAvailable?: number | null; cursorSdkVersion?: string | null;
     cursorLoggedIn?: number | null;
+    antigravityAvailable?: number | null; antigravityVersion?: string | null;
+    antigravityLoggedIn?: number | null;
   },
 ): void {
   emitGlobalSession({
@@ -6195,8 +6199,12 @@ export async function resumeSession(sessionId: string): Promise<SessionStream> {
 
     const client = getAgentClientForVpsId(row.vpsId);
     if (accountProfileId(row.providerConfig) !== 'default') {
-      const { readProfileStatus } = await import('./accountProfiles');
-      await readProfileStatus(row.vpsId, kind, accountProfileId(row.providerConfig));
+      const { probesAccountProfiles, readProfileStatus, requireAccountProfile } = await import('./accountProfiles');
+      if (probesAccountProfiles(kind)) {
+        await readProfileStatus(row.vpsId, kind, accountProfileId(row.providerConfig));
+      } else if (requireAccountProfile(row.vpsId, kind, accountProfileId(row.providerConfig)).loggedIn === false) {
+        throw new Error('This account must be signed in again (Accounts).');
+      }
     }
     // ORDER: make sure the session exists on the agent side BEFORE subscribing
     // (otherwise the subscribe RPC throws session_not_found).

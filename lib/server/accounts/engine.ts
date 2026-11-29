@@ -11,7 +11,7 @@ import { providerName } from '@/lib/providerText';
 import { emitGlobalAccountProfiles, emitGlobalHubAccountUsage, emitGlobalVpsRuntimeFromDb } from '@/lib/server/agent/sessionOps';
 import {
   accountKeyFor, agentAccount, getAccountRow, listAccountRows, newAccountId, openSecret, publicAccounts, sealSecret,
-  type AccountRow, type ClaudeSecret, type CodexSecret, type CursorSecret,
+  type AccountRow, type AntigravitySecret, type ClaudeSecret, type CodexSecret, type CursorSecret,
 } from './store';
 import {
   ProviderHttpError, claudeAuthorize, claudeClaimReset, claudeExchange, claudeProfile, claudeRefresh, claudeSecretFrom, claudeUsage, claudePlan,
@@ -40,6 +40,8 @@ type Attempt = {
   error?: string; account?: ProviderAccount;
   claude?: ClaudeAuthorize; codex?: CodexDevice;
   cursor?: { vpsId: string; loginId: string };
+  /** Antigravity: the agy process holding the link's verifier (one VPS). */
+  agy?: { vpsId: string; loginId: string };
   cancelled?: boolean;
 };
 type UsageState = {
@@ -70,7 +72,9 @@ const CLAUDE_REFRESH_LEAD_MS = 75 * 60_000;
 /** Codex access tokens live 10 days: refresh with this much left. */
 const CODEX_REFRESH_LEAD_MS = 3 * 86_400_000;
 const REFRESH_RETRY_MS = 5 * 60_000;
-const USAGE_STEADY_MS: Record<SessionProvider, number> = { claude: 10 * 60_000, codex: 5 * 60_000, cursor: Infinity };
+const USAGE_STEADY_MS: Record<SessionProvider, number> = {
+  claude: 10 * 60_000, codex: 5 * 60_000, cursor: Infinity, antigravity: Infinity,
+};
 const USAGE_MIN_GAP_MS = 2 * 60_000;
 
 // ── Public reads ─────────────────────────────────────────────────────────────
@@ -89,12 +93,14 @@ function emitAccountsChanged(): void {
 
 // ── Persisting a sign-in ─────────────────────────────────────────────────────
 
+type AccountSecretOf = ClaudeSecret | CodexSecret | CursorSecret | AntigravitySecret;
+
 type Identity = { email: string | null; displayName: string | null; organization: string | null; plan: string | null;
   accountKey: string | null; accessExpiresAt: number | null; loginExpiresAt: number | null; earliestRefreshAt?: number | null };
 
 /** Insert a new account, or — same provider + identity, or the account being
  *  re-signed — replace its credentials. Returns the stored row. */
-function saveLogin(provider: SessionProvider, secret: ClaudeSecret | CodexSecret | CursorSecret, id: Identity, reloginId: string | null): AccountRow {
+function saveLogin(provider: SessionProvider, secret: AccountSecretOf, id: Identity, reloginId: string | null): AccountRow {
   const rows = listAccountRows();
   const existing = (reloginId ? rows.find((r) => r.id === reloginId && r.provider === provider) : undefined)
     ?? (id.accountKey ? rows.find((r) => r.provider === provider && r.accountKey === id.accountKey) : undefined);
@@ -138,6 +144,7 @@ function sweepAttempts(): void {
     a.cancelled = true;
     state.attempts.delete(id);
     if (a.cursor) void cancelCursorAgentLogin(a.cursor).catch(() => {});
+    if (a.agy) void cancelAgyLogin(a.agy).catch(() => {});
   }
 }
 
@@ -163,6 +170,11 @@ export async function startLogin(provider: SessionProvider, accountId: string | 
     const codex = await codexDeviceStart();
     attempt = { ...base, kind: 'device', url: codex.url, userCode: codex.userCode, codex };
     void pollCodexDevice(attempt);
+  } else if (provider === 'antigravity') {
+    // Claude's shape (a link, then the code the landing page shows), run by
+    // an agent: only the agy process that printed the link can redeem it.
+    const agy = await startAgyLogin();
+    attempt = { ...base, kind: 'code', url: agy.url, agy: { vpsId: agy.vpsId, loginId: agy.loginId } };
   } else {
     const cursor = await startCursorAgentLogin();
     attempt = { ...base, kind: 'link', url: cursor.url, cursor: { vpsId: cursor.vpsId, loginId: cursor.loginId } };
@@ -183,10 +195,12 @@ export async function cancelLogin(attemptId: string): Promise<void> {
   a.cancelled = true;
   state.attempts.delete(attemptId);
   if (a.cursor && a.phase === 'pending') await cancelCursorAgentLogin(a.cursor).catch(() => {});
+  if (a.agy && a.phase !== 'success') await cancelAgyLogin(a.agy).catch(() => {});
 }
 
 export async function submitLoginCode(attemptId: string, code: string): Promise<AttemptView> {
   const a = state.attempts.get(attemptId);
+  if (a?.provider === 'antigravity' && a.agy) return submitAgyCode(a, code);
   if (!a || a.provider !== 'claude' || !a.claude) throw new Error('This sign-in attempt is over — start again.');
   if (a.phase === 'verifying' || a.phase === 'success') return view(a);
   a.phase = 'verifying'; a.error = undefined;
@@ -290,6 +304,59 @@ async function pollCursorAgentLogin(a: Attempt): Promise<void> {
   }
 }
 
+// Antigravity: `agy acp --login` on a connected VPS with the runtime, in a
+// throwaway home; the token comes back to the hub and the box keeps nothing.
+function agyCapableVps(): string | null {
+  for (const v of db.select().from(vpsTable).all()) {
+    const client = getAgentClientForVpsId(v.id);
+    if (client.status === 'connected' && client.hello?.antigravity_available && client.hello?.global_accounts) return v.id;
+  }
+  return null;
+}
+
+async function startAgyLogin(): Promise<{ vpsId: string; loginId: string; url: string }> {
+  const vpsId = agyCapableVps();
+  if (!vpsId) throw new Error(`${providerName('antigravity')} sign-in needs one connected VPS with its CLI (update that VPS's agent).`);
+  const r = await getAgentClientForVpsId(vpsId).call<{ ok: boolean; login_id: string; url: string }>(
+    'antigravity_login_start', {}, { timeoutMs: 90_000 });
+  if (!r?.ok || !r.url) throw new Error(`${providerName('antigravity')} did not return a sign-in link`);
+  return { vpsId, loginId: r.login_id, url: r.url };
+}
+
+async function cancelAgyLogin(c: { vpsId: string; loginId: string }): Promise<void> {
+  await getAgentClientForVpsId(c.vpsId).call('antigravity_login_cancel', { login_id: c.loginId });
+}
+
+async function submitAgyCode(a: Attempt, code: string): Promise<AttemptView> {
+  if (a.phase === 'verifying' || a.phase === 'success') return view(a);
+  a.phase = 'verifying'; a.error = undefined;
+  try {
+    const r = await getAgentClientForVpsId(a.agy!.vpsId).call<{ ok: boolean; status: string; error?: string;
+      email?: string; credentials?: AntigravitySecret }>('antigravity_login_submit',
+      { login_id: a.agy!.loginId, code: code.trim() }, { timeoutMs: 120_000 });
+    if (r?.status !== 'success' || !r.credentials?.token?.refresh_token) {
+      // agy reads ONE code per link: a refused one ends this attempt.
+      a.phase = 'error';
+      a.error = r?.error ?? 'Sign-in failed';
+      state.attempts.delete(a.id);
+      return view(a);
+    }
+    const email = r.email ?? r.credentials.id_token_email ?? null;
+    const expiry = Date.parse(r.credentials.token.expiry ?? '');
+    const row = saveLogin('antigravity', r.credentials, {
+      email, displayName: null, organization: null, plan: null,
+      accountKey: accountKeyFor('antigravity', { email }),
+      accessExpiresAt: Number.isFinite(expiry) ? expiry : null, loginExpiresAt: null,
+    }, a.accountId);
+    a.account = await afterLogin(row);
+    a.phase = 'success';
+  } catch (e) {
+    a.phase = 'error';
+    a.error = e instanceof Error ? e.message : 'Sign-in failed';
+  }
+  return view(a);
+}
+
 // ── Account management ───────────────────────────────────────────────────────
 
 export function renameAccount(id: string, name: string): void {
@@ -360,10 +427,16 @@ export function repairAfterAuthError(id: string, vpsId: string): void {
   if (!row) return;
   const client = getAgentClientForVpsId(vpsId);
   if (supportsAccounts(client)) void client.call('accounts_set', { accounts: [rpcAccount(row, true)] }, { timeoutMs: 30_000 }).catch(() => {});
-  if (row.provider !== 'cursor' && (!row.accessExpiresAt || row.accessExpiresAt - Date.now() < CLAUDE_REFRESH_LEAD_MS)) void refreshAccount(id);
+  if (hubRefreshes(row) && (!row.accessExpiresAt || row.accessExpiresAt - Date.now() < CLAUDE_REFRESH_LEAD_MS)) void refreshAccount(id);
 }
 
 // ── Refresh ──────────────────────────────────────────────────────────────────
+
+/** Only Claude and Codex logins rotate through the hub. Cursor's is a key;
+ *  Antigravity's agy refreshes on the box itself (see AntigravitySecret). */
+function hubRefreshes(row: AccountRow): boolean {
+  return row.provider === 'claude' || row.provider === 'codex';
+}
 
 function needsRefresh(row: AccountRow, now: number): boolean {
   if (row.status === 'expired') return false;
@@ -381,7 +454,7 @@ export function refreshAccount(id: string): Promise<AccountRow | undefined> {
   if (running) return running;
   const run = (async () => {
     const row = getAccountRow(id);
-    if (!row || row.provider === 'cursor') return row;
+    if (!row || !hubRefreshes(row)) return row;
     const now = Date.now();
     try {
       if (row.provider === 'claude') {
@@ -496,7 +569,9 @@ export function accountUsage(id: string): AccountUsage | null {
 
 export function pollAccountUsage(id: string, opts: { force?: boolean; steady?: boolean } = {}): Promise<AccountUsage | null> {
   const row = getAccountRow(id);
-  if (!row || row.provider === 'cursor' || row.status === 'expired') return Promise.resolve(accountUsage(id));
+  if (!row || row.provider === 'cursor' || row.provider === 'antigravity' || row.status === 'expired') {
+    return Promise.resolve(accountUsage(id));
+  }
   const st = usageState(id);
   if (st.inflight) return st.inflight;
   const now = Date.now();
@@ -618,7 +693,7 @@ export function claimAccountReset(id: string, grantId: string): Promise<ResetCla
     const row = getAccountRow(id);
     const st = usageState(id);
     const fail = (outcome: ResetClaim['outcome'], reason: string): ResetClaim => ({ outcome, reason, usage: accountUsage(id) });
-    if (!row || row.provider === 'cursor') return fail('unavailable', 'no_resets');
+    if (!row || row.provider === 'cursor' || row.provider === 'antigravity') return fail('unavailable', 'no_resets');
     if (row.status === 'expired') return fail('error', 'signed_out');
     const grant = st.last?.resets?.grants.find((x) => x.id === grantId);
     if (!grant) return fail('unavailable', 'unknown_grant');

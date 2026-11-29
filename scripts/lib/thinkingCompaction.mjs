@@ -29,7 +29,7 @@
 /** Session kinds whose reasoning arrives as deltas (PROVIDERS[*].thinkingDelivery
  *  === 'delta', lib/sessionCapabilities.ts — a test pins the equality). Claude
  *  thinking blocks are complete rows: never compacted. */
-export const DELTA_KINDS = Object.freeze(['codex', 'cursor']);
+export const DELTA_KINDS = Object.freeze(['codex', 'antigravity', 'cursor']);
 
 /** Upper bound of one merged row (= THINKING_ROW_MAX_CHARS, the hub's live cut). */
 export const DEFAULT_MAX_CHARS = 262144;

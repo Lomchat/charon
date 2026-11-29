@@ -5,6 +5,7 @@ import type { AgentKind } from '@/lib/types/api';
 import type { AccountProfile } from '@/lib/accountProfiles';
 import { api } from '@/lib/api';
 import { PROVIDER_ACCOUNT_LINKS, providerName } from '@/lib/providerText';
+import { PROVIDERS } from '@/lib/sessionCapabilities';
 import { apiErrorText, loginDaysLeft, providerAccountLabel } from '@/lib/providerAccounts';
 import SessionContextMenu from './SessionContextMenu';
 import { useAccounts } from './accountsStore';
@@ -46,7 +47,7 @@ export default function ProviderAccountMenu({ vps, provider, profile, x, y, onLo
       </div>)}</dl>}
       {error && <div className="ctx-account-error">{error}</div>}
     </div>
-    {account && account.provider !== 'cursor' && <button type="button" disabled={busy} onClick={async () => {
+    {account && !PROVIDERS[account.provider].usageDashboardUrl && <button type="button" disabled={busy} onClick={async () => {
       setBusy(true); setError(null);
       try { await api.refreshAccountUsage(account.id); onClose(); } catch (e) { setError(apiErrorText(e)); setBusy(false); }
     }}>Refresh limits</button>}

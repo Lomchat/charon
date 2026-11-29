@@ -125,6 +125,8 @@ async function performUpdate(vps: Vps, release: () => void): Promise<AgentUpdate
       ...(result.codexCliVersion ? { codexCliVersion: result.codexCliVersion } : {}),
       ...(result.cursorSdkVersion ? { cursorSdkVersion: result.cursorSdkVersion } : {}),
       ...(result.cursorAvailable !== undefined ? { cursorAvailable: result.cursorAvailable ? 1 : 0 } : {}),
+      ...(result.antigravityVersion ? { antigravityVersion: result.antigravityVersion } : {}),
+      ...(result.antigravityAvailable !== undefined ? { antigravityAvailable: result.antigravityAvailable ? 1 : 0 } : {}),
       ...(result.codexAvailable !== undefined ? { codexAvailable: result.codexAvailable ? 1 : 0 } : {}),
     }).where(eq(vpsTable.id, vps.id)).run();
     // Mirror the persist onto the live bus — WITHOUT this, an update driven by
@@ -140,6 +142,8 @@ async function performUpdate(vps: Vps, release: () => void): Promise<AgentUpdate
       ...(result.codexCliVersion ? { codexCliVersion: result.codexCliVersion } : {}),
       ...(result.cursorSdkVersion ? { cursorSdkVersion: result.cursorSdkVersion } : {}),
       ...(result.cursorAvailable !== undefined ? { cursorAvailable: result.cursorAvailable ? 1 : 0 } : {}),
+      ...(result.antigravityVersion ? { antigravityVersion: result.antigravityVersion } : {}),
+      ...(result.antigravityAvailable !== undefined ? { antigravityAvailable: result.antigravityAvailable ? 1 : 0 } : {}),
       ...(result.codexAvailable !== undefined ? { codexAvailable: result.codexAvailable ? 1 : 0 } : {}),
     });
   } catch {}

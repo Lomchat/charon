@@ -837,6 +837,14 @@ export const PROVIDER_USAGE: Record<SessionProvider, ProviderUsageAdapter> = {
     poll: async () => null,
     needsForce: () => false,
   },
+  // agy serves no quota read yet (its `_antigravity/quota` answers -32601),
+  // so there are no windows to draw; per-turn tokens still ride `turn_usage`.
+  antigravity: {
+    snapshot: () => null,
+    ageMs: () => Infinity,
+    poll: async () => null,
+    needsForce: () => false,
+  },
 };
 
 /** Latest cached gauges for one (VPS, provider), whatever the mechanism. */
@@ -899,7 +907,7 @@ export async function pollAccountProfileUsage(vpsId: string, provider: SessionPr
     await PROVIDER_USAGE[provider].poll(vpsId, opts);
     return getAccountProfileUsage(vpsId, provider, profile);
   }
-  if (provider === 'cursor') return null;
+  if (provider === 'cursor' || provider === 'antigravity') return null;
   const auth = profileStatuses.get(statusKey(vpsId, provider, profile));
   if (!auth?.logged_in) return getAccountProfileUsage(vpsId, provider, profile);
   const bucket = profileBucket(vpsId, provider, profile);

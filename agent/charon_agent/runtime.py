@@ -130,6 +130,7 @@ def _preload() -> None:
     """Import every module a session may need, now, from the frozen archive
     and from the SDK versions installed at this instant."""
     for mod in ("session", "codex_session", "cursor_session", "cursor_runtime",
+                "antigravity_session", "antigravity_runtime", "acp_client",
                 "codex_compat", "prompt_cache", "custom_endpoints", "endpoint_proxy",
                 "endpoint_responses", "stream_metrics", "account_profiles",
                 "global_accounts", "usage", "history"):

@@ -130,6 +130,13 @@ export function requireAccountProfile(vpsId: string, provider: SessionProvider, 
     loggedIn: row.loggedIn == null ? null : row.loggedIn === 1, accountKey: row.accountKey };
 }
 
+/** Providers whose agent answers `account_profiles` (per-VPS profile homes).
+ *  The others (Cursor, Antigravity) only ever run HUB accounts, whose state
+ *  is the hub's own row (§14.115) — there is nothing on the box to probe. */
+export function probesAccountProfiles(provider: SessionProvider): boolean {
+  return provider === 'claude' || provider === 'codex';
+}
+
 export async function readProfileStatus(vpsId: string, provider: SessionProvider, id = DEFAULT_ACCOUNT_PROFILE, force = false): Promise<ProfileStatus> {
   requireAccountProfile(vpsId, provider, id);
   if (provider === 'cursor') throw new Error('Additional accounts are unavailable for this provider');

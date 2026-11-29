@@ -2,6 +2,7 @@ import 'server-only';
 import { listAgentClients } from '@/lib/server/agent/AgentClientPool';
 import { getCodexModelsForVps } from './codexModels';
 import { refreshCursorModelsForVps } from './cursorModels';
+import { getAntigravityModels } from './antigravityModels';
 import { getMergedModels, refreshModelsIfStale } from './modelSync';
 import { observeModels } from './modelNotices';
 
@@ -19,6 +20,10 @@ export function armModelWatch(): void {
     try {
       observeModels('claude', getMergedModels());
       refreshModelsIfStale();
+      // One hub-wide copy (account-driven), re-read when older than its TTL.
+      if (listAgentClients().some((c) => c.status === 'connected' && c.hello?.antigravity_available)) {
+        await getAntigravityModels();
+      }
       // Sequential and connected-only: do not queue RPCs on offline machines.
       for (const client of listAgentClients()) {
         if (client.status !== 'connected') continue;

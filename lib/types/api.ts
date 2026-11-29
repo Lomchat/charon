@@ -842,6 +842,7 @@ export type UpdateVpsAgentResponse = {
   // the registry's declared release lines (`PROVIDER_VERSION_COLUMNS`) — this
   // declaration types them, it does not enumerate them.
   cursorSdkVersion?: string | null;
+  antigravityVersion?: string | null;
   builtPyzSha: string;
   detail: string;
   // Non-fatal sub-step failures on an ok update ("sdk upgrade failed: …",
@@ -1266,6 +1267,9 @@ export type VpsRuntimeSnapshot = Pick<Vps,
   | 'cursorAvailable'
   | 'cursorSdkVersion'
   | 'cursorLoggedIn'
+  | 'antigravityAvailable'
+  | 'antigravityVersion'
+  | 'antigravityLoggedIn'
 >;
 
 /**
@@ -1674,8 +1678,11 @@ export const CURSOR_SETTING_SOURCES = [
   'project', 'user', 'team', 'mdm', 'plugins', 'all',
 ] as const;
 export type CursorSettingSource = typeof CURSOR_SETTING_SOURCES[number];
+/** Antigravity reads everything per turn (mode, model, thought level) except
+ *  the account, which is its GEMINI_HOME: only the shared fields apply. */
+export type AntigravitySessionConfig = SharedSessionConfig;
 export type ProviderSessionConfig =
-  ClaudeSessionConfig | CodexSessionConfig | CursorSessionConfig;
+  ClaudeSessionConfig | CodexSessionConfig | CursorSessionConfig | AntigravitySessionConfig;
 export type CreateAgentSessionResponse = {
   id: string;
   kind: AgentKind;

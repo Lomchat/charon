@@ -6634,6 +6634,18 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
   background: color-mix(in srgb, var(--warning-strong) 14%, transparent); border-color: var(--warning-strong); color: var(--warning-strong);
 }
 
+/* Antigravity modes. `plan` shares the Claude rule above; the others take
+   the colours of their Claude counterparts (normal, acceptEdits, bypass). */
+.app-input-bar .mode-switch.antigravity .m-btn.on.default {
+  background: color-mix(in srgb, var(--text) 10%, transparent); border-color: var(--text); color: var(--text);
+}
+.app-input-bar .mode-switch.antigravity .m-btn.on.accept-edits {
+  background: color-mix(in srgb, var(--violet-soft) 12%, transparent); border-color: var(--violet-soft); color: var(--violet-soft);
+}
+.app-input-bar .mode-switch.antigravity .m-btn.on.allow-all {
+  background: color-mix(in srgb, var(--danger) 14%, transparent); border-color: var(--danger); color: var(--danger);
+}
+
 /* Codex unified-diff: dimmed file/patch header lines (--- +++ @@ envelopes). */
 .dline.meta { color: var(--text-muted); opacity: 0.5; }
 

@@ -110,6 +110,8 @@ const DEFAULTS = {
   // Opt-in (§14.103): Cursor needs its runtime installed and an account
   // signed in, so a hub does not advertise it until someone asks.
   'cursor.enabled': 'false',
+  // Opt-in too: Antigravity needs its CLI installed and a Google account.
+  'antigravity.enabled': 'false',
   // Global defaults for Claude model / fallback / effort. Empty string =
   // not set → the agent passes nothing → SDK default applies.
   // New sessions inherit these unless overridden in NewSessionDialog.
@@ -179,6 +181,24 @@ const DEFAULTS = {
   'cursor.latest_version': '',
   'cursor.latest_version_at': '',
   'cursor.last_notified_version': '',
+  // ── Antigravity (Google's `agy`) ──────────────────────────────────────────
+  // Model ids are agy's model FAMILIES ('gemini-4-neon', 'claude-opus-5-5');
+  // empty = the account's own default. Effort = agy's `thought_level`
+  // ('low' | 'medium' | 'high' | 'xhigh'), offered per model.
+  'antigravity.default_model': '',
+  'antigravity.default_effort': '',
+  // agy's own `default` mode: it asks before edits and commands.
+  'antigravity.default_permission_mode': 'default',
+  // Fleet-wide `agy` auto-update toggle (parallel to sdk/codex/cursor).
+  'antigravity.auto_update': 'true',
+  // Internal, written by the antigravity freshness sync only: latest `agy`
+  // release from Google's manifest, its check timestamp, the last announced.
+  'antigravity.latest_version': '',
+  'antigravity.latest_version_at': '',
+  'antigravity.last_notified_version': '',
+  // Internal cache (not user-editable): the last good catalog, from the
+  // `antigravity_list_models` RPC or a live session's `session_info`.
+  'antigravity.models_cache': '',
   // Fleet-wide openai-codex auto-update toggle (parallel to sdk.auto_update).
   // ON by default. User-editable (SettingsModal). cf. codexWatch (future).
   'codex.auto_update': 'true',

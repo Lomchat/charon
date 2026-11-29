@@ -638,12 +638,21 @@ const FORK_TRANSPORTS: Record<
     claude: (a) => forkToClaude(a.source, a.name, a.lastTurnId ?? a.upToMessageId,
       a.cutoffId, a.replacementPrompt),
     codex: (a) => forkToCodex(a.source, a.name, a.cutoffId, a.replacementPrompt),
+    antigravity: (a) => forkViaHandoff(a.source, a.name, 'antigravity', a.cutoffId, a.replacementPrompt),
     cursor: (a) => forkViaHandoff(a.source, a.name, 'cursor', a.cutoffId, a.replacementPrompt),
   },
   codex: {
     codex: (a) => forkCodexNative(a.source, a.name, a.lastTurnId, a.cutoffId,
       a.replacementPrompt, a.beforeTs),
     claude: (a) => forkViaHandoff(a.source, a.name, 'claude', a.cutoffId, a.replacementPrompt),
+    antigravity: (a) => forkViaHandoff(a.source, a.name, 'antigravity', a.cutoffId, a.replacementPrompt),
+    cursor: (a) => forkViaHandoff(a.source, a.name, 'cursor', a.cutoffId, a.replacementPrompt),
+  },
+  // agy has no fork primitive, so every pair is the handoff, like Cursor.
+  antigravity: {
+    antigravity: (a) => forkViaHandoff(a.source, a.name, 'antigravity', a.cutoffId, a.replacementPrompt),
+    claude: (a) => forkViaHandoff(a.source, a.name, 'claude', a.cutoffId, a.replacementPrompt),
+    codex: (a) => forkViaHandoff(a.source, a.name, 'codex', a.cutoffId, a.replacementPrompt),
     cursor: (a) => forkViaHandoff(a.source, a.name, 'cursor', a.cutoffId, a.replacementPrompt),
   },
   // Cursor's SDK has no fork of its own — not even same-provider — so every
@@ -654,6 +663,7 @@ const FORK_TRANSPORTS: Record<
     cursor: (a) => forkViaHandoff(a.source, a.name, 'cursor', a.cutoffId, a.replacementPrompt),
     claude: (a) => forkViaHandoff(a.source, a.name, 'claude', a.cutoffId, a.replacementPrompt),
     codex: (a) => forkViaHandoff(a.source, a.name, 'codex', a.cutoffId, a.replacementPrompt),
+    antigravity: (a) => forkViaHandoff(a.source, a.name, 'antigravity', a.cutoffId, a.replacementPrompt),
   },
 };
 

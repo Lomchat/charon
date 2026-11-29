@@ -95,6 +95,26 @@ class GlobalAccountsTest(unittest.TestCase):
         self.assertEqual(status['account_key'], 'key-codex')
         self.assertEqual(status['email'], 'c@example.com')
 
+    def test_antigravity_repush_keeps_the_token_agy_refreshed(self):
+        # agy refreshes its own login on the box (it never re-reads the file);
+        # the hub re-pushes the SAME login on every reconnect and must not put
+        # an older copy back over it. A NEW login (another refresh token) wins.
+        agy_id = 'bbbbbbbbbbbbbbbb'
+        with mock.patch.dict(os.environ, {'HOME': self.temp.name}):
+            def push(refresh, access):
+                ga.apply({'accounts': [{'id': agy_id, 'provider': 'antigravity', 'email': 'g@example.com',
+                                        'credentials': {'token': {'access_token': access, 'refresh_token': refresh},
+                                                        'id_token_email': 'g@example.com'}}]})
+            push('r-1', 'a-1')
+            path = ga.account_dir('antigravity', agy_id) / 'antigravity-cli' / 'antigravity-oauth-token'
+            self.assertEqual(json.loads(path.read_text())['token']['access_token'], 'a-1')
+            path.write_text(json.dumps({'token': {'access_token': 'a-local', 'refresh_token': 'r-1'}}))
+            push('r-1', 'a-1')
+            self.assertEqual(json.loads(path.read_text())['token']['access_token'], 'a-local')
+            push('r-2', 'a-2')
+            self.assertEqual(json.loads(path.read_text())['token']['refresh_token'], 'r-2')
+            self.assertTrue(ga.status('antigravity', agy_id)['logged_in'])
+
     def test_codex_refresh_answer_hands_the_newest_push(self):
         ga.apply({'accounts': [{'id': CODEX_ID, 'provider': 'codex', 'credentials': {'accessToken': 'old', 'accountId': 'acct'}}]})
         ga.apply({'accounts': [{'id': CODEX_ID, 'provider': 'codex', 'credentials': {'accessToken': 'new', 'accountId': 'acct', 'planType': 'pro'}}]})

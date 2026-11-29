@@ -1,9 +1,9 @@
 # charon-agent
 
 Stdlib-only Python daemon that runs on each VPS and hosts N coding-agent
-sessions — **Claude** (`claude-agent-sdk`), **Codex** (`openai-codex`) and
-**Cursor** (`cursor-sdk`) — plus persistent PTY shells and bounded file, Git and
-LSP services. The hub drives it over **one multiplexed SSH per VPS**, speaking
+sessions — **Claude** (`claude-agent-sdk`), **Codex** (`openai-codex`),
+**Antigravity** (Google's `agy` CLI over ACP) and **Cursor** (`cursor-sdk`) —
+plus persistent PTY shells and bounded file, Git and LSP services. The hub drives it over **one multiplexed SSH per VPS**, speaking
 line-delimited JSON-RPC to the Unix socket `~/.charon/agent.sock`.
 
 Version: `__version__` in [`charon_agent/__init__.py`](charon_agent/__init__.py).
@@ -23,6 +23,8 @@ providers.py       backend registry: kind → session class, config kwarg, avail
 session.py         Claude session (ClaudeSDKClient, hooks, can_use_tool)
 codex_session.py   Codex session (app-server; codex_compat.py, codex_login.py)
 cursor_session.py  Cursor session (cursor_runtime/_login/_catalog.py)
+antigravity_session.py  Antigravity session: `agy acp` per session (acp_client.py,
+                   antigravity_runtime/_login/_catalog.py)
 account_profiles.py  per-provider login profiles (isolated config dirs)
 peer_mcp.py        local stdio MCP `charon_peer`: list/message live @handles
 shell.py           client of the detached PTY holder; shell_activity.py = idle detection

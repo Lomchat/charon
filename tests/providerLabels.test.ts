@@ -59,6 +59,8 @@ const PROVIDER_OWNED = [
   'server/api/codex/', 'server/api/cursor/',
   'lib/server/hub/codexModels.ts', 'lib/server/hub/cursorModels.ts',
   'lib/server/hub/importCodexRollout.ts', 'lib/server/hub/importCursorAgent.ts',
+  'app/AntigravityPickers.tsx', 'server/api/vps/[id]/antigravity/', 'server/api/antigravity/',
+  'lib/server/hub/antigravityModels.ts', 'lib/server/hub/importAntigravity.ts',
   'lib/server/hub/importJsonl.ts',
   'lib/server/hub/knownModels.ts', 'lib/server/hub/modelSync.ts',
   'lib/server/hub/sessionInsightCompat.ts', 'lib/server/hub/forkHistory.ts',

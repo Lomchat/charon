@@ -371,7 +371,9 @@ export type SyntheticEvent =
       // every provider's columns by derivation (`pickVpsRuntimeFields`), so
       // these are here to TYPE the payload, not to enumerate it.
       cursorAvailable?: number | null; cursorSdkVersion?: string | null;
-      cursorLoggedIn?: number | null }
+      cursorLoggedIn?: number | null;
+      antigravityAvailable?: number | null; antigravityVersion?: string | null;
+      antigravityLoggedIn?: number | null }
   // Per-session "finished, unread" marker fanned onto the global SSE bus
   // (sessionId = the Claude session id). unread=true when a turn finished
   // (`stop`), on screen or not; unread=false when an attended view leaves it

@@ -6,6 +6,7 @@ import { importExistingSession } from '@/lib/server/agent/sessionOps';
 import { importJsonlMessages } from '@/lib/server/hub/importJsonl';
 import { importCodexRolloutMessages } from '@/lib/server/hub/importCodexRollout';
 import { importCursorAgentMessages } from '@/lib/server/hub/importCursorAgent';
+import { importAntigravityMessages } from '@/lib/server/hub/importAntigravity';
 import {
   asSessionProvider, isSessionMode, type SessionProvider,
 } from '@/lib/sessionCapabilities';
@@ -24,6 +25,8 @@ const HISTORY_IMPORTERS: Record<SessionProvider, HistoryImporter> = {
   // Cursor's store is the SDK's own, so its history comes back over the agent
   // RPC rather than off disk (§14.103).
   cursor: importCursorAgentMessages,
+  // agy replays its own conversation over the agent RPC (`session/load`).
+  antigravity: importAntigravityMessages,
 };
 import { deriveMessageStorage } from '@/lib/server/hub/messageWire';
 

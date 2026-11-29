@@ -31,6 +31,7 @@ type Kind = SessionProvider | string | null | undefined;
 export const PROVIDER_ACCOUNT_LINKS: Record<SessionProvider, string> = {
   claude: 'https://claude.ai/settings/billing',
   codex: 'https://chatgpt.com/#settings',
+  antigravity: 'https://one.google.com/settings',
   cursor: 'https://cursor.com/dashboard',
 };
 
@@ -215,6 +216,10 @@ export const MODE_LABELS: Record<string, string> = {
   sandbox: 'sandbox — writes confined to a sandbox',
   agent: 'agent — its own reviewer vets risky calls',
   force: 'force — every tool call runs unreviewed',
+  // Antigravity — agy's own modes, plus Charon answering every gate.
+  default: 'default — asks before edits and commands',
+  'accept-edits': 'accept edits — workspace edits pass, commands ask',
+  'allow-all': 'allow all — every request is accepted',
 };
 
 /**
@@ -244,6 +249,10 @@ export const MODE_SWITCH_META: Record<string, { glyph: string; label: string; ti
   sandbox: { glyph: '⊡', label: 'sandbox', title: 'sandbox — writes are confined to the SDK sandbox; its own reviewer stays on', risk: 'safe' },
   agent: { glyph: '✎', label: 'agent', title: 'agent — normal access, with the provider’s own reviewer vetting risky calls', risk: 'medium' },
   force: { glyph: '⚡', label: 'force', title: 'force — every tool call runs unreviewed, with no sandbox (DANGER)', risk: 'danger' },
+  // Antigravity
+  default: { glyph: '▷', label: 'default', title: 'default — Antigravity asks before every edit and command', risk: 'safe' },
+  'accept-edits': { glyph: '▶▶', label: 'accept edits', title: 'accept edits — edits in the workspace pass without asking; commands still ask', risk: 'medium' },
+  'allow-all': { glyph: '⚡', label: 'allow all', title: 'allow all — every edit and command runs without asking (DANGER)', risk: 'danger' },
 };
 
 /** Background-work constellation: shared copy for all providers. */

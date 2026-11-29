@@ -94,6 +94,10 @@ export type AgentHelloResult = {
   global_accounts?: boolean;
   cursor_error?: string | null;
   cursor_sdk_version?: string | null;
+  // Antigravity: the managed `agy` binary (same no-null-clobber contract).
+  antigravity_available?: boolean;
+  antigravity_error?: string | null;
+  antigravity_version?: string | null;
   pid: number;
   sessions: AgentSessionInfo[];
   // Sessions live in runtime processes (agent >= 0.127.0, §14.117): a daemon
@@ -539,6 +543,15 @@ export type AgentMethodName =
   | 'cursor_agent_messages'
   | 'cursor_archive_agent'
   | 'cursor_unarchive_agent'
+  // ── Antigravity (`agy` over ACP) ───────────────────────────────────────────
+  // Sign-in: `agy acp --login` held open between start (the Google link) and
+  // submit (the code its landing page shows). The rest is a short-lived agy.
+  | 'antigravity_login_start'
+  | 'antigravity_login_submit'
+  | 'antigravity_login_cancel'
+  | 'antigravity_list_models'
+  | 'antigravity_list_sessions'
+  | 'antigravity_session_messages'
   // Subdirs of a path — hub path autocomplete (agent >= 0.17.0, fsnav.py).
   // The fs route falls back to a one-shot ssh ls on older agents. NB: no
   // semicolon CHARACTER anywhere in comments inside this union —

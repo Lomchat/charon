@@ -34,6 +34,7 @@ SESSION_CLASSES = [
     ("charon_agent/session.py", "AgentSession"),
     ("charon_agent/codex_session.py", "CodexSession"),
     ("charon_agent/cursor_session.py", "CursorSession"),
+    ("charon_agent/antigravity_session.py", "AntigravitySession"),
 ]
 
 
@@ -47,7 +48,7 @@ def driver_attributes() -> set[str]:
     satisfy a path it can never reach — the opposite of the §14.102 rule that
     only a decision EVERY provider owes belongs in the shared contract.
     """
-    provider_ids = ("claude", "codex", "cursor")
+    provider_ids = ("claude", "codex", "cursor", "antigravity")
     found: set[str] = set()
 
     def scan(node: ast.AST) -> None:

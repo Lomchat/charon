@@ -8,7 +8,7 @@ import { posix } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db, agentSessions, vps as vpsTable } from '@/lib/db';
 import type { AgentEvent, SessionMode } from '@/lib/server/agent/types';
-import type { AgentKind, ClaudeSessionConfig, CodexSessionConfig, CursorSessionConfig, ProviderSessionConfig } from '@/lib/types/api';
+import type { AgentKind, AntigravitySessionConfig, ClaudeSessionConfig, CodexSessionConfig, CursorSessionConfig, ProviderSessionConfig } from '@/lib/types/api';
 import {
   PROVIDERS, asSessionProvider, isSessionMode, providerBackendState, sessionModes,
 } from '@/lib/sessionCapabilities';
@@ -150,6 +150,8 @@ export function inheritableConfig(kind: AgentKind, raw: ProviderSessionConfig | 
       return pick(raw as CursorSessionConfig, [
         ...shared, 'settingSources', 'autoReview', 'tools', 'disallowedTools',
       ]);
+    case 'antigravity':
+      return pick(raw as AntigravitySessionConfig, ['accountProfile']);
     default:
       return null;
   }

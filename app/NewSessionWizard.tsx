@@ -566,6 +566,9 @@ export default function NewSessionWizard({
             ...(ultracode !== null && !selectedEndpoint ? { ultracode } : {}),
             ...(claudeFast !== null && !selectedEndpoint ? { fastMode: claudeFast } : {}),
           };
+        } else if (selKind === 'antigravity') {
+          // agy reads no instruction/schema/env surface: only the account.
+          sessionConfig = selectedEndpoint ? null : { accountProfile: selProfile };
         } else {
           // Cursor: no instruction/schema/env surface at all. The mode carries
           // the auto-review choice and the server resolves the rest.

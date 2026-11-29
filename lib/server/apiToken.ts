@@ -50,7 +50,7 @@ const API_TOKEN_ROUTES: ReadonlyArray<readonly [method: string, path: RegExp]> =
   ['POST', new RegExp(`^/api/sessions/${ID}/(input|endpoint|effort|sleep|force-stop|archive|hidden)$`)],
   ['GET', /^\/api\/accounts$/],
   ['GET', /^\/api\/custom-endpoints$/],
-  ['GET', /^\/api\/(claude|codex|cursor)\/models$/],
+  ['GET', /^\/api\/(claude|codex|antigravity|cursor)\/models$/],
 ];
 
 /** Is this route open to the automation token? Raw request pathname. */

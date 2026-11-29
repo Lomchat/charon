@@ -104,6 +104,16 @@ def _cursor_availability() -> "tuple[bool, str]":
     return CURSOR_AVAILABLE, f"Cursor SDK unavailable: {CURSOR_IMPORT_ERROR}"
 
 
+def _antigravity_class() -> Any:
+    from .antigravity_session import AntigravitySession
+    return AntigravitySession
+
+
+def _antigravity_availability() -> "tuple[bool, str]":
+    from .antigravity_runtime import availability
+    return availability()
+
+
 PROVIDERS: "dict[str, ProviderSpec]" = {
     "claude": ProviderSpec(
         "claude", "session_config", _claude_class, _claude_availability,
@@ -112,6 +122,12 @@ PROVIDERS: "dict[str, ProviderSpec]" = {
     "codex": ProviderSpec(
         "codex", "codex_config", _codex_class, _codex_availability,
         rewind="native", compact="native",
+    ),
+    # Google's `agy` over ACP. No rollback primitive; `/compact` is one of the
+    # agent's own slash commands, read from the prompt like Claude's.
+    "antigravity": ProviderSpec(
+        "antigravity", "session_config", _antigravity_class, _antigravity_availability,
+        rewind=None, compact="slash_command",
     ),
     # No rollback primitive and no transcript fork to branch at; compaction is
     # `agent.summarize()` (cursor-sdk ≥ 1.4). The hub hides the rewind button

@@ -13,6 +13,7 @@ import { pruneCursorEffort } from './cursorEffort';
 import { invalidateModels } from './modelsCache';
 import { invalidateCodexModels } from './codexModelsCache';
 import { invalidateCursorModels } from './cursorModelsCache';
+import { AntigravityEffortPicker, AntigravityModelPicker, invalidateAntigravityModels } from './AntigravityPickers';
 import {
   PROVIDERS, providerBackendState, type SessionProvider,
 } from '@/lib/sessionCapabilities';
@@ -106,6 +107,11 @@ export const PROVIDER_CATALOGS: Record<SessionProvider, ProviderCatalog> = {
     Model: (props) => <CodexModelPicker {...props} />,
     Effort: (props) => <CodexEffortPicker {...props} />,
     invalidate: (vpsId) => invalidateCodexModels(vpsId),
+  },
+  antigravity: {
+    Model: (props) => <AntigravityModelPicker {...props} />,
+    Effort: (props) => <AntigravityEffortPicker {...props} />,
+    invalidate: () => invalidateAntigravityModels(),
   },
   cursor: {
     Model: (props) => <CursorModelPicker {...props} />,

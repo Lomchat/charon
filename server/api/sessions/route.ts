@@ -205,6 +205,10 @@ function normalizeProviderConfig(kind: AgentKind, raw: unknown): ProviderSession
       };
       return cursor;
     }
+    case 'antigravity':
+      // Like Cursor, `shared` is not spread: agy reads no instructions,
+      // output schema or env from Charon — only which account runs it.
+      return shared.accountProfile ? { accountProfile: shared.accountProfile } : {};
     default:
       return unhandledProvider(kind);
   }

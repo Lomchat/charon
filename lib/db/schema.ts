@@ -164,6 +164,16 @@ export const vps = sqliteTable('vps', {
   // holds an unexpired minted key, 0 = not, NULL = never checked.
   cursorLoggedIn: integer('cursor_logged_in'),
   cursorLoggedInCheckedAt: integer('cursor_logged_in_checked_at'),
+  // ── Antigravity on this VPS (Google's `agy`, driven over ACP). ──
+  // 1/0/NULL: whether the managed `agy` binary is installed below the venv
+  // (hello.antigravity_available); NULL = an agent predating the probe.
+  antigravityAvailable: integer('antigravity_available'),
+  // The installed `agy` release (hello.antigravity_version), its own release
+  // line fetched from Google's manifest, independent of the pyz.
+  antigravityVersion: text('antigravity_version'),
+  // Mirror of the hub account pushed here (syncVpsLoginColumns, §14.115).
+  antigravityLoggedIn: integer('antigravity_logged_in'),
+  antigravityLoggedInCheckedAt: integer('antigravity_logged_in_checked_at'),
   // Which Claude settings files sessions on THIS VPS load (§14.100), as the
   // canonical comma list ('user,project') or 'none' for isolation mode.
   // NULL = inherit the hub default (`claude.setting_sources`) — and NULL is
