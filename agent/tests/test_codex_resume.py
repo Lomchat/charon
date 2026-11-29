@@ -107,6 +107,7 @@ def _make_session(claude_session_id):
     s._error_msg = None
     s._emitted = []
     s._streamed_items = set()
+    s._known_descendants = {}
     s._session_id_emitted = False
     s._effective_model = None
     s._last_thread_usage = None

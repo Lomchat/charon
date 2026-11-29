@@ -280,7 +280,6 @@ export const backgroundWorkText = {
   inventoryHint: 'Saved sub-agents for this session. Their association with the selected task is not reported.',
   missingProgress: 'Live workflow details have not been received. This does not mean there are no sub-agents.',
   detailsUnknown: 'Details not received', noAgents: 'No saved sub-agent transcripts were found.',
-  nativeHint: 'Saved assistant output and tool activity · bounded provider transcript.',
   noTaskOutput: 'This task has not reported an output file or a result yet. Select a saved sub-agent to read its transcript.',
   backgroundCommand: 'Background command', backgroundAgent: 'Background agent',
   noCommandOutput: 'This command has not reported its output file yet.',

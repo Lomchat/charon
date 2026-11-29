@@ -390,7 +390,7 @@ function Detail(props: DetailProps) {
     return <section className="bgf-detail">
       <Head st="unknown" kind={text.sessionAgents} title={agent ? nativeName(agent, props.agentLabels) : id} />
       <BgTaskOutput key={selected} sessionId={props.sessionId} vpsId={props.vpsId} cwd={props.cwd} nativeAgentId={id}
-        richNative={props.provider === 'claude'} identity={selected} preview={agent?.preview} running />
+        identity={selected} preview={agent?.preview} running />
     </section>;
   }
   const [key, sub] = selected.split(SEP);
@@ -449,8 +449,9 @@ function TaskDetail({ item, nowMs, provider, sessionId, vpsId, cwd, killing, onS
       {term.cwd && <div><dt>{text.folder}</dt><dd>{term.cwd}</dd></div>}
     </dl>}
     {t && (ownAgent
-      ? <BgTaskOutput key={`${t.taskId}:${t.startedAt}`} sessionId={sessionId} vpsId={vpsId} cwd={cwd} nativeAgentId={ownAgent} richNative
-        identity={`${t.taskId}:${t.startedAt}`} mission={t.description} preview={t.summary} running={running} />
+      // A Codex description is the agent's path: the head already says it.
+      ? <BgTaskOutput key={`${t.taskId}:${t.startedAt}`} sessionId={sessionId} vpsId={vpsId} cwd={cwd} nativeAgentId={ownAgent}
+        identity={`${t.taskId}:${t.startedAt}`} mission={provider === 'codex' ? null : t.description} preview={t.summary} running={running} />
       : <BgTaskOutput key={`${t.taskId}:${t.startedAt}`} sessionId={sessionId} vpsId={vpsId} cwd={cwd} outputFile={t.outputFile}
         plain={isCommand} preview={isCommand ? preview : t.summary} running={running}
         emptyHint={isCommand ? (running ? text.noCommandOutput : text.noCommandOutputEnded) : undefined} />)}

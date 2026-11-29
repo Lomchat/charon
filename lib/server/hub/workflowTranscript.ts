@@ -7,6 +7,7 @@ import { getAgentClientForVpsId } from '@/lib/server/agent/AgentClientPool';
 import type { SessionBackgroundTaskAgent, WorkflowResultSummary } from '@/lib/types/api';
 import { projectAgentRecord, type AgentActivity, type AgentTranscriptInfo } from '@/lib/subagentActivity';
 import { visibleSubagentBlocks } from '@/app/backgroundOutput';
+import { readCodexAgentRunConfigs, readCodexSubagentActivity } from './codexSubagentActivity';
 
 const PAGE = 256 * 1024;
 const MAX_RECORD = 1024 * 1024;
@@ -296,8 +297,12 @@ function subagentFolder(sessionId: string) {
   return { nativeSessionId: row.nativeSessionId, sessionRoot, client, read, scope: `${row.vpsId}:${sessionRoot}` };
 }
 
+const isCodexSession = (sessionId: string) => db.select({ kind: agentSessions.kind }).from(agentSessions)
+  .where(eq(agentSessions.id, sessionId)).get()?.kind === 'codex';
+
 /** Model + effort of the session's own (non-workflow) sub-agents, by id. */
 export async function readAgentRunConfigs(sessionId: string, ids: string[]) {
+  if (isCodexSession(sessionId)) return readCodexAgentRunConfigs(sessionId, ids.slice(0, 50));
   const folder = subagentFolder(sessionId);
   if (!folder) return { ok: false as const, error: 'No saved sub-agent transcripts for this session.' };
   const configs: Record<string, AgentRunConfig> = {};
@@ -315,6 +320,9 @@ export async function readWorkflowTranscript(sessionId: string, taskId: string, 
     : 'This workflow node could not be linked to a saved transcript. Preview only.' };
   if ((!options.nativeAgent && !safeId.test(taskId)) || (options.nativeAgent && !safeId.test(options.nativeAgent))
     || (options.workflowAgent && !safeId.test(options.workflowAgent)) || label.length > 500 || phase.length > 500) return unavailable;
+  // A Codex sub-agent is a thread: the agent pages it (no transcript file).
+  if (options.nativeAgent && isCodexSession(sessionId))
+    return readCodexSubagentActivity(sessionId, options.nativeAgent, before, { after: options.after, fileId: options.fileId, expectedAgent });
   const folder = subagentFolder(sessionId);
   if (!folder) return unavailable;
   const { nativeSessionId, sessionRoot, client, read, scope } = folder;

@@ -148,6 +148,15 @@ class ResumedThread:
         return cls(data)
 
 
+class RawResponse:
+    """A response model that keeps the decoded JSON as is (a reader that
+    projects the wire shape itself needs no SDK typing at all)."""
+
+    @staticmethod
+    def model_validate(data: Any) -> Any:
+        return data
+
+
 def _thread_item_model() -> Any:
     """The SDK's own union — the only judge of what it can type."""
     from openai_codex.generated.v2_all import ThreadItem

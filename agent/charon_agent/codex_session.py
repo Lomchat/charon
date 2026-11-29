@@ -48,6 +48,7 @@ import concurrent.futures
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import time
@@ -57,6 +58,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from . import codex_compat
+from . import codex_subagent_activity
 from . import prompt_cache
 from .codex_compat import ResumedThread
 from .peer_mcp import PEER_MODEL_INSTRUCTIONS, sub_session_instructions, tag_peer_event
@@ -804,6 +806,10 @@ class CodexSession:
         self._effective_model: str | None = None
         self._streamed_items: set[str] = set()   # item ids that got text deltas
         self._async_question_items: set[str] = set()
+        # Sub-agent threads proven to descend from this one (a parent never
+        # changes) → their model/effort: the activity reader polls without
+        # re-listing the tree.
+        self._known_descendants: dict[str, dict[str, Any]] = {}
         self._last_usage: dict[str, int] | None = None
         # Per-request prompt-cache counters of the turn (prompt_cache.py).
         self._turn_cache = prompt_cache.new_turn_cache()
@@ -1258,12 +1264,26 @@ class CodexSession:
             queue[0:0] = [(child, depth + 1) for child in children.get(tid, [])]
         return out
 
+    def _remember_descendants(self, descendants: list[tuple[Any, int]]) -> None:
+        if len(self._known_descendants) > 1000:
+            self._known_descendants.clear()
+        for thread, _depth in descendants:
+            tid = getattr(thread, "id", None)
+            if isinstance(tid, str):
+                effort = self._json_safe(getattr(thread, "reasoning_effort", None))
+                self._known_descendants[tid] = {
+                    "model": getattr(thread, "model", None) or None,
+                    "effort": effort if isinstance(effort, str) and effort else None,
+                }
+
     async def subagents(self) -> dict[str, Any]:
         descendants = await self._codex_descendants()
+        self._remember_descendants(descendants)
         agents = []
         for thread, depth in descendants:
             status = self._json_safe(getattr(thread, "status", None))
             root = status.get("root", status) if isinstance(status, dict) else status
+            known = self._known_descendants.get(str(getattr(thread, "id", "")), {})
             agents.append({
                 "id": getattr(thread, "id", None),
                 "parent_id": getattr(thread, "parent_thread_id", None),
@@ -1273,8 +1293,89 @@ class CodexSession:
                 "preview": str(getattr(thread, "preview", "") or "")[:500],
                 "status": root.get("type") if isinstance(root, dict) else str(root or ""),
                 "created_at": getattr(thread, "created_at", None),
+                "model": known.get("model"), "effort": known.get("effort"),
             })
         return {"ok": True, "agents": agents}
+
+    def _codex_home(self) -> str:
+        env = dict(self.codex_config.get("env") or {})
+        env.update(profile_env("codex", self.codex_config.get("accountProfile")) or {})
+        return str(env.get("CODEX_HOME") or os.environ.get("CODEX_HOME")
+                   or os.path.expanduser("~/.codex"))
+
+    async def _subagent_info(self, agent_id: str) -> dict[str, Any] | None:
+        """Model/effort of a thread descending from this one, else None.
+
+        Walks `parentThreadId` up with `thread/read` (no turns): `thread/list`
+        does not list the sub-agents current CLIs spawn."""
+        known = self._known_descendants.get(agent_id)
+        if known is not None:
+            return known
+        if self._client is None or not self.claude_session_id:
+            return None
+        tid, first = agent_id, None
+        for _hop in range(32):
+            try:
+                raw = await self._client._client.request(
+                    "thread/read", {"threadId": tid, "includeTurns": False},
+                    response_model=codex_compat.RawResponse)
+            except Exception:
+                return None
+            thread = raw.get("thread") if isinstance(raw, dict) else None
+            if not isinstance(thread, dict):
+                return None
+            first = first or thread
+            parent = thread.get("parentThreadId")
+            if not isinstance(parent, str) or not parent:
+                return None
+            if parent == self.claude_session_id:
+                if len(self._known_descendants) > 1000:
+                    self._known_descendants.clear()
+                effort = first.get("reasoningEffort")
+                info = {"model": first.get("model") if isinstance(first.get("model"), str) else None,
+                        "effort": effort if isinstance(effort, str) and effort else None}
+                self._known_descendants[agent_id] = info
+                return info
+            tid = parent
+        return None
+
+    async def subagent_activity(self, agent_id: str, *, before: int | None = None,
+                                after: int | None = None, info_only: bool = False) -> dict[str, Any]:
+        """A sub-agent's public work as AgentActivity pages
+        (codex_subagent_activity.py; the hub's background-work reader).
+        `info_only`: its model/effort alone (the background bars' tags)."""
+        known = await self._subagent_info(agent_id)
+        if known is None:
+            return {"ok": False, "reason": "unavailable",
+                    "error": "thread is not a descendant of this session"}
+        info = {"model": known.get("model"), "effort": known.get("effort")}
+        if info_only:
+            return {"ok": True, "info": info}
+        db_path = codex_subagent_activity.history_db(self._codex_home())
+        if db_path:
+            try:
+                page = await asyncio.to_thread(codex_subagent_activity.read_paginated,
+                                               db_path, agent_id, before=before, after=after)
+            except sqlite3.Error as e:
+                return {"ok": False, "reason": "unavailable",
+                        "error": f"Codex thread history is unreadable: {e}"}
+            if page is not None:
+                return {**page, "info": info}
+        # Legacy history (no projection rows): thread/read turns.
+        if self._client is None:
+            return {"ok": False, "reason": "unavailable", "error": "The session is asleep."}
+        try:
+            # The wire JSON itself (camelCase): what the projection reads, and
+            # no SDK model to reject a newer item (§14.101).
+            raw = await self._client._client.request(
+                "thread/read", {"threadId": agent_id, "includeTurns": True},
+                response_model=codex_compat.RawResponse)
+        except Exception as e:
+            return {"ok": False, "reason": "unavailable", "error": f"thread/read failed: {e}"}
+        thread = raw.get("thread") if isinstance(raw, dict) else None
+        turns = thread.get("turns") if isinstance(thread, dict) else None
+        return {**codex_subagent_activity.read_legacy(turns if isinstance(turns, list) else [],
+                                                      before=before, after=after), "info": info}
 
     async def subagent_messages(self, agent_id: str, limit: int = 400) -> dict[str, Any]:
         descendants = await self._codex_descendants()

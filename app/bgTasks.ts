@@ -385,11 +385,14 @@ export function isBgCommandTask(t: Pick<BgTask, 'taskType'>): boolean {
   return t.taskType === 'local_bash';
 }
 
-/** The native sub-agent a Claude `local_agent` task IS: the CLI names its
- *  transcript `subagents/agent-<taskId>.jsonl`, so its tool calls and output
- *  are readable while it runs (§14.91). Null for every other task. */
+/** The native sub-agent a task IS, readable while it runs (§14.91): a Claude
+ *  `local_agent` task id names its transcript `subagents/agent-<taskId>.jsonl`;
+ *  a Codex sub-agent/collab task id is its thread id. Null for every other task. */
 export function bgTaskOwnAgent(t: Pick<BgTask, 'taskType' | 'taskId'>, provider: string): string | null {
-  return provider === 'claude' && t.taskType === 'local_agent' && /^[A-Za-z0-9_-]+$/.test(t.taskId) ? t.taskId : null;
+  if (provider === 'claude') return t.taskType === 'local_agent' && /^[A-Za-z0-9_-]+$/.test(t.taskId) ? t.taskId : null;
+  if (provider === 'codex') return (t.taskType === 'codex_subagent' || t.taskType === 'codex_collab')
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(t.taskId) ? t.taskId : null;
+  return null;
 }
 
 /** True when the tool_use is a background launch we should keep as a

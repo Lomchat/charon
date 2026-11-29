@@ -1942,8 +1942,9 @@ export type SessionEndpointBody = { endpoint?: import('@/lib/customEndpoints').E
 export type WorkflowOutputQuery = { task?: string; label?: string; phase?: string; agent?: string; activity?: '1'; before?: number; after?: number; expectedAgent?: string; fileId?: string; cursor?: string };
 export type WorkflowOutputResponse =
   | { ok: true; agentId: string; blocks: string[]; entries: import('@/lib/subagentActivity').AgentActivity[]; info?: import('@/lib/subagentActivity').AgentTranscriptInfo; nextBefore: number | null; nextAfter: number; moreAfter: boolean; fileId: string; cursor: string;
-      /** `session_transcript`: a Charon sub-session's own rows (`…/activity`, §14.91). */
-      source: 'workflow_transcript' | 'session_transcript' }
+      /** `session_transcript`: a Charon sub-session's own rows (`…/activity`, §14.91).
+       *  `codex_thread`: a Codex sub-agent's thread, paged by item ordinal. */
+      source: 'workflow_transcript' | 'session_transcript' | 'codex_thread' }
   | { ok: false; error: string; reason?: string };
 
 export type WorkflowAgentsResponse =
