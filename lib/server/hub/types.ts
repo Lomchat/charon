@@ -288,6 +288,8 @@ export type AccountResetGrant = {
   left: number;
   /** ISO; null = never expires. */
   expiresAt: string | null;
+  /** The provider's last word, a HINT: every grant can still be tried — the
+   *  claim is judged again and a refusal spends nothing. */
   usable: boolean;
   /** Why not now (`cooldown`, `nothing_to_reset`, `needs_limit`, …). */
   blockedBy?: string | null;

@@ -2,6 +2,8 @@
 // Pick a banked limit reset and spend it (§14.126). Irreversible at the
 // provider: the button names what it spends, the grant must be one the hub
 // read, and the answer — refilled, or nothing used — replaces the list.
+// Every grant can be picked: "nothing to reset" is the provider's last hint,
+// the claim is judged again and a refusal spends nothing.
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '@/lib/api';
@@ -12,19 +14,8 @@ import AgentLogo from './AgentLogo';
 import { IconArrowCounterclockwise } from './icons';
 import { putAccountUsage, useAccounts } from './accountsStore';
 import { putUsage } from './usageStore';
-import { accountShortName, blockedText, fmtDay, fmtIn, grantWindows, type ResetWindow } from './accountResets';
+import { RESET_OUTCOME, accountShortName, blockedText, fmtDay, fmtIn, grantWindows, type ResetWindow } from './accountResets';
 import { fmtPct, sevClass } from './usageGauges';
-
-const OUTCOME: Record<AccountResetOutcome, { text: string; ok?: boolean }> = {
-  reset: { text: 'Limits reset', ok: true },
-  nothing_to_reset: { text: 'Nothing to reset — no reset used' },
-  no_credit: { text: 'No reset left' },
-  already_used: { text: 'Already used' },
-  cooldown: { text: 'Cooling down — try later' },
-  ineligible: { text: 'Not eligible' },
-  unavailable: { text: 'Unavailable' },
-  error: { text: 'Failed' },
-};
 
 function Gauge({ w, after }: { w: ResetWindow; after?: boolean }) {
   const pct = w.pct;
@@ -51,7 +42,7 @@ function GrantRow({ g, usage, selected, onPick, now, disabled }: {
 }) {
   return (
     <button type="button" role="radio" aria-checked={selected} className="rst-grant" data-selected={selected}
-      disabled={disabled || !g.usable} onClick={onPick} title={g.description ?? undefined}>
+      disabled={disabled} onClick={onPick} title={g.description ?? undefined}>
       <span className="rst-radio" aria-hidden />
       <span className="rst-grant-body">
         <span className="rst-grant-title">
@@ -78,8 +69,8 @@ export default function ResetsModal({ accountId, onClose }: { accountId: string;
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ outcome: AccountResetOutcome; reason: string | null; grant: AccountResetGrant } | null>(null);
   const [now] = useState(() => Date.now());
-  // The provider's soonest-expiring usable grant, until the user picks.
-  const selected = grants.find((g) => g.id === picked && g.usable) ?? grants.find((g) => g.usable) ?? null;
+  // The user's pick, else the soonest-expiring usable grant, else the soonest.
+  const selected = grants.find((g) => g.id === picked) ?? grants.find((g) => g.usable) ?? grants[0] ?? null;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy) onClose(); };
@@ -87,21 +78,23 @@ export default function ResetsModal({ accountId, onClose }: { accountId: string;
     return () => window.removeEventListener('keydown', onKey);
   }, [busy, onClose]);
 
-  async function spend() {
+  function spend() {
     if (!selected || busy) return;
+    const grant = selected;
     setBusy(true); setError(null);
-    try {
-      const r = await api.claimAccountReset(accountId, selected.id);
-      if (r.usage) { putUsage(null, r.usage); putAccountUsage(r.usage); }
-      setResult({ outcome: r.outcome, reason: r.reason, grant: selected });
-    } catch (e) {
-      setError(apiErrorText(e));
-    } finally { setBusy(false); }
+    api.claimAccountReset(accountId, grant.id).then(
+      (r) => {
+        if (r.usage) { putUsage(null, r.usage); putAccountUsage(r.usage); }
+        setResult({ outcome: r.outcome, reason: r.reason, grant });
+        setBusy(false);
+      },
+      (e) => { setError(apiErrorText(e)); setBusy(false); },
+    );
   }
 
   const who = account ? accountShortName(account) : '';
   const left = usage?.resets?.available ?? 0;
-  const verdict = result ? OUTCOME[result.outcome] : null;
+  const verdict = result ? RESET_OUTCOME[result.outcome] : null;
   const body = (
     <div className="app-modal-bg" onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
       <div className="app-modal confirm neutral rst-modal" role="dialog" aria-modal="true" aria-label="Limit resets">
@@ -143,7 +136,7 @@ export default function ResetsModal({ accountId, onClose }: { accountId: string;
             <button type="button" className="confirm-btn primary" autoFocus onClick={onClose}>done</button>
           ) : <>
             <button type="button" className="confirm-btn ghost" autoFocus disabled={busy} onClick={onClose}>cancel</button>
-            <button type="button" className="confirm-btn primary rst-spend" disabled={!selected || busy} onClick={() => void spend()}>
+            <button type="button" className="confirm-btn primary rst-spend" disabled={!selected || busy} onClick={spend}>
               <IconArrowCounterclockwise />
               {busy ? 'resetting…' : 'use reset'}
             </button>

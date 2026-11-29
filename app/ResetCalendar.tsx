@@ -7,7 +7,9 @@
 // resets modal). Only what the providers said and the routines' own
 // schedules; nothing guessed. A banked reset ending within 48h lights the
 // button's dot and heads the popover as a notice; its OK clears it hub-wide.
-// The phone's menu toggle carries the same dot (`ResetNoticeDot`).
+// The phone's menu toggle carries the same dot (`ResetNoticeDot`). A picked
+// day's banked reset is spent from its chip: a first click arms it, the
+// second claims it (irreversible), the answer stays under the day.
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { PROVIDERS, type SessionProvider } from '@/lib/sessionCapabilities';
 import { providerName } from '@/lib/providerText';
@@ -15,13 +17,16 @@ import type { AccountsResponse, ProviderAccount } from '@/lib/providerAccounts';
 import { api } from '@/lib/api';
 import { describeSchedule } from '@/lib/routineSchedule';
 import type { RoutineView } from '@/lib/types/api';
+import { apiErrorText } from '@/lib/providerAccounts';
+import type { AccountResetOutcome } from '@/lib/server/hub/types';
 import AgentLogo from './AgentLogo';
 import { IconArrowCounterclockwise, IconArrowRepeat, IconCalendar3 } from './icons';
-import { putResetNoticesSeen, useAccounts } from './accountsStore';
+import { putAccountUsage, putResetNoticesSeen, useAccounts } from './accountsStore';
+import { putUsage } from './usageStore';
 import { openAccountResets } from './resetsStore';
 import { claimHeaderPopover, releaseHeaderPopover } from './HeaderSessionNav';
 import {
-  accountEvents, accountShortName, accountTone, dayKey, fmtDay, fmtIn, fmtMonth, fmtShortDay, fmtTime, monthDays,
+  RESET_OUTCOME, accountEvents, accountShortName, accountTone, dayKey, fmtDay, fmtIn, fmtMonth, fmtShortDay, fmtTime, monthDays,
   resetNotices, routineRuns, type ResetEvent, type ResetNotice,
 } from './accountResets';
 import { fmtPct, sevClass } from './usageGauges';
@@ -32,6 +37,14 @@ type Row = { account: ProviderAccount; tone: string; events: ResetEvent[] };
 type Notice = { n: ResetNotice; row: Row };
 /** One thing on a day: an account's fact, or a routine's run. */
 type Item = { at: number; e: ResetEvent; row: Row; routine?: undefined } | { at: number; routine: RoutineView; e?: undefined; row?: undefined };
+
+/** A banked reset clicked in the day tile: armed, being claimed, or its
+ *  answer (shown on its day even once the spent grant left the calendar). */
+type Claim = {
+  key: string; day: string; at: number; account: ProviderAccount; tone: string; grantId: string;
+  phase: 'armed' | 'busy' | 'done'; outcome?: AccountResetOutcome; reason?: string | null; error?: string | null;
+};
+const ARM_MS = 4000;
 
 const toneStyle = (tone: string) => ({ ['--tone' as string]: tone }) as CSSProperties;
 
@@ -83,6 +96,22 @@ function itemLine(it: Item): string {
     : `${fmtTime(e.at)} ${who} — ${e.what.join(', ')}${e.count && e.count > 1 ? ` ×${e.count}` : ''} expires`;
 }
 
+/** A picked day's banked reset: its chip spends it (armed, then claimed). */
+function ResetChip({ e, claimKey, claim, onClick }: { e: ResetEvent; claimKey: string; claim: Claim | null; onClick: () => void }) {
+  const armed = claim?.key === claimKey && claim.phase === 'armed';
+  const busy = claim?.key === claimKey && claim.phase === 'busy';
+  const what = `${e.what.join(' · ')}${e.count && e.count > 1 ? ` ×${e.count}` : ''}`;
+  return (
+    <button type="button" className={`rcal-ev-what is-expiry rcal-use${armed ? ' is-armed' : ''}`}
+      disabled={claim?.phase === 'busy'} onClick={onClick}
+      title={armed ? 'click again: irreversible' : 'use this reset'}
+      aria-label={armed ? `Confirm: use ${what}` : `Use ${what}`}>
+      <IconArrowCounterclockwise />
+      {busy ? 'resetting…' : armed ? 'use reset?' : what}
+    </button>
+  );
+}
+
 export default function ResetCalendar({ enabled, onOpen, onOpenRoutine }: {
   /** Backends switched on (Settings): others stay off the calendar. */
   enabled: Readonly<Record<SessionProvider, boolean>>;
@@ -102,8 +131,10 @@ export default function ResetCalendar({ enabled, onOpen, onOpenRoutine }: {
   // new-model notices: gone only once the hub saved it).
   const [acking, setAcking] = useState<string | null>(null);
   const [ackFailed, setAckFailed] = useState<string | null>(null);
+  const [claim, setClaim] = useState<Claim | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const id = useRef({}).current;
+  // The popover's identity for the header's one-open-popover rule.
+  const [id] = useState(() => ({}));
 
   const close = useCallback(() => setOpen(false), []);
   useEffect(() => {
@@ -132,6 +163,13 @@ export default function ResetCalendar({ enabled, onOpen, onOpenRoutine }: {
     };
   }, [open, id, close]);
 
+  // An armed chip not confirmed soon goes back to rest.
+  useEffect(() => {
+    if (claim?.phase !== 'armed') return;
+    const t = setTimeout(() => setClaim((c) => (c === claim ? null : c)), ARM_MS);
+    return () => clearTimeout(t);
+  }, [claim]);
+
   const rows: Row[] = useMemo(() => calendarRows(data, enabled, now), [data, enabled, now]);
   const notices = useMemo(() => rowNotices(rows, data, now), [rows, data, now]);
   // Routine runs from now to the end of the month shown (its 6 weeks).
@@ -159,6 +197,29 @@ export default function ResetCalendar({ enabled, onOpen, onOpenRoutine }: {
     );
   }
 
+  /** First click arms, the second spends ONE reset of the grant. */
+  function spendReset(e: ResetEvent, row: Row, day: string) {
+    if (!e.grantId || claim?.phase === 'busy') return;
+    const key = `${row.account.id}:${e.grantId}`;
+    if (claim?.key !== key || claim.phase !== 'armed') {
+      setClaim({ key, day, at: e.at, account: row.account, tone: row.tone, grantId: e.grantId, phase: 'armed' });
+      return;
+    }
+    const armed = claim;
+    setClaim({ ...armed, phase: 'busy' });
+    api.claimAccountReset(row.account.id, e.grantId).then(
+      (r) => {
+        if (r.usage) { putUsage(null, r.usage); putAccountUsage(r.usage); }
+        setClaim({ ...armed, phase: 'done', outcome: r.outcome, reason: r.reason });
+      },
+      (err) => setClaim({ ...armed, phase: 'done', outcome: 'error', error: apiErrorText(err) }),
+    );
+  }
+  function pickDay(k: string) {
+    setPicked(k);
+    if (claim && claim.phase !== 'busy' && claim.day !== k) setClaim(null);
+  }
+
   function toggle() {
     if (open) { setOpen(false); return; }
     const d = new Date(); const t = Date.now();
@@ -166,6 +227,7 @@ export default function ResetCalendar({ enabled, onOpen, onOpenRoutine }: {
     setView({ y: d.getFullYear(), m: d.getMonth() });
     // Opens with no day picked: the user picks one.
     setPicked(null);
+    if (claim?.phase !== 'busy') setClaim(null);
     setOpen(true);
     onOpen?.();
   }
@@ -176,6 +238,8 @@ export default function ResetCalendar({ enabled, onOpen, onOpenRoutine }: {
   const todayStart = new Date(now); todayStart.setHours(0, 0, 0, 0);
   const isThisMonth = (() => { const d = new Date(now); return d.getFullYear() === view.y && d.getMonth() === view.m; })();
   const pickedEvents = picked ? byDay.get(picked) ?? [] : [];
+  const claimShown = claim?.phase === 'done' && claim.day === picked ? claim : null;
+  const claimVerdict = claimShown?.outcome ? RESET_OUTCOME[claimShown.outcome] : null;
 
   return (
     <div className={`rcal-anchor${open ? ' is-open' : ''}`} ref={wrapRef}>
@@ -196,7 +260,7 @@ export default function ResetCalendar({ enabled, onOpen, onOpenRoutine }: {
           <div className="pop-head">
             <span className="pop-title">{fmtMonth(view.y, view.m)}</span>
             {!isThisMonth && (
-              <button type="button" className="pop-icon-btn rcal-today-btn" onClick={() => { const d = new Date(now); setView({ y: d.getFullYear(), m: d.getMonth() }); setPicked(todayKey); }}
+              <button type="button" className="pop-icon-btn rcal-today-btn" onClick={() => { const d = new Date(now); setView({ y: d.getFullYear(), m: d.getMonth() }); pickDay(todayKey); }}
                 title="today" aria-label="back to today">●</button>
             )}
             <button type="button" className="pop-icon-btn" onClick={() => shift(-1)} title="previous month" aria-label="previous month">‹</button>
@@ -247,7 +311,7 @@ export default function ResetCalendar({ enabled, onOpen, onOpenRoutine }: {
                   evs.length > 0 && 'has-events',
                 ].filter(Boolean).join(' ');
                 return (
-                  <button type="button" key={k} className={cls} onClick={() => setPicked(k)}
+                  <button type="button" key={k} className={cls} onClick={() => pickDay(k)}
                     title={evs.length ? evs.map(itemLine).join('\n') : undefined}
                     aria-label={`${fmtDay(d.getTime(), now)}${evs.length ? `, ${evs.length} event${evs.length > 1 ? 's' : ''}` : ''}`}
                     aria-pressed={k === picked}>
@@ -263,9 +327,9 @@ export default function ResetCalendar({ enabled, onOpen, onOpenRoutine }: {
             </div>
           </div>
 
-          {pickedEvents.length > 0 && (
+          {(pickedEvents.length > 0 || claimShown) && (
             <div className="pop-tile rcal-day-tile">
-              <div className="pop-tile-label">{picked === todayKey ? 'Today' : fmtDay(pickedEvents[0]!.at, now)}</div>
+              <div className="pop-tile-label">{picked === todayKey ? 'Today' : fmtDay(pickedEvents[0]?.at ?? claimShown!.at, now)}</div>
               {pickedEvents.map(({ e, row, routine, at }, i) => routine ? (
                 <button key={i} type="button" className="rcal-ev is-routine" disabled={!onOpenRoutine}
                   onClick={() => { setOpen(false); onOpenRoutine?.(routine.id); }}
@@ -284,12 +348,26 @@ export default function ResetCalendar({ enabled, onOpen, onOpenRoutine }: {
                   <span className="rcal-ev-time">{fmtTime(e.at)}</span>
                   <AgentLogo kind={row.account.provider} profileNumber={row.account.number} size={12} title="" />
                   <span className="rcal-ev-who" title={whoOf(row.account)}>{accountShortName(row.account) || providerName(row.account.provider)}</span>
-                  <span className={`rcal-ev-what is-${e.kind}`}>
-                    {e.kind === 'expiry' && <IconArrowCounterclockwise />}
-                    {e.what.join(' · ')}{e.count && e.count > 1 ? ` ×${e.count}` : ''}
-                  </span>
+                  {e.kind === 'expiry' && e.grantId ? (
+                    <ResetChip e={e} claimKey={`${row.account.id}:${e.grantId}`} claim={claim} onClick={() => spendReset(e, row, picked!)} />
+                  ) : (
+                    <span className={`rcal-ev-what is-${e.kind}`}>
+                      {e.kind === 'expiry' && <IconArrowCounterclockwise />}
+                      {e.what.join(' · ')}{e.count && e.count > 1 ? ` ×${e.count}` : ''}
+                    </span>
+                  )}
                 </div>
               ))}
+              {claimShown && (
+                <div className={`rcal-claim${claimVerdict?.ok ? ' is-ok' : ''}`} role="status" style={toneStyle(claimShown.tone)}>
+                  <span aria-hidden>{claimVerdict?.ok ? '✓' : '·'}</span>
+                  <AgentLogo kind={claimShown.account.provider} profileNumber={claimShown.account.number} size={12} title="" />
+                  <b>{claimVerdict?.text}</b>
+                  {(claimShown.error || (claimShown.reason && !claimVerdict?.ok)) && (
+                    <span className="rcal-claim-why">{claimShown.error ?? claimShown.reason!.replace(/_/g, ' ')}</span>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

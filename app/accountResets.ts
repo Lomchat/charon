@@ -1,6 +1,6 @@
 // Banked limit resets and the reset calendar, as data (§14.126). Pure: the
 // usage popover's button, the resets modal and the header calendar draw it.
-import type { AccountResetGrant, AccountUsage } from '@/lib/server/hub/types';
+import type { AccountResetGrant, AccountResetOutcome, AccountUsage } from '@/lib/server/hub/types';
 import type { ProviderAccount } from '@/lib/providerAccounts';
 import { nextRunAt, type RoutineSchedule } from '@/lib/routineSchedule';
 import { RESET_NOTICE_WINDOW_MS, resetNoticeKey } from '@/lib/resetNotices';
@@ -77,6 +77,18 @@ export function blockedText(reason: string | null | undefined): string {
   return BLOCKED[reason] ?? reason.replace(/_/g, ' ');
 }
 
+/** A claim's answer, in words: only `reset` spent one. */
+export const RESET_OUTCOME: Record<AccountResetOutcome, { text: string; ok?: boolean }> = {
+  reset: { text: 'Limits reset', ok: true },
+  nothing_to_reset: { text: 'Nothing to reset — no reset used' },
+  no_credit: { text: 'No reset left' },
+  already_used: { text: 'Already used' },
+  cooldown: { text: 'Cooling down — try later' },
+  ineligible: { text: 'Not eligible' },
+  unavailable: { text: 'Unavailable' },
+  error: { text: 'Failed' },
+};
+
 // ── Dates ────────────────────────────────────────────────────────────────────
 
 let dayFmt: Intl.DateTimeFormat | null = null;
@@ -138,6 +150,8 @@ export type ResetEvent = {
   what: string[];
   /** expiry: resets lost with it. */
   count?: number;
+  /** expiry: the grant a click spends. */
+  grantId?: string;
 };
 
 /** An account's dated facts: weekly windows refilling (5h is not a calendar
@@ -165,7 +179,7 @@ export function accountEvents(accountId: string, usage: AccountUsage | null, now
   for (const g of usage.resets?.grants ?? []) {
     const at = g.expiresAt ? Date.parse(g.expiresAt) : NaN;
     if (!Number.isFinite(at) || at <= now) continue;
-    out.push({ accountId, at, kind: 'expiry', what: [g.title], count: g.left });
+    out.push({ accountId, at, kind: 'expiry', what: [g.title], count: g.left, grantId: g.id });
   }
   return out.sort((a, b) => a.at - b.at);
 }

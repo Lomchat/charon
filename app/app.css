@@ -11426,6 +11426,20 @@ button.dv-folder-select { max-width: 170px; padding: 4px 7px; font-size: 11px; }
 button.rcal-ev { width: 100%; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text); font-family: inherit; text-align: left; }
 button.rcal-ev:hover:not(:disabled) { background: var(--bg-high); }
 button.rcal-ev:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+/* A banked reset's chip spends it: armed (filled) by a first click, claimed
+   by the second; the answer stays under the day (`.rcal-claim`). */
+button.rcal-ev-what.rcal-use {
+  margin: -3px -6px -3px auto; padding: 3px 6px; border: 0; border-radius: var(--radius-sm);
+  background: transparent; font: inherit; font-weight: 600; cursor: pointer;
+}
+button.rcal-use:hover:not(:disabled) { background: color-mix(in srgb, var(--tone, var(--accent)) 16%, transparent); }
+button.rcal-use.is-armed, button.rcal-use.is-armed:hover:not(:disabled) { background: var(--tone, var(--accent)); color: var(--bg); }
+button.rcal-use:disabled { cursor: default; opacity: .6; }
+button.rcal-use:focus-visible { outline: 1px solid var(--tone, var(--accent)); outline-offset: 1px; }
+.rcal-claim { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 5px 6px 3px; font-size: 11px; color: var(--text-muted); }
+.rcal-claim b { flex: none; font-weight: 600; color: var(--text); }
+.rcal-claim.is-ok, .rcal-claim.is-ok b { color: var(--success); }
+.rcal-claim-why { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rcal-none { padding: 4px 6px 6px; }
 
 .rcal-accounts { padding: 4px; gap: 1px; }
