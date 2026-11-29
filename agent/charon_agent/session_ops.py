@@ -32,10 +32,12 @@ from .protocol import (
 from .providers import get_provider
 
 
-def input_kwargs(session: Any, client_message_id: Any, send_now: Any = False) -> dict[str, Any]:
-    """`client_message_id` / `send_now` for a `send_input` that takes them
-    (Claude matches its prompts' turns by the id, §14.125, and can read one
-    at once); none for one that does not."""
+def input_kwargs(session: Any, client_message_id: Any, send_now: Any = False,
+                 composed: Any = False) -> dict[str, Any]:
+    """`client_message_id` / `send_now` / `composed` for a `send_input` that
+    takes them (Claude matches its prompts' turns by the id, §14.125, can read
+    one at once, and takes another session's text as written); none for one
+    that does not."""
     try:
         params = inspect.signature(session.send_input).parameters
     except (TypeError, ValueError):
@@ -45,6 +47,8 @@ def input_kwargs(session: Any, client_message_id: Any, send_now: Any = False) ->
         out["client_message_id"] = client_message_id
     if send_now is True and "send_now" in params:
         out["send_now"] = True
+    if composed is True and "composed" in params:
+        out["composed"] = True
     return out
 
 
@@ -953,7 +957,8 @@ async def run(method: str, params: dict[str, Any], session: Any, host: Any) -> A
         if isinstance(peer_request_id, str) and peer_request_id:
             await session.send_input(content, peer_request_id=peer_request_id)
             return {"ok": True}
-        kw = input_kwargs(session, params.get("client_message_id"), params.get("send_now"))
+        kw = input_kwargs(session, params.get("client_message_id"), params.get("send_now"),
+                          params.get("composed"))
         if codex_inputs is not None:
             res = await session.send_input(content, codex_inputs, **kw)
         else:

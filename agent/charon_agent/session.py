@@ -144,6 +144,11 @@ _SDK_MODE_OF = {"acceptEdits": "acceptEdits", "auto": "auto"}
 _CHARON_MODE_OF_CLI = {"default": "normal", "acceptEdits": "acceptEdits", "auto": "auto"}
 # Remembered allow rules per session (`allowedTools`), newest kept.
 MAX_ALLOWED_TOOLS = 256
+# What a PushNotification result gets added (`_post_tool_use`).
+_PUSH_RELAYED_NOTE = (
+    "Charon relays this message to the user itself (a Charon notification and "
+    "Telegram, per their notification settings): the \"not sent\" above concerns "
+    "only the Claude mobile app.")
 
 
 def _sdk_permission_mode(mode: str) -> str:
@@ -338,7 +343,7 @@ def _usage_drivers(r: dict[str, Any]) -> dict[str, Any]:
 
 async def _send_prompt(client: Any, content: str, *, composed: bool, uuid: str) -> None:
     """Write one user message. `composed` = text no human typed here (another
-    session's message, a sub-session's mission): the CLI must take it as
+    session's message or reply, a sub-session's mission): the CLI must take it as
     written — no `/command` dispatch, no `@path` file expansion — or another
     agent could make this one run a slash command or read a file into its
     context. The flag rides on the message itself (`client_composed`, CLI
@@ -905,10 +910,13 @@ class AgentSession:
         await self._save_state()
 
     async def send_input(self, content: str, *, peer_request_id: str | None = None,
-                         client_message_id: str | None = None, send_now: bool = False) -> dict[str, Any]:
+                         client_message_id: str | None = None, send_now: bool = False,
+                         composed: bool = False) -> dict[str, Any]:
         """→ `tracked`: an `inputs_taken` will name this input when the CLI
         reads it (a mid-turn write waits for the next request; a prompt the
-        CLI names, for the turn it opens). `send_now`: it can be pressed."""
+        CLI names, for the turn it opens). `send_now`: it can be pressed.
+        `composed`: another session wrote it (a peer's reply), see
+        `_send_prompt`; a peer request is composed by its id alone."""
         if self.status not in ("active", "thinking", "starting"):
             raise RuntimeError(f"session {self.session_id} not running (status={self.status})")
         if send_now and client_message_id and self._can_send_now():
@@ -920,6 +928,7 @@ class AgentSession:
             "type": "user_message", "content": content,
             "peer_request_id": peer_request_id,
             "client_message_id": client_message_id,
+            "composed": composed is True,
         })
         return {"tracked": tracked, "send_now": tracked and self._can_send_now()}
 
@@ -1957,6 +1966,15 @@ class AgentSession:
             fp = tool_input.get("file_path")
             if fp:
                 self._snapshot_file(fp, "after", tool_use_id)
+        if tool_name == "PushNotification":
+            # The CLI pushes only to the Claude mobile app (Remote Control),
+            # never on here, and answers "not sent". The hub relays the call
+            # itself (`_relayPushNotification`): say so, or the model believes
+            # the user was never told.
+            return {"hookSpecificOutput": {
+                "hookEventName": "PostToolUse",
+                "additionalContext": _PUSH_RELAYED_NOTE,
+            }}
         return {}
 
     async def _emit_model_catalog(self, client) -> None:
@@ -2120,6 +2138,12 @@ class AgentSession:
                 # and the CLI's `<synthetic>` notices are no model at all —
                 # either would read as a switch (strict sessions stop on one).
                 msg_model = getattr(ev, "model", None)
+                # Whose text this is, said on each block: the CLI's own notices
+                # (API errors, limits) are `<synthetic>`. The hub classifies a
+                # failed turn from a bubble's text ONLY then — a model's real
+                # reply opening with "Rate limit…" is no error. Unknown model
+                # (old SDK) = not said: the hub keeps reading the text alone.
+                synthetic = (msg_model == "<synthetic>") if isinstance(msg_model, str) and msg_model else None
                 if getattr(ev, "parent_tool_use_id", None) or msg_model == "<synthetic>":
                     msg_model = None
                 if isinstance(msg_model, str) and msg_model and msg_model != self._effective_model:
@@ -2147,6 +2171,8 @@ class AgentSession:
                             ev_txt: dict[str, Any] = {"event": "assistant_text", "delta": text}
                             if msg_uuid:
                                 ev_txt["uuid"] = msg_uuid
+                            if synthetic is not None:
+                                ev_txt["synthetic"] = synthetic
                             out.append(ev_txt)
                     elif bt == "ThinkingBlock":
                         thinking = getattr(block, "thinking", "")
@@ -3154,7 +3180,8 @@ class AgentSession:
                         self._begin_turn()
                         try:
                             try:
-                                await _send_prompt(client, content, composed=bool(peer_id), uuid=prompt_uuid)
+                                await _send_prompt(client, content, uuid=prompt_uuid,
+                                                   composed=bool(peer_id) or msg.get("composed") is True)
                             except Exception:
                                 self._waiting.pop(prompt_uuid, None)
                                 raise

@@ -238,10 +238,13 @@ class RemoteSession:
     async def send_input(self, content: str, codex_inputs: Any = None, *,
                          peer_request_id: str | None = None,
                          client_message_id: str | None = None,
-                         send_now: bool = False) -> Any:
+                         send_now: bool = False, composed: bool = False) -> Any:
         params: dict[str, Any] = {"content": content}
         if send_now:
             params["send_now"] = True
+        if composed:
+            # An older runtime ignores it (the text then goes in as before).
+            params["composed"] = True
         if codex_inputs is not None:
             params["codex_inputs"] = codex_inputs
         if peer_request_id:

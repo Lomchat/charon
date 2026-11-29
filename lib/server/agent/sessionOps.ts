@@ -1105,6 +1105,12 @@ export class SessionStream {
   // classified final bubble until `stop`, then latch the session in `failed`;
   // while latched, the agent's idle `active` frame must not overwrite it.
   private pendingTerminalAssistantError: { text: string; kind: TerminalClaudeErrorKind } | null = null;
+  // Whose text the open buffer holds (`assistant_text.synthetic`): true = a
+  // CLI notice is in it, false = the model's alone, null = not said (older
+  // agent). Only a buffer that is not the model's alone is read as a failure:
+  // a real reply opening with "Rate limit…" or "API Error:" is no error. Set
+  // when a buffer opens, so a restored buffer keeps it.
+  private pendingAssistantSynthetic: boolean | null = null;
   // Raw SDK/provider error held until `stop` tells us whether it actually
   // blocked the turn. Non-blocking diagnostics keep their live banner only;
   // a failed stop promotes this into one durable role='error' chat row.
@@ -2053,6 +2059,7 @@ export class SessionStream {
           this._resetAssistantBuffer();
         }
         if (!this.currentAssistant) {
+          this.pendingAssistantSynthetic = null;
           this.pendingAssistantFromReplay ||= this.isReplaying;
           // A replayed buffer whose first delta already has its flush row: a
           // SIGTERM partial (`flushPendingAssistant`) the browser renders.
@@ -2080,6 +2087,9 @@ export class SessionStream {
         // still gives us a usable date.
         if (this.pendingAssistantTsMs == null && this.currentEventTs != null) {
           this.pendingAssistantTsMs = this.currentEventTs;
+        }
+        if (typeof ev.synthetic === 'boolean') {
+          this.pendingAssistantSynthetic = this.pendingAssistantSynthetic === true || ev.synthetic;
         }
         const preLen = this.currentAssistant.length;
         this.currentAssistant += ev.delta;
@@ -2180,6 +2190,9 @@ export class SessionStream {
           }
         }
         if (!this.isReplaying) this.turnTools = this._turnToolCount();
+        if (!this.isReplaying && toolUseRow !== false && this.kind === 'claude' && ev.name === 'PushNotification') {
+          this._relayPushNotification(ev.input);
+        }
         this._broadcast(withRowId({
           type: 'tool_use', id: ev.id, name: ev.name,
           input: compactToolInputForWire(ev.input),
@@ -4194,7 +4207,9 @@ export class SessionStream {
     if (!this.currentAssistant) return true;
     const finalContent = this.currentAssistant;
     if (this.kind === 'claude') {
-      const terminalKind = classifyTerminalClaudeError(finalContent, this.effectiveModel);
+      const terminalKind = this.pendingAssistantSynthetic === false
+        ? null
+        : classifyTerminalClaudeError(finalContent, this.effectiveModel);
       this.pendingTerminalAssistantError = terminalKind
         ? { text: finalContent, kind: terminalKind }
         : null;
@@ -5491,6 +5506,20 @@ export class SessionStream {
       if (base) return base;
     }
     return this.id.slice(0, 6);
+  }
+
+  /** The model's own `PushNotification` call (Claude): the CLI sends it only
+   *  to the Claude mobile app through Remote Control, which a Charon session
+   *  never runs ("Mobile push not sent"), so the hub delivers it, under the
+   *  user's `session_message` preferences. Live only, once per call (the
+   *  caller's guard). Its own tag: the finish push that follows keeps it. */
+  private _relayPushNotification(input: unknown): void {
+    const raw = input && typeof input === 'object' ? (input as { message?: unknown }).message : null;
+    const message = typeof raw === 'string' ? raw.trim().slice(0, 1000) : '';
+    if (!message) return;
+    const title = `💬 ${this.vpsName} · ${this._label()}`;
+    this._maybePush({ event: 'session_message', title, body: message, tag: `message-${this.id}` });
+    this._telegramPlain(`${title}\n${message}`, `/?session=${this.id}`, 'session_message').catch(() => {});
   }
 
   private _maybePush(payload: { event: NotificationEvent; title: string; body: string; tag?: string }): void {

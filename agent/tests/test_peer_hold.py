@@ -25,8 +25,8 @@ class _Fake:
         self.status = status
         self.inputs = []
 
-    async def send_input(self, content, **kw):
-        self.inputs.append((content, kw))
+    async def send_input(self, content, composed=False, **kw):
+        self.inputs.append((content, {**kw, **({"composed": True} if composed else {})}))
 
     def to_persist(self):
         return {"session_id": self.session_id}
@@ -294,7 +294,9 @@ class PeerHoldTestCase(unittest.TestCase):
             self.assertEqual(row["status"], "failed")
             self.assertEqual(row["reply_injection"], "done")
             self.assertEqual(len(src.inputs), 1)
-            envelope = src.inputs[0][0]
+            envelope, kw = src.inputs[0]
+            # Another session's text: never read as the user's own typing.
+            self.assertIs(kw.get("composed"), True)
             self.assertIn('status="failed"', envelope)
             self.assertIn("529 overloaded", envelope)
             self.assertIn("Halfway there.", envelope)

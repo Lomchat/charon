@@ -4,6 +4,7 @@ export const NOTIFICATION_EVENTS = [
   { id: 'session_finished', label: 'session finished — no background tasks left' },
   { id: 'session_error', label: 'session interrupted by an error' },
   { id: 'session_background', label: 'response finished — background tasks still running' },
+  { id: 'session_message', label: 'message a session sent you' },
   { id: 'permission', label: 'permission requested' },
   { id: 'question', label: 'question awaiting your reply' },
   { id: 'plan', label: 'plan ready for approval' },

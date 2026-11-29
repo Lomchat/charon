@@ -1116,7 +1116,10 @@ class Server:
             row["reply_injection"] = "sending"
             injected = row.get("status")
             await self._save_state_now()
-            await source.send_input(self._peer_reply_envelope(message_id, row))
+            # Another session's text: taken as written (no `@path` read into
+            # the source's context, not counted as typed by the user).
+            await source.send_input(self._peer_reply_envelope(message_id, row),
+                                    **session_ops.input_kwargs(source, None, composed=True))
             # A late reply landing while its failure went in still owes its
             # own injection: only what was sent is done.
             if row.get("status") == injected:

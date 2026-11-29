@@ -102,7 +102,7 @@ describe('terminal Claude assistant errors', () => {
     });
     stream._onAgentEvent({
       event: 'assistant_text', session_id: SID,
-      delta: 'API Error: 529 {"type":"overloaded_error"}', seq: 2,
+      delta: 'API Error: 529 {"type":"overloaded_error"}', synthetic: true, seq: 2,
     });
     stream._onAgentEvent({
       event: 'stop', session_id: SID, subtype: 'error', seq: 3,
@@ -246,14 +246,17 @@ describe('terminal Claude assistant errors', () => {
   });
 
   it('keeps ordinary successful turns on the provider-correct finished path', () => {
-    for (const [kind, text] of [
-      ['claude', 'The requested work is complete.'],
-      ['codex', 'API Error: this is Codex text and is outside this rule.'],
+    for (const [kind, text, synthetic] of [
+      ['claude', 'The requested work is complete.', undefined],
+      ['codex', 'API Error: this is Codex text and is outside this rule.', undefined],
+      // The model's own reply (not the CLI's `<synthetic>` notice): no failure.
+      ['claude', 'API Error: 401 is what the staging gateway returns now, so I added a retry.', false],
     ] as const) {
       telegramMocks.sendPlainToTelegram.mockClear();
       const stream = createStream(kind);
       stream._onAgentEvent({
         event: 'assistant_text', session_id: SID, delta: text, seq: 20,
+        ...(synthetic === undefined ? {} : { synthetic }),
       });
       stream._onAgentEvent({
         event: 'stop', session_id: SID, subtype: 'end_turn', seq: 21,

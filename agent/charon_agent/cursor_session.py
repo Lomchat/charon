@@ -720,6 +720,14 @@ class CursorSession:
             elif kind == "user-message-appended":
                 self._note_user_appended(getattr(update, "user_message", None) or (
                     update.get("userMessage") if isinstance(update, dict) else None))
+            elif kind == "shell-tool-call-delta":
+                # A running command's output (cursor-sdk 1.5): `call_id` is the
+                # `tool_call` message's own id, so it lands in that card live,
+                # as Codex's `outputDelta` does.
+                call_id = getattr(update, "call_id", None) or ""
+                content = getattr(update, "content", None) or ""
+                if call_id and content:
+                    self._emit("tool_progress", tool_use_id=str(call_id), delta=str(content))
         except Exception:
             traceback.print_exc()
 
