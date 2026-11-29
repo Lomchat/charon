@@ -307,12 +307,15 @@ async function pollCursorAgentLogin(a: Attempt): Promise<void> {
 
 // Antigravity: `agy acp --login` on a connected VPS with the runtime, in a
 // throwaway home; the token comes back to the hub and the box keeps nothing.
+function agyCapableVpsIds(): string[] {
+  return db.select().from(vpsTable).all().map((v) => v.id).filter((id) => {
+    const client = getAgentClientForVpsId(id);
+    return client.status === 'connected' && !!client.hello?.antigravity_available && !!client.hello?.global_accounts;
+  });
+}
+
 function agyCapableVps(): string | null {
-  for (const v of db.select().from(vpsTable).all()) {
-    const client = getAgentClientForVpsId(v.id);
-    if (client.status === 'connected' && client.hello?.antigravity_available && client.hello?.global_accounts) return v.id;
-  }
-  return null;
+  return agyCapableVpsIds()[0] ?? null;
 }
 
 async function startAgyLogin(): Promise<{ vpsId: string; loginId: string; url: string }> {
@@ -617,11 +620,19 @@ export function pollAccountUsage(id: string, opts: { force?: boolean; steady?: b
  *  never Google's internal endpoints, which can get the account flagged. */
 async function agyUsage(row: AccountRow): Promise<AccountUsage> {
   const fetchedAt = Date.now();
-  const vpsId = agyCapableVps();
-  if (!vpsId) return { ok: false, fetchedAt, provider: 'antigravity', error: 'no_vps', statusCode: null };
-  const r = await getAgentClientForVpsId(vpsId).call<{ ok: boolean; error?: string; plan?: string; email?: string;
-    buckets?: Record<string, { remaining_fraction: number; reset_time?: string | null }> }>(
-    'antigravity_quota', { account_profile: row.id }, { timeoutMs: 75_000 });
+  type Reading = { ok: boolean; error?: string; plan?: string; email?: string;
+    buckets?: Record<string, { remaining_fraction: number; reset_time?: string | null }> };
+  let r: Reading | null = null;
+  // Any box with the CLI answers for any account; one whose agent predates the
+  // reading (-32601, mid fleet update) passes the question on.
+  for (const vpsId of agyCapableVpsIds()) {
+    try {
+      r = await getAgentClientForVpsId(vpsId).call<Reading>('antigravity_quota', { account_profile: row.id }, { timeoutMs: 75_000 });
+      break;
+    } catch (e: any) {
+      if (e?.code !== -32601) throw e;
+    }
+  }
   if (!r?.ok || !r.buckets) return { ok: false, fetchedAt, provider: 'antigravity', error: r?.error ?? 'no_quota', statusCode: null };
   if (r.plan && r.plan !== row.plan) {
     db.update(providerAccounts).set({ plan: r.plan }).where(eq(providerAccounts.id, row.id)).run();
