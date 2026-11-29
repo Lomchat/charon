@@ -33,6 +33,24 @@ export function fmtPct(p: number | null | undefined): string {
 
 export const HOUR_MS = 3_600_000;
 
+/** Every gauge of a reading, one row each ("Gemini 5h: 2% — resets in 3h 4m"):
+ *  the hover of the compact gauges, which show only the headline windows. */
+export function usageDetailLines(usage: AccountUsage | null): string[] {
+  if (!usage?.ok) return [];
+  const span = (kind: string, group?: string | null) =>
+    kind === 'session' || group === 'session' ? '5h' : kind === 'weekly_all' ? '7d (all)' : '7d';
+  const rows = usage.limits?.length
+    ? usage.limits.map((l) => ({ name: `${l.scopeModel ? `${l.scopeModel} ` : ''}${span(l.kind, l.group)}`, pct: l.percent, resetsAt: l.resetsAt ?? null }))
+    : [
+        ...(usage.fiveHour ? [{ name: '5h', pct: usage.fiveHour.utilization, resetsAt: usage.fiveHour.resetsAt }] : []),
+        ...(usage.sevenDay ? [{ name: '7d', pct: usage.sevenDay.utilization, resetsAt: usage.sevenDay.resetsAt }] : []),
+      ];
+  return rows.map((r) => {
+    const reset = fmtReset(r.resetsAt);
+    return `${r.name}: ${fmtPct(r.pct)}${reset ? ` — ${reset}` : ''}`;
+  });
+}
+
 /** A limit's window length. The payload does not carry it; the kind says it. */
 export function windowMsOf(kind: string | null | undefined, group?: string | null): number | null {
   if (kind === 'session' || group === 'session') return 5 * HOUR_MS;
@@ -69,9 +87,11 @@ export type UsageCell = {
 
 /** Both headline windows and every model-specific cap the endpoint currently
  *  reports (e.g. Fable) — it only returns the relevant scoped limits, so a
- *  truthy scopeModel is enough, no extra filtering. */
-export function usageCells(usage: AccountUsage | null): UsageCell[] {
-  const scoped = (usage?.limits ?? []).filter((l) => l.scopeModel);
+ *  truthy scopeModel is enough, no extra filtering. `scoped: false` = the two
+ *  headline windows alone: the compact gauges, whose hover lists every one
+ *  (`usageDetailLines`) — six pills in a header cell read as noise. */
+export function usageCells(usage: AccountUsage | null, opts: { scoped?: boolean } = {}): UsageCell[] {
+  const scoped = opts.scoped === false ? [] : (usage?.limits ?? []).filter((l) => l.scopeModel);
   // A window a COMPLETE reading leaves out does not exist for this account
   // (Codex has no 5-hour window today): no gauge, until a reading carries it
   // again — the next poll or push redraws. A windows-only snapshot (live

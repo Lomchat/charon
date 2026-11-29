@@ -654,12 +654,18 @@ async function agyUsage(row: AccountRow): Promise<AccountUsage> {
       if (w) limits.push({ kind, group, percent: w.percent, severity: severity(w.percent), resetsAt: w.resetsAt, scopeModel: label });
     }
   }
-  const gem5 = window('gemini-5h');
-  const gemWeek = window('gemini-weekly');
+  // The headline 5h/7d = the FULLEST pool's: the one that stops the session
+  // first, whichever model family it runs. Each pool is in `limits`.
+  const worst = (span: '5h' | 'weekly') => ANTIGRAVITY_QUOTA_POOLS
+    .map(([pool]) => window(`${pool}-${span}`))
+    .filter((w): w is NonNullable<typeof w> => !!w)
+    .sort((a, b) => b.percent - a.percent)[0] ?? null;
+  const five = worst('5h');
+  const week = worst('weekly');
   return {
     ok: true, fetchedAt, provider: 'antigravity', subscriptionType: r.plan ?? row.plan ?? null,
-    fiveHour: gem5 ? { utilization: gem5.percent, resetsAt: gem5.resetsAt } : null,
-    sevenDay: gemWeek ? { utilization: gemWeek.percent, resetsAt: gemWeek.resetsAt } : null,
+    fiveHour: five ? { utilization: five.percent, resetsAt: five.resetsAt } : null,
+    sevenDay: week ? { utilization: week.percent, resetsAt: week.resetsAt } : null,
     limits,
   };
 }

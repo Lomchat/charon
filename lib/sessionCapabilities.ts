@@ -531,7 +531,9 @@ export const PROVIDERS: Readonly<Record<SessionProvider, ProviderDescriptor>> = 
       contextUsage: 'native', turnUsage: 'native',
       structuredOutput: 'none', skills: 'none',
       // Charon's MCP server passed per session; agy lists no inventory.
-      mcp: 'adapted', subagents: 'none', backgroundWork: 'none',
+      // Sub-agents: each `invoke_subagent` child is a background task whose
+      // tools the frise reads (antigravity_session § sub-agents).
+      mcp: 'adapted', subagents: 'native', backgroundWork: 'none',
       fallbackModel: 'none', exitPlan: 'none',
       // The pre-image is the snapshot's `before`.
       safeFileRevert: 'adapted',

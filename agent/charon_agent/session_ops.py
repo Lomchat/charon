@@ -481,6 +481,19 @@ async def run(method: str, params: dict[str, Any], session: Any, host: Any) -> A
             agent_id = params.get("agent_id")
             if not isinstance(agent_id, str) or not agent_id:
                 raise RpcError(ERR_INVALID_PARAMS, "agent_id must be a non-empty string")
+            # A backend that pages its sub-agents' work (Antigravity) answers
+            # the background-work reader like Codex does.
+            if params.get("activity") is True and callable(getattr(s_, "subagent_activity", None)):
+                cursors = {}
+                for name in ("before", "after"):
+                    value = params.get(name)
+                    if value is None:
+                        continue
+                    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                        raise RpcError(ERR_INVALID_PARAMS, f"{name} must be a non-negative integer")
+                    cursors[name] = value
+                return await s_.subagent_activity(
+                    agent_id, **cursors, info_only=params.get("info_only") is True)
             limit = params.get("limit")
             return await asyncio.to_thread(
                 s_.subagent_messages, agent_id, int(limit) if isinstance(limit, int) else 400)

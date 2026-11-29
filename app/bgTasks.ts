@@ -392,6 +392,9 @@ export function bgTaskOwnAgent(t: Pick<BgTask, 'taskType' | 'taskId'>, provider:
   if (provider === 'claude') return t.taskType === 'local_agent' && /^[A-Za-z0-9_-]+$/.test(t.taskId) ? t.taskId : null;
   if (provider === 'codex') return (t.taskType === 'codex_subagent' || t.taskType === 'codex_collab')
     && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(t.taskId) ? t.taskId : null;
+  // An Antigravity sub-agent's task id is its conversation id (agent-paged).
+  if (provider === 'antigravity') return t.taskType === 'antigravity_subagent'
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(t.taskId) ? t.taskId : null;
   return null;
 }
 

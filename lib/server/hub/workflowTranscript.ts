@@ -297,12 +297,14 @@ function subagentFolder(sessionId: string) {
   return { nativeSessionId: row.nativeSessionId, sessionRoot, client, read, scope: `${row.vpsId}:${sessionRoot}` };
 }
 
-const isCodexSession = (sessionId: string) => db.select({ kind: agentSessions.kind }).from(agentSessions)
-  .where(eq(agentSessions.id, sessionId)).get()?.kind === 'codex';
+// Sub-agents the AGENT pages (no transcript file to read): a Codex thread, an
+// Antigravity child conversation (antigravity_session § sub-agents).
+const agentPagesSubagents = (sessionId: string) => ['codex', 'antigravity'].includes(
+  db.select({ kind: agentSessions.kind }).from(agentSessions).where(eq(agentSessions.id, sessionId)).get()?.kind ?? '');
 
 /** Model + effort of the session's own (non-workflow) sub-agents, by id. */
 export async function readAgentRunConfigs(sessionId: string, ids: string[]) {
-  if (isCodexSession(sessionId)) return readCodexAgentRunConfigs(sessionId, ids.slice(0, 50));
+  if (agentPagesSubagents(sessionId)) return readCodexAgentRunConfigs(sessionId, ids.slice(0, 50));
   const folder = subagentFolder(sessionId);
   if (!folder) return { ok: false as const, error: 'No saved sub-agent transcripts for this session.' };
   const configs: Record<string, AgentRunConfig> = {};
@@ -321,7 +323,7 @@ export async function readWorkflowTranscript(sessionId: string, taskId: string, 
   if ((!options.nativeAgent && !safeId.test(taskId)) || (options.nativeAgent && !safeId.test(options.nativeAgent))
     || (options.workflowAgent && !safeId.test(options.workflowAgent)) || label.length > 500 || phase.length > 500) return unavailable;
   // A Codex sub-agent is a thread: the agent pages it (no transcript file).
-  if (options.nativeAgent && isCodexSession(sessionId))
+  if (options.nativeAgent && agentPagesSubagents(sessionId))
     return readCodexSubagentActivity(sessionId, options.nativeAgent, before, { after: options.after, fileId: options.fileId, expectedAgent });
   const folder = subagentFolder(sessionId);
   if (!folder) return unavailable;

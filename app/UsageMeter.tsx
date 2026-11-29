@@ -15,7 +15,7 @@ import type { AccountUsage, AccountUsageLimit } from '@/lib/server/hub/types';
 import AgentLogo from './AgentLogo';
 import { accountUsageReadAt } from './accountUsageState';
 import {
-  fmtPct, fmtReset, paceFraction, sevClass, usageCells, windowMsOf, type UsageCell,
+  fmtPct, fmtReset, paceFraction, sevClass, usageCells, windowMsOf, type UsageCell, usageDetailLines,
 } from './usageGauges';
 import UsageAccountSwitch, { type AccountSwitchTarget } from './UsageAccountSwitch';
 import { IconArrowCounterclockwise } from './icons';
@@ -315,7 +315,9 @@ export default function UsageMeter({ usage, vpsName, runtime = false, onRefresh,
 
   // The runtime panel keeps its third cell even before a first reading.
   if (!usage && !runtime) return null;
-  const cells = usageCells(usage);
+  // The two headline windows; every gauge is on the hover and in the popover.
+  const cells = usageCells(usage, { scoped: false });
+  const detail = [accountLabel ? `Account usage — ${accountLabel}` : 'Account usage', ...usageDetailLines(usage)].join('\n');
   // Worst severity across all limits → chip accent.
   let worst = 'ok';
   for (const l of usage?.limits ?? []) {
@@ -326,15 +328,15 @@ export default function UsageMeter({ usage, vpsName, runtime = false, onRefresh,
 
   return (
     <div className={`usage-meter${runtime ? ' runtime-usage' : ''}`} ref={ref}>
-      {runtime ? <button type="button" className={`runtime-cell runtime-usage-button um-${worst}`} onClick={() => setOpen((o) => !o)} title={accountLabel ? `Account usage — ${accountLabel}` : 'Account usage'} aria-label={accountLabel ? `Show account usage: ${accountLabel}` : 'Show account usage'} aria-expanded={open}>
+      {runtime ? <button type="button" className={`runtime-cell runtime-usage-button um-${worst}`} onClick={() => setOpen((o) => !o)} title={detail} aria-label={accountLabel ? `Show account usage: ${accountLabel}` : 'Show account usage'} aria-expanded={open}>
         {usage?.ok ? <span className="runtime-usage-gauges">{cells.map((c) => {
           const pace = paceFraction(c.resetsAt, c.windowMs, now);
-          return <UsagePill key={c.k} className="runtime-usage-row" h={10} title={cellTitle(c, pace)}
+          return <UsagePill key={c.k} className="runtime-usage-row" h={10} title=""
                             label={c.k} pct={c.pct} cls={sevClass(c.sev, c.pct)} pace={pace} />;
         })}</span> : <span className="runtime-usage-empty">Unavailable</span>}
       </button> : (
       <button className={`usage-chip um-${worst}`} onClick={() => setOpen((o) => !o)}
-              title={accountLabel ? `Account usage — ${accountLabel}` : 'Account usage'} aria-expanded={open}>
+              title={detail} aria-expanded={open}>
         {cells.map((c, i) => (
           <Fragment key={c.k + i}>
             {i > 0 ? <span className="usage-chip-sep" /> : null}
@@ -444,16 +446,18 @@ export function UsageRings({ usage, vpsName, onRefresh, kind, accountLabel, lead
   }
 
   // No good reading yet (or none at all): the two headline windows, dashed.
-  const cells = usageCells(usage?.ok ? usage : null);
+  // Model-specific caps live on the hover and in the popover.
+  const cells = usageCells(usage?.ok ? usage : null, { scoped: false });
   const labels = ringLabels(cells);
   const summary = cells.map((c) => `${c.k} ${fmtPct(c.pct)}`).join(', ');
+  const detailRows = usageDetailLines(usage);
   return (
     <div className={root} ref={ref}>
       <button type="button" className="usage-rings-button" onClick={onTriggerClick ?? (() => setOpen(!open))}
               onMouseEnter={onTriggerEnter} onMouseLeave={onTriggerLeave}
               /* Hover opens the popover itself: a native tooltip repeating
                  it would land on top of it. */
-              title={onTriggerEnter ? undefined : `Account usage — ${who ? `${who} — ` : ''}${summary}`} aria-label={`Account usage: ${who ? `${who}, ` : ''}${summary}`} aria-expanded={open}>
+              title={onTriggerEnter ? undefined : [`Account usage${who ? ` — ${who}` : ''}`, ...(detailRows.length ? detailRows : [summary])].join('\n')} aria-label={`Account usage: ${who ? `${who}, ` : ''}${summary}`} aria-expanded={open}>
         {lead}
         {cells.map((c, i) => (
           <Ring key={c.k} cell={c} label={labels[i]} now={now} />
@@ -472,12 +476,13 @@ export function UsageRings({ usage, vpsName, onRefresh, kind, accountLabel, lead
 export function UsageRingsInline({ usage, kind }: { usage: AccountUsage | null; kind: AgentKind }) {
   const now = useMinuteClock();
   if (!usage && PROVIDERS[asSessionProvider(kind)].usageDashboardUrl) return null;
-  const cells = usageCells(usage?.ok ? usage : null);
+  const cells = usageCells(usage?.ok ? usage : null, { scoped: false });
   const labels = ringLabels(cells);
+  const detail = usageDetailLines(usage);
   return (
-    <span className="ur-inline">
+    <span className="ur-inline" title={detail.length ? ['Account usage', ...detail].join('\n') : undefined}>
       {cells.map((c, i) => (
-        <span key={c.k} className="ur-inline-cell" title={cellTitle(c, paceFraction(c.resetsAt, c.windowMs, now))}>
+        <span key={c.k} className="ur-inline-cell" title={detail.length ? '' : cellTitle(c, paceFraction(c.resetsAt, c.windowMs, now))}>
           <Ring cell={c} label={labels[i]} now={now} />
           <b className={`ur-inline-pct um-${c.pct == null ? 'none' : sevClass(c.sev, c.pct)}`}>{fmtPct(c.pct)}</b>
         </span>

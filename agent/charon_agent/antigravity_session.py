@@ -23,10 +23,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import time
 import traceback
 import uuid
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 from .acp_client import AcpClient, AcpError
@@ -92,6 +94,14 @@ _TOOL_NAMES: dict[str, tuple[str, Callable[[dict[str, Any]], dict[str, Any]]]] =
                                           "prompt": a.get("Prompt"),
                                           "subagent_type": a.get("TypeName")}),
 }
+# Sub-agents (`_on_child_tool`): the tools that launch one, the frise task type.
+_SUBAGENT_TOOLS = {"invoke_subagent", "start_subagent", "swarm"}
+SUBAGENT_TASK_TYPE = "antigravity_subagent"
+MAX_CHILD_ITEMS = 2000
+CHILD_RESULT_MAX = 8000
+CHILD_WATCH_S = 3.0
+_NATIVE_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
 # The steps checklist renders as Charon's plan card, not as a tool call.
 _PLAN_TOOL = "update_steps"
 _PLAN_STATUS = {"done": "completed", "completed": "completed",
@@ -174,6 +184,77 @@ def _command_output(text: str) -> str:
     if code and "code 0." not in code:
         body = f"{body.rstrip()}\n{code}".lstrip("\n")
     return body
+
+
+def _child_of(tool_call_id: str) -> Optional[str]:
+    """`<child conversation id>:call_…` → the child id; None for our own tools."""
+    head, sep, _ = tool_call_id.partition(":")
+    return head if sep and _NATIVE_ID.fullmatch(head) else None
+
+
+def _iso_now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _read_json(path: Path) -> Optional[dict[str, Any]]:
+    try:
+        if path.stat().st_size > 1_000_000:
+            return None
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _inbox(directory: Path) -> list[dict[str, Any]]:
+    """A conversation's delivered messages (`read.json` is read receipts)."""
+    try:
+        names = sorted(n for n in os.listdir(directory) if n.endswith(".json") and n != "read.json")
+    except OSError:
+        return []
+    return [m for m in (_read_json(directory / n) for n in names[:500]) if m]
+
+
+def _delivered_text(content: str) -> str:
+    """The body of an inter-agent `[Message] … content=…` envelope, else the text."""
+    inner = content
+    start = content.find("[Message]")
+    if start >= 0:
+        end = content.find("</SYSTEM_MESSAGE>", start)
+        inner = content[start:end if end >= 0 else None]
+        marker = inner.find(" content=")
+        if marker >= 0:
+            return inner[marker + len(" content="):].strip()
+    return re.sub(r"</?SYSTEM_MESSAGE>", "", inner).strip()
+
+
+def _project_item(n: int, item: dict[str, Any]) -> list[dict[str, Any]]:
+    """One child item → AgentActivity entries (lib/subagentActivity.ts)."""
+    if item.get("type") == "text":
+        return [{"id": f"{n}:0", "kind": "text", "at": item.get("at"), "content": item.get("content", "")}]
+    name, inp = item.get("name") or "tool", item.get("input") or {}
+    entry: dict[str, Any] = {"id": f"{n}:0", "kind": "tool", "at": item.get("at"), "name": name,
+                             "toolId": item.get("toolId")}
+    path = inp.get("file_path") or inp.get("path")
+    if name == "Bash":
+        entry.update(target=inp.get("description") or inp.get("command"), detail=inp.get("command"))
+    elif name in ("Read", "Write", "Edit"):
+        entry.update(target=path, file=path, operation="read" if name == "Read" else "write")
+    elif name in ("Grep", "Glob", "LS"):
+        entry.update(target=inp.get("pattern") or path, operation="search")
+    elif name in ("WebFetch", "WebSearch"):
+        entry.update(target=inp.get("url") or inp.get("query"))
+    else:
+        target = next((inp.get(k) for k in ("description", "command", "file_path", "path", "query", "url")
+                       if isinstance(inp.get(k), str)), None)
+        if target:
+            entry["target"] = target
+    out = [{k: v for k, v in entry.items() if v is not None}]
+    if item.get("done"):
+        out.append({"id": f"{n}:1", "kind": "tool_result", "at": item.get("finished_at"),
+                    "toolId": item.get("toolId"), "content": item.get("result", ""),
+                    "error": bool(item.get("error"))})
+    return out
 
 
 def _is_auth_text(text: str) -> bool:
@@ -265,6 +346,12 @@ class AntigravitySession:
 
         self._tools: dict[str, dict[str, Any]] = {}
         self._gates: dict[str, dict[str, Any]] = {}
+        # Sub-agents (`_on_child_tool`): live children by conversation id,
+        # launches not yet matched to one, the inbox watcher.
+        self._home: Optional[Path] = None
+        self._children: dict[str, dict[str, Any]] = {}
+        self._launches: list[dict[str, Any]] = []
+        self._child_watch: Optional[asyncio.Task] = None
 
     # ── plumbing ────────────────────────────────────────────────────────────
 
@@ -326,6 +413,7 @@ class AntigravitySession:
 
     async def _run_loop(self) -> None:
         home = rt.account_home(self.session_config.get("accountProfile"))
+        self._home = home
         if home is None:
             await self._fail("not signed in to Antigravity on this VPS — sign in to a Google "
                              "account in Charon's Accounts", auth=True)
@@ -405,6 +493,7 @@ class AntigravitySession:
         if self._closing:
             return
         self._cancel_gates("cancelled")
+        self._stop_children()
         msg = f"the Antigravity process exited (code {code})" + (f": {detail}" if detail else "")
         self._error_msg = msg
         if self._turn_open:
@@ -429,6 +518,7 @@ class AntigravitySession:
     async def stop(self, *, mark: str = "sleeping") -> None:
         self._closing = True
         self._cancel_gates("cancelled")
+        self._stop_children()
         if self._turn_open:
             self._end_turn(subtype="cancelled")
         self.status = mark
@@ -448,6 +538,7 @@ class AntigravitySession:
     async def force_stop(self) -> None:
         self._closing = True
         self._cancel_gates("cancelled")
+        self._stop_children()
         if self._turn_open:
             self._end_turn(subtype="cancelled")
         self.status = "sleeping"
@@ -735,7 +826,10 @@ class AntigravitySession:
         if not isinstance(update, dict):
             return
         kind = update.get("sessionUpdate")
-        if kind in _WORK_UPDATES and not self._turn_open and self._ready_evt.is_set() and not self._closing:
+        # A sub-agent's tools are background work: they open no turn.
+        own = not (kind in ("tool_call", "tool_call_update")
+                   and _child_of(str(update.get("toolCallId") or "")) is not None)
+        if own and kind in _WORK_UPDATES and not self._turn_open and self._ready_evt.is_set() and not self._closing:
             self._open_turn(unprompted=True)
         if self._turn_open:
             self._last_update_at = time.monotonic()
@@ -795,6 +889,10 @@ class AntigravitySession:
         tid = str(update.get("toolCallId") or "")
         if not tid:
             return
+        child = _child_of(tid)
+        if child is not None:
+            self._on_child_tool(child, tid, update)
+            return
         tool = self._tools.setdefault(tid, {})
         for key in ("name", "args", "rawInput", "kind", "title", "locations"):
             if update.get(key) is not None:
@@ -811,9 +909,18 @@ class AntigravitySession:
             name, inp = self._display(tool)
             tool["display"] = name
             self._emit("tool_use", id=tid, name=name, input=inp)
+            if tool.get("name") in _SUBAGENT_TOOLS:
+                args = tool.get("args") if isinstance(tool.get("args"), dict) else {}
+                self._launches.append({"tool_id": tid, "role": str(args.get("Role") or ""),
+                                       "prompt": str(args.get("Prompt") or "")})
         if status not in ("completed", "failed") or tool.get("done"):
             return
         tool["done"] = True
+        text, failed = self._tool_output(tid, update, status)
+        self._emit("tool_result", tool_use_id=tid, content=text, is_error=failed)
+
+    def _tool_output(self, tid: str, update: dict[str, Any], status: str) -> tuple[str, bool]:
+        """A finished tool's result text (and its edit snapshots)."""
         diffs = [c for c in update.get("content") or []
                  if isinstance(c, dict) and c.get("type") == "diff" and isinstance(c.get("path"), str)]
         for d in diffs:
@@ -840,7 +947,162 @@ class AntigravitySession:
             text = text[-TOOL_RESULT_MAX:]
         failed = status == "failed" or (isinstance(raw, dict) and isinstance(raw.get("exit_code"), int)
                                          and raw["exit_code"] != 0)
-        self._emit("tool_result", tool_use_id=tid, content=text, is_error=bool(failed))
+        return text, bool(failed)
+
+    # ── sub-agents (`invoke_subagent`) ──────────────────────────────────────
+    #
+    # A child's tool calls reach the parent's stream with the child's
+    # conversation id as prefix (`<child>:call_…`). They go to the child's
+    # background task (Charon's frise) instead of the transcript. agy reports no
+    # end: a child is done once its message or idle notice is in the parent's
+    # inbox (`brain/<root>/.system_generated/messages/`), or its record says it
+    # was killed — watched while one runs.
+
+    def _on_child_tool(self, child: str, tid: str, update: dict[str, Any]) -> None:
+        c = self._children.get(child) or self._register_child(child)
+        tool = c["tools"].setdefault(tid, {})
+        for key in ("name", "args", "rawInput", "kind", "title", "locations"):
+            if update.get(key) is not None:
+                tool[key] = update[key]
+        status = str(update.get("status") or "")
+        if tool.get("name") == _PLAN_TOOL:
+            return
+        if "item" not in tool:
+            name, inp = self._display(tool)
+            item = {"type": "tool", "toolId": tid, "name": name, "input": inp,
+                    "at": _iso_now(), "done": False}
+            tool["item"] = item
+            c["items"].append(item)
+            del c["items"][:-MAX_CHILD_ITEMS]
+            c["tool_uses"] += 1
+            self._emit("bg_task_progress", task_id=child, description=c["description"],
+                       last_tool_name=name, usage={"tool_uses": c["tool_uses"]})
+        if status in ("completed", "failed") and not tool["item"]["done"]:
+            text, failed = self._tool_output(tid, update, status)
+            tool["item"].update(done=True, result=text[-CHILD_RESULT_MAX:], error=failed,
+                                finished_at=_iso_now())
+
+    def _register_child(self, child: str) -> dict[str, Any]:
+        record = self._child_record(child) or {}
+        role = str(((record.get("subagentDescriptor") or {}).get("role")) or "")
+        launch_id = self._child_launch_id(child)
+        launch = next((l for l in self._launches if l["tool_id"] == launch_id), None) or (
+            self._launches[0] if self._launches else None)
+        if launch is not None:
+            self._launches.remove(launch)
+        description = (role or (launch or {}).get("role") or (launch or {}).get("prompt", "")[:80]
+                       or "Antigravity sub-agent")
+        c = {"id": child, "description": description, "prompt": (launch or {}).get("prompt", ""),
+             "tool_use_id": (launch or {}).get("tool_id"), "items": [], "tools": {}, "tool_uses": 0,
+             "running": True, "status": "running", "started_at": _iso_now()}
+        self._children[child] = c
+        self._emit("bg_task", kind="started", task_id=child, description=description,
+                   task_type=SUBAGENT_TASK_TYPE,
+                   **({"tool_use_id": c["tool_use_id"]} if c["tool_use_id"] else {}))
+        if self._child_watch is None or self._child_watch.done():
+            self._child_watch = asyncio.ensure_future(self._watch_children())
+        return c
+
+    def _system_dir(self, conversation: str) -> Optional[Path]:
+        if self._home is None or not _NATIVE_ID.fullmatch(conversation):
+            return None
+        return self._home / rt.APP_DIR / "brain" / conversation / ".system_generated"
+
+    def _child_record(self, child: str) -> Optional[dict[str, Any]]:
+        base = self._system_dir(self.claude_session_id or "")
+        return _read_json(base / "subagents" / f"{child}.json") if base else None
+
+    def _child_launch_id(self, child: str) -> Optional[str]:
+        """The parent's tool call that launched `child`, from the child's inbox."""
+        base = self._system_dir(child)
+        for msg in _inbox(base / "messages") if base else []:
+            call = (((msg.get("sourceMetadata") or {}).get("tool") or {}).get("toolCall") or {})
+            if msg.get("sender") == self.claude_session_id and isinstance(call.get("id"), str):
+                return call["id"]
+        return None
+
+    async def _watch_children(self) -> None:
+        try:
+            while not self._closing and any(c["running"] for c in self._children.values()):
+                await asyncio.sleep(CHILD_WATCH_S)
+                base = self._system_dir(self.claude_session_id or "")
+                if base is None:
+                    continue
+                for msg in await asyncio.to_thread(_inbox, base / "messages"):
+                    sender = msg.get("sender")
+                    child = ((msg.get("sourceMetadata") or {}).get("conversationId")
+                             if sender == "system" else sender)
+                    c = self._children.get(child) if isinstance(child, str) else None
+                    if c is not None and c["running"]:
+                        body = _delivered_text(str(msg.get("content") or ""))
+                        self._finish_child(c, "completed", body or ("went idle" if sender == "system" else ""))
+                for c in list(self._children.values()):
+                    if c["running"]:
+                        record = await asyncio.to_thread(self._child_record, c["id"])
+                        if (record or {}).get("state") == "SUBAGENT_STATE_KILLED":
+                            self._finish_child(c, "killed", "")
+        except asyncio.CancelledError:
+            return
+        except Exception:
+            traceback.print_exc()
+
+    def _finish_child(self, c: dict[str, Any], status: str, summary: str) -> None:
+        c["running"] = False
+        c["status"] = status
+        if summary:
+            c["items"].append({"type": "text", "content": summary[:CHILD_RESULT_MAX], "at": _iso_now()})
+        self._emit("bg_task", kind="finished", task_id=c["id"], description=c["description"],
+                   status=status, summary=summary[:2000], task_type=SUBAGENT_TASK_TYPE, terminal=True)
+
+    def _stop_children(self) -> None:
+        """The agy process ends: its children end with it."""
+        if self._child_watch is not None and not self._child_watch.done():
+            self._child_watch.cancel()
+        self._child_watch = None
+        for c in self._children.values():
+            if c["running"]:
+                self._finish_child(c, "stopped", "")
+
+    def subagents(self) -> dict[str, Any]:
+        return {"ok": True, "agents": [
+            {"id": c["id"], "parent_id": self.claude_session_id, "depth": 1,
+             "name": c["description"], "role": c["description"], "preview": c["prompt"][:500],
+             "status": c["status"], "created_at": c["started_at"]}
+            for c in list(self._children.values())]}
+
+    async def subagent_activity(self, agent_id: str, *, before: int | None = None,
+                                after: int | None = None, info_only: bool = False) -> dict[str, Any]:
+        """A child's work as AgentActivity pages (the frise's reader), paged by
+        item ordinal like Codex's; an unfinished tool holds `after`."""
+        c = self._children.get(agent_id)
+        if c is None:
+            return {"ok": False, "reason": "unavailable", "error": "not a sub-agent of this session"}
+        if info_only:
+            return {"ok": True, "info": {}}
+        items = list(c["items"])
+        total, limit = len(items), 200
+        if after is not None:
+            start, end = min(after, total), min(total, after + limit)
+        else:
+            end = total if before is None else max(0, min(before, total))
+            start = max(0, end - limit)
+        entries: list[dict[str, Any]] = []
+        pending = None
+        for n in range(start, end):
+            entries.extend(_project_item(n, items[n]))
+            if pending is None and items[n].get("type") == "tool" and not items[n].get("done"):
+                pending = n
+        return {"ok": True, "entries": entries, "info": {},
+                "next_before": start if after is None and start > 0 else None,
+                "next_after": end if pending is None else pending,
+                "more_after": end < total and pending is None, "source": "antigravity"}
+
+    def subagent_messages(self, agent_id: str, limit: int = 400) -> dict[str, Any]:
+        c = self._children.get(agent_id)
+        if c is None:
+            return {"ok": False, "error": "not a sub-agent of this session"}
+        return {"ok": True, "messages": [{"role": "assistant", "content": i["content"]}
+                                         for i in c["items"] if i.get("type") == "text"][-limit:]}
 
     def _emit_snapshots(self, tid: str, diff: dict[str, Any]) -> None:
         """agy's edit diff carries the whole file before and after: Charon's
