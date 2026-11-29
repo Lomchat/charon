@@ -22,7 +22,7 @@ import { catalogVpsFor } from './modelPickers';
 import { AntigravityEffortPicker, AntigravityModelPicker } from './AntigravityPickers';
 import { MODE_LABELS, MODE_SWITCH_META, providerText } from '@/lib/providerText';
 import AgentLogo from './AgentLogo';
-import { IconArrowRepeat, IconBellFill, IconGear, IconPlug, IconSearch, IconTelegram, IconTerminal } from './icons';
+import { IconArrowRepeat, IconBellFill, IconGear, IconPalette, IconPlug, IconSearch, IconTelegram, IconTerminal } from './icons';
 import { Ladder, Segmented, SetCard, SetChip, SetHeader, SetRow } from './SettingsKit';
 import { useClaudeEffortLevels, useCodexEffortLevels } from './effortOptions';
 import { invalidateModels } from './modelsCache';
@@ -62,7 +62,7 @@ type Props = {
 // its own section, badge and green/red dot without a literal to update here.
 // Its PANEL BODY stays bespoke — an empty one is visible, so it cannot be
 // silently forgotten the way a missing list entry could.
-type Cat = 'general' | SessionProvider | 'notifications' | 'updates' | 'endpoints' | 'commands';
+type Cat = 'general' | 'style' | SessionProvider | 'notifications' | 'updates' | 'endpoints' | 'commands';
 const DENSITY_CHOICES = [
   { id: 'default', label: 'Default', hint: 'Comfortable spacing · 16px chat' },
   { id: 'small', label: 'Small', hint: 'More on screen · 14px chat' },
@@ -83,6 +83,7 @@ export type SettingsCategory = Cat;
 const NAV_GROUPS: { id: string; label: string; cats: { id: Cat; label: string }[] }[] = [
   { id: 'hub', label: 'Hub', cats: [
     { id: 'general', label: 'General' },
+    { id: 'style', label: 'Style' },
     { id: 'notifications', label: 'Notifications' },
     { id: 'endpoints', label: 'Custom endpoints' },
     { id: 'commands', label: 'Commands' },
@@ -97,7 +98,8 @@ const NAV_GROUPS: { id: string; label: string; cats: { id: Cat; label: string }[
 
 /** What the nav search also matches, beyond each section's name. */
 const NAV_KEYWORDS: Partial<Record<Cat, string>> = {
-  general: 'theme display size density message box lines scroll composer file icons ssh key public url',
+  general: 'message box lines scroll composer connection ssh key public url',
+  style: 'theme colours display size density file icons look',
   notifications: 'telegram browser sound events exceptions bot chat',
   endpoints: 'endpoint api server provider test model',
   commands: 'slash prompt command',
@@ -261,6 +263,7 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
   const navIcon = (id: Cat) => {
     if (isSessionProvider(id)) return <AgentLogo kind={id} size={15} />;
     if (id === 'general') return <span className="nav-ico"><IconGear /></span>;
+    if (id === 'style') return <span className="nav-ico"><IconPalette /></span>;
     if (id === 'notifications') return <span className="nav-ico"><IconBellFill /></span>;
     if (id === 'endpoints') return <span className="nav-ico"><IconPlug /></span>;
     if (id === 'commands') return <span className="nav-ico"><IconTerminal /></span>;
@@ -384,19 +387,47 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
               <div className="settings-pane">
                 {cat === 'endpoints' && <CustomEndpointsSettings vpsList={vpsList} />}
                 {cat === 'commands' && <UserCommandsSettings />}
-                {cat === 'general' && (() => {
+                {cat === 'general' && (
+                  <>
+                    <SetHeader icon={<IconGear />} title="General" sub="This browser's message box, and how the hub is reached."
+                      chips={<SetChip>{composerMaxLines} lines before scrolling</SetChip>} />
+                    <ModelReleaseNotice notices={modelNotices} onSeen={onModelsSeen} />
+                    <SetCard title="Message box" aside="This browser">
+                      <SetRow label="Lines before scrolling" hint="It grows up to this">
+                        <div className="rt-stepper" role="group" aria-label="lines before scrolling">
+                          <button type="button" aria-label="fewer lines" disabled={composerMaxLines <= COMPOSER_MAX_LINES_MIN}
+                            onClick={() => writeComposerMaxLines(composerMaxLines - 1)}>−</button>
+                          <span className="rt-stepper-value" aria-live="polite">{composerMaxLines}</span>
+                          <button type="button" aria-label="more lines" disabled={composerMaxLines >= COMPOSER_MAX_LINES_MAX}
+                            onClick={() => writeComposerMaxLines(composerMaxLines + 1)}>+</button>
+                        </div>
+                      </SetRow>
+                    </SetCard>
+                    <SetCard title="Connection">
+                      <SetRow label="SSH key" hint="Path on the hub server">
+                        <input className="st-input st-mono" aria-label="SSH key path" value={s['ssh.private_key_path'] ?? ''}
+                          onChange={(e) => set('ssh.private_key_path', e.target.value)} placeholder="/root/.ssh/id_rsa" />
+                      </SetRow>
+                      <SetRow label="Public URL" hint="Deep links in Telegram and push">
+                        <input className="st-input st-mono" aria-label="Public URL of this hub" value={s['app.public_url'] ?? ''}
+                          onChange={(e) => set('app.public_url', e.target.value)} placeholder="https://charon.example.com"
+                          type="url" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} />
+                      </SetRow>
+                    </SetCard>
+                  </>
+                )}
+                {cat === 'style' && (() => {
                   const themeId = s['app.theme'] ?? DEFAULT_THEME_ID;
                   const density = s['app.density'] ?? DEFAULT_DENSITY;
                   const icons = resolveFileIcons(s['app.file_icons'] ?? DEFAULT_FILE_ICONS);
                   return (
                   <>
-                    <SetHeader icon={<IconGear />} title="General" sub="How this hub looks, and how it is reached."
+                    <SetHeader icon={<IconPalette />} title="Style" sub="How this hub looks."
                       chips={<>
                         <SetChip>{THEMES.find((t) => t.id === themeId)?.label ?? themeId}</SetChip>
                         <SetChip>{DENSITY_CHOICES.find((d) => d.id === density)?.label ?? density} display</SetChip>
                         <SetChip>{FILE_ICON_CHOICES.find((f) => f.id === icons)?.label} icons</SetChip>
                       </>} />
-                    <ModelReleaseNotice notices={modelNotices} onSeen={onModelsSeen} />
                     <SetCard title="Theme" aside="The whole hub, every device · previewed live">
                       <div className="st-themes" role="radiogroup" aria-label="Theme">
                         {THEMES.map((theme) => (
@@ -438,17 +469,6 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                         ))}
                       </div>
                     </SetCard>
-                    <SetCard title="Message box" aside="This browser">
-                      <SetRow label="Lines before scrolling" hint="It grows up to this">
-                        <div className="rt-stepper" role="group" aria-label="lines before scrolling">
-                          <button type="button" aria-label="fewer lines" disabled={composerMaxLines <= COMPOSER_MAX_LINES_MIN}
-                            onClick={() => writeComposerMaxLines(composerMaxLines - 1)}>−</button>
-                          <span className="rt-stepper-value" aria-live="polite">{composerMaxLines}</span>
-                          <button type="button" aria-label="more lines" disabled={composerMaxLines >= COMPOSER_MAX_LINES_MAX}
-                            onClick={() => writeComposerMaxLines(composerMaxLines + 1)}>+</button>
-                        </div>
-                      </SetRow>
-                    </SetCard>
                     <SetCard title="File icons" aside="Explorer, tabs and search">
                       <div className="fi-choice-grid">
                         {FILE_ICON_CHOICES.map((choice) => {
@@ -474,17 +494,6 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                           );
                         })}
                       </div>
-                    </SetCard>
-                    <SetCard title="Connection">
-                      <SetRow label="SSH key" hint="Path on the hub server">
-                        <input className="st-input st-mono" aria-label="SSH key path" value={s['ssh.private_key_path'] ?? ''}
-                          onChange={(e) => set('ssh.private_key_path', e.target.value)} placeholder="/root/.ssh/id_rsa" />
-                      </SetRow>
-                      <SetRow label="Public URL" hint="Deep links in Telegram and push">
-                        <input className="st-input st-mono" aria-label="Public URL of this hub" value={s['app.public_url'] ?? ''}
-                          onChange={(e) => set('app.public_url', e.target.value)} placeholder="https://charon.example.com"
-                          type="url" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} />
-                      </SetRow>
                     </SetCard>
                   </>
                   );
