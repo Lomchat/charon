@@ -159,6 +159,10 @@ def track_bg_tasks(bg: set[str], owned: set[str], payload: dict[str, Any]) -> No
             bg.add(task_id)
             if payload.get("owned_by_subagent") is True:
                 owned.add(task_id)
+        elif payload.get("terminal") is False and payload.get("task_type") == "codex_subagent":
+            # A Codex sub-agent that had ended, told to work again. (Claude's
+            # word on what still runs is its Stop hook's list, below.)
+            bg.add(task_id)
     elif name == "turn_end" and isinstance(payload.get("background_tasks"), list):
         alive = {t for t in payload["background_tasks"] if isinstance(t, str)}
         bg.intersection_update(alive | owned)

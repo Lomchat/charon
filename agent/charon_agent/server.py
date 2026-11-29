@@ -121,6 +121,7 @@ from .codex_session import (
 from .shell import AgentShell
 from .state import load_state, save_state
 from .usage import fetch_usage
+from . import codex_subagent_lifecycle
 from . import session_ops
 from .runtime import process_home, runtimes_dir
 from .runtime_client import (
@@ -352,6 +353,10 @@ class Server:
         # Background tasks of sessions hosted inline (a runtime mirrors its
         # own as `x.bg`): the same tracking, `session_ops.track_bg_tasks`.
         self.inline_bg: dict[str, tuple[set[str], set[str]]] = {}
+        # A Codex session's tasks its sub-agents' rollouts say ended, which
+        # its ledger may never hear of (`_verify_codex_bg`), and their reads.
+        self.codex_bg_ended: dict[str, set[str]] = {}
+        self.codex_bg_reads: dict[str, dict[str, dict[str, Any]]] = {}
         # Session runtimes (§14.117): generation → connection.
         self.runtimes: dict[str, RuntimeConn] = {}
         self.generation = "inline"
@@ -703,14 +708,63 @@ class Server:
         return reply
 
     # ── Held requests (§14.93) ──────────────────────────────────────────────
-    def _session_bg(self, session_id: str) -> tuple[set[str] | None, int]:
-        """A session's running background tasks: (ids or None, count)."""
+    def _session_bg(self, session_id: str, *,
+                    verified: bool = True) -> tuple[set[str] | None, int]:
+        """A session's running background tasks: (ids or None, count).
+        `verified`: minus those the durable record says ended."""
         remote = self.sessions.get(session_id)
         if isinstance(remote, RemoteSession):
-            return remote.bg_ids, remote.bg_count
-        tracked = self.inline_bg.get(session_id)
-        ids = set(tracked[0]) if tracked else set()
-        return ids, len(ids)
+            ids, count = remote.bg_ids, remote.bg_count
+        else:
+            tracked = self.inline_bg.get(session_id)
+            ids = set(tracked[0]) if tracked else set()
+            count = len(ids)
+        ended = self.codex_bg_ended.get(session_id) if verified else None
+        if ended and ids is not None:
+            ended &= ids
+            ids = ids - ended
+            count = len(ids)
+        return ids, count
+
+    async def _verify_codex_bg(self, session_id: str) -> bool:
+        """Check a Codex session's tasks against its sub-agents' rollouts
+        (codex_subagent_lifecycle.py): one that ended there no longer holds
+        a request (§14.93) even if its ledger never heard — an end past the
+        session's turn is never streamed, and runtimes before agent 0.157.0
+        took `completed` for `updated`. True while one still runs there."""
+        sess = self.sessions.get(session_id)
+        parent = getattr(sess, "claude_session_id", None) if sess is not None else None
+        if getattr(sess, "kind", None) != "codex" or not isinstance(parent, str) or not parent:
+            return False
+        ids, _ = self._session_bg(session_id, verified=False)
+        if not ids:
+            self.codex_bg_ended.pop(session_id, None)
+            self.codex_bg_reads.pop(session_id, None)
+            return False
+        config = sess.session_config if isinstance(sess, RemoteSession) \
+            else getattr(sess, "codex_config", None)
+        reads = self.codex_bg_reads.get(session_id) or {}
+        # Sub-agent ids are thread ids; a background terminal's is not.
+        caches = {tid: reads.get(tid) or {} for tid in sorted(ids)[:64]
+                  if not tid.startswith("codex-terminal:")}
+        if not caches:
+            return False
+        try:
+            seen = await asyncio.wait_for(asyncio.to_thread(
+                lambda: codex_subagent_lifecycle.observe(
+                    codex_subagent_lifecycle.codex_home(config), parent, caches)), timeout=10.0)
+        except Exception as e:
+            print(f"[server] codex sub-agent check {session_id}: {e}",
+                  file=sys.stderr, flush=True)
+            return False
+        self.codex_bg_reads[session_id] = seen
+        ended = codex_subagent_lifecycle.ended(seen)
+        if ended:
+            self.codex_bg_ended[session_id] = ended
+        else:
+            self.codex_bg_ended.pop(session_id, None)
+        return any(cache.get("obs") is not None and cache["obs"][0] == "running"
+                   for cache in seen.values())
 
     def _peer_bg_baseline(self, session_id: str) -> Any:
         """What already ran when a request arrived: its own work is the rest."""
@@ -863,6 +917,13 @@ class Server:
         if not getattr(target, "mirrored", True):
             self._peer_hold_poke(target_id)  # its tasks are not known yet
             return
+        still_running = await self._verify_codex_bg(target_id)
+        held = self._peer_held_row(target_id)
+        if held is None or held[0] != message_id or held[1].get("_completing") \
+                or str(getattr(self.sessions.get(target_id), "status", "killed")) \
+                not in _PEER_RECEIVE_STATUSES:
+            return  # it moved meanwhile: what moved it decides
+        row = held[1]
         pending = self._peer_work_pending(target_id, row)
         if pending:
             if pending != row.get("pending"):
@@ -870,6 +931,10 @@ class Server:
                 row["updated_at"] = time.time()
                 self._emit_peer_status(row)
                 self.schedule_save()
+            if still_running and target_id not in self.peer_hold_checks:
+                # A Codex sub-agent's end past its parent's turn is never
+                # streamed: only its rollout will say it.
+                self._peer_hold_poke(target_id)
             return  # what ends it pokes again
         row["_completing"] = True
         await self._complete_peer_request(message_id, failed=False, release="settled")
@@ -929,8 +994,10 @@ class Server:
         expects_reply = row.get("expects_reply") is not False
         # Held: the turn is over, not the work it started. The reply waits
         # for it; later turns of the target answer this request too.
-        if expects_reply and not failed and release is None and isinstance(target_id, str) \
-                and self.peer_target_active.get(target_id) == message_id:
+        holdable = expects_reply and not failed and release is None and isinstance(target_id, str)
+        if holdable and self.peer_target_active.get(target_id) == message_id:
+            await self._verify_codex_bg(target_id)
+        if holdable and self.peer_target_active.get(target_id) == message_id:
             pending = self._peer_work_pending(target_id, row)
             if pending:
                 if reply:
@@ -2396,6 +2463,8 @@ class Server:
         self.peer_target_active.pop(target_id, None)
         self._cancel_peer_hold_check(target_id)
         self.inline_bg.pop(target_id, None)
+        self.codex_bg_ended.pop(target_id, None)
+        self.codex_bg_reads.pop(target_id, None)
         for message_id in failed:
             self._schedule_peer_reply_injection(message_id)
 

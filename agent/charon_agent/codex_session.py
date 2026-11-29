@@ -59,6 +59,7 @@ from typing import Any, Awaitable, Callable
 
 from . import codex_compat
 from . import codex_subagent_activity
+from . import codex_subagent_lifecycle
 from . import prompt_cache
 from .codex_compat import ResumedThread
 from .peer_mcp import PEER_MODEL_INSTRUCTIONS, sub_session_instructions, tag_peer_event
@@ -363,6 +364,12 @@ def _enum_val(v: Any) -> Any:
 
 
 _UNSET: Any = object()
+
+#: Between our turns, how often an open sub-agent's rollout is checked (a
+#: stat while it is unchanged), and how long one told to work again may take
+#: to start before that message is taken as having started nothing.
+_SUBAGENT_POLL_S = 5.0
+_SUBAGENT_RESTART_GRACE_S = 120.0
 
 #: Codex notifications that are a warning for the user, not session state.
 _NOTICE_KINDS = {
@@ -825,6 +832,12 @@ class CodexSession:
         self._background_terminals: dict[str, dict[str, Any]] = {}
         self._background_monitor_task: asyncio.Task | None = None
         self._background_sync_lock = asyncio.Lock()
+        # Sub-agents this thread started that have not ended (§14.91): id →
+        # {since, confirmed, cache}. Their end reaches the stream only while
+        # our own turn runs; past it, their rollout tells (`_sync_subagents`).
+        self._subagents_open: dict[str, dict[str, Any]] = {}
+        self._subagents_known: set[str] = set()
+        self._subagent_monitor_task: asyncio.Task | None = None
         # Exact Guardian denial payloads are required by
         # thread/approveGuardianDeniedAction. Keep only the ten entries Codex
         # itself exposes in its /approve picker; they are runtime state, not
@@ -1298,10 +1311,7 @@ class CodexSession:
         return {"ok": True, "agents": agents}
 
     def _codex_home(self) -> str:
-        env = dict(self.codex_config.get("env") or {})
-        env.update(profile_env("codex", self.codex_config.get("accountProfile")) or {})
-        return str(env.get("CODEX_HOME") or os.environ.get("CODEX_HOME")
-                   or os.path.expanduser("~/.codex"))
+        return codex_subagent_lifecycle.codex_home(self.codex_config)
 
     async def _subagent_info(self, agent_id: str) -> dict[str, Any] | None:
         """Model/effort of a thread descending from this one, else None.
@@ -2156,6 +2166,96 @@ class CodexSession:
         finally:
             self._background_monitor_task = None
 
+    # ── Sub-agents' lifecycle (§14.91, §14.93) ───────────────────────────────
+    def _subagent_ledger(self) -> tuple[dict[str, dict[str, Any]], set[str]]:
+        open_ = getattr(self, "_subagents_open", None)
+        if open_ is None:
+            open_ = self._subagents_open = {}
+        known = getattr(self, "_subagents_known", None)
+        if known is None:
+            known = self._subagents_known = set()
+        return open_, known
+
+    def _subagent_opened(self, task_id: str, since: float) -> None:
+        open_, known = self._subagent_ledger()
+        if len(known) > 1000:
+            known.clear()
+        known.add(task_id)
+        if task_id not in open_:
+            open_[task_id] = {"since": since, "confirmed": False, "cache": {}}
+        self._ensure_subagent_monitor()
+
+    def _ensure_subagent_monitor(self) -> None:
+        task = getattr(self, "_subagent_monitor_task", None)
+        if task is not None and not task.done():
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self._subagent_monitor_task = loop.create_task(
+            self._monitor_subagents(), name=f"codex-subagents-{self.session_id}")
+
+    async def _monitor_subagents(self) -> None:
+        """Between our turns nothing else says a sub-agent ended: an open one
+        would hold a peer request it works for forever (§14.93)."""
+        try:
+            while self._client is not None and getattr(self, "_subagents_open", None):
+                await asyncio.sleep(_SUBAGENT_POLL_S)
+                if getattr(self, "_active_turn", None) is None:
+                    await self._sync_subagents()
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            print(f"codex: sub-agent monitor failed: {e}", file=sys.stderr)
+        finally:
+            if getattr(self, "_subagent_monitor_task", None) is asyncio.current_task():
+                self._subagent_monitor_task = None
+
+    async def _sync_subagents(self) -> None:
+        """End the open sub-agents whose rollout ended after we saw them
+        (re)start (`since`). One told to work again that did not start within
+        `_SUBAGENT_RESTART_GRACE_S` is over too. Unknown evidence ends none."""
+        open_, _known = self._subagent_ledger()
+        parent = self.claude_session_id
+        if not open_ or not parent:
+            return
+        lock = getattr(self, "_subagent_sync_lock", None)
+        if lock is None:
+            lock = self._subagent_sync_lock = asyncio.Lock()
+        async with lock:
+            batch = dict(list(open_.items())[:64])
+            caches = {tid: entry.get("cache") or {} for tid, entry in batch.items()}
+            try:
+                seen = await asyncio.wait_for(asyncio.to_thread(
+                    lambda: codex_subagent_lifecycle.observe(self._codex_home(), parent, caches)),
+                    timeout=10.0)
+            except Exception as e:
+                print(f"codex: sub-agent lifecycle read failed: {e}", file=sys.stderr)
+                return
+            now = time.time()
+            for tid, cache in seen.items():
+                entry = open_.get(tid)
+                if entry is None or entry is not batch.get(tid):
+                    continue  # ended or reopened meanwhile
+                entry["cache"] = cache
+                obs = cache.get("obs")
+                if obs is None:
+                    continue
+                status, at = obs
+                if at >= entry["since"]:
+                    if status == "running":
+                        entry["confirmed"] = True
+                        continue
+                elif status == "running" or entry["confirmed"] \
+                        or now - entry["since"] < _SUBAGENT_RESTART_GRACE_S:
+                    continue
+                open_.pop(tid, None)
+                self._emit("bg_task", kind="finished", task_id=tid,
+                           task_type="codex_subagent", status=status, terminal=True)
+        if open_:
+            self._ensure_subagent_monitor()
+
     async def stop_background_terminal(self, process_id: str) -> dict[str, Any]:
         if self._client is None or not self.claude_session_id:
             return {"ok": False, "error": "Codex thread is not running"}
@@ -2743,6 +2843,9 @@ class CodexSession:
         # sends its completion notification and may pass the fleet quiet gate.
         if type(payload).__name__ == "TurnCompletedNotification":
             await self._sync_background_terminals()
+            # Likewise a sub-agent that ended unannounced: the stop's peer
+            # request must not wait for it (§14.93).
+            await self._sync_subagents()
         for event in events:
             self._emit_to_server(self._wire_event(event))
 
@@ -3269,14 +3372,28 @@ class CodexSession:
         elif it == "SubAgentActivityThreadItem":
             kind = str(getattr(getattr(item, "kind", None), "value",
                                getattr(item, "kind", "")))
-            bg_kind = {"started": "started", "interacted": "updated",
-                       "interrupted": "finished"}.get(kind, "updated")
-            out.append({
-                "event": "bg_task", "kind": bg_kind,
-                "task_id": getattr(item, "agent_thread_id", None) or item_id,
+            task_id = getattr(item, "agent_thread_id", None) or item_id
+            ev: dict[str, Any] = {
+                "event": "bg_task", "kind": "updated", "task_id": task_id,
                 "description": getattr(item, "agent_path", None) or "sub-agent",
                 "task_type": "codex_subagent",
-            })
+            }
+            since = codex_subagent_lifecycle.item_time(item) or time.time()
+            open_, known = self._subagent_ledger()
+            if kind == "started":
+                ev["kind"] = "started"
+                self._subagent_opened(task_id, since)
+            elif kind in ("completed", "interrupted"):
+                # Its end, said once per item phase: the task's terminal word.
+                ev.update(kind="finished", terminal=True,
+                          status="completed" if kind == "completed" else "killed")
+                open_.pop(task_id, None)
+                known.add(task_id)
+            elif kind == "interacted" and task_id in known and task_id not in open_:
+                # A message to a sub-agent that had ended: it works again.
+                ev.update(status="running", terminal=False)
+                self._subagent_opened(task_id, since)
+            out.append(ev)
 
         elif it == "PlanThreadItem":
             # A free-form plan message; surface as assistant text on completion.
@@ -3822,6 +3939,13 @@ class CodexSession:
                     background_task.cancel()
                     await asyncio.gather(background_task, return_exceptions=True)
                 self._background_terminals = {}
+                # Sub-agents run inside the app-server: they end with it.
+                subagent_task = getattr(self, "_subagent_monitor_task", None)
+                self._subagent_monitor_task = None
+                if subagent_task is not None and subagent_task is not me:
+                    subagent_task.cancel()
+                    await asyncio.gather(subagent_task, return_exceptions=True)
+                self._subagents_open = {}
                 try:
                     if self._client is not None:
                         res = self._client.close()
