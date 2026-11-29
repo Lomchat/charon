@@ -4485,9 +4485,10 @@ export class SessionStream {
       if (connectionConfig(row?.config).customEndpoint) return;
       // §14.115: a hub-owned account is the hub's to repair (re-push, refresh);
       // no VPS column moves, there is no local login behind it.
+      const live = !this.isReplaying;
       void import('@/lib/server/accounts/store').then(async (store) => {
         if (store.isGlobalAccountId(this.accountProfile)) {
-          (await import('@/lib/server/accounts/engine')).repairAfterAuthError(this.accountProfile, this.vpsId);
+          (await import('@/lib/server/accounts/engine')).repairAfterAuthError(this.accountProfile, this.vpsId, live);
         }
       }).catch(() => {});
       // The VPS login columns mirror the hub's accounts (accounts engine):

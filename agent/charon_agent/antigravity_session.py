@@ -400,6 +400,7 @@ class AntigravitySession:
         self._launches: list[dict[str, Any]] = []
         self._child_watch: Optional[asyncio.Task] = None
         self._turn_step_start = -1
+        self._compacting = False
 
     # ── plumbing ────────────────────────────────────────────────────────────
 
@@ -477,7 +478,10 @@ class AntigravitySession:
             try:
                 await self._client.request("authenticate", {"methodId": "oauth-personal"}, timeout=90.0)
             except AcpError as e:
-                await self._fail(f"Antigravity sign-in refused: {e}", auth=True)
+                # agy's own text points at a terminal login; in Charon the
+                # account is signed in again from Accounts.
+                await self._fail("Google refused this Antigravity account's sign-in (expired or revoked) "
+                                 f"— sign in again in Accounts. ({str(e)[:200]})", auth=True)
                 return
             params = {"cwd": self.cwd, "mcpServers": self._mcp_servers()}
             if self.claude_session_id:
@@ -725,6 +729,10 @@ class AntigravitySession:
             if self._config_dirty:
                 await self._sync_config()
             self._open_turn(peer_request_id=peer)
+        if str(item.get("content") or "").strip() == "/compact" and not self._compacting:
+            # agy's own command: Charon shows it like Claude's (marker + state).
+            self._compacting = True
+            self._emit("compacting", active=True)
         cmid = item.get("client_message_id")
         if isinstance(cmid, str) and cmid:
             self._turn_inputs.append(cmid)
@@ -865,6 +873,11 @@ class AntigravitySession:
     def _end_turn(self, *, subtype: Optional[str] = None, stop_reason: Optional[str] = None) -> None:
         if not self._turn_open:
             return
+        if self._compacting:
+            self._compacting = False
+            if subtype is None:
+                self._emit("compaction", trigger="manual")
+            self._emit("compacting", active=False)
         self._cancel_quiet()
         self._turn_open = False
         self._unprompted = False

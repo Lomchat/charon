@@ -434,9 +434,23 @@ export async function pushAccountsToClient(client: AgentClient): Promise<void> {
 
 /** A session on this account hit an auth error: its box may hold a token a
  *  refresh just revoked (push it again), or the token is about to lapse. */
-export function repairAfterAuthError(id: string, vpsId: string): void {
+export function repairAfterAuthError(id: string, vpsId: string, live = true): void {
   const row = getAccountRow(id);
   if (!row) return;
+  if (row.provider === 'antigravity') {
+    // A replayed old failure must not expire a login signed in since.
+    if (!live) return;
+    // No hub refresh to try: agy refreshes on the box, so a refused sign-in
+    // means Google dropped the login. The account says so everywhere and asks
+    // for a new sign-in (saveLogin sets it back to ok).
+    if (row.status !== 'expired') {
+      db.update(providerAccounts).set({ status: 'expired', lastError: 'Google refused the sign-in — sign in again' })
+        .where(eq(providerAccounts.id, id)).run();
+      syncVpsLoginColumns();
+      emitAccountsChanged();
+    }
+    return;
+  }
   const client = getAgentClientForVpsId(vpsId);
   if (supportsAccounts(client)) void client.call('accounts_set', { accounts: [rpcAccount(row, true)] }, { timeoutMs: 30_000 }).catch(() => {});
   if (hubRefreshes(row) && (!row.accessExpiresAt || row.accessExpiresAt - Date.now() < CLAUDE_REFRESH_LEAD_MS)) void refreshAccount(id);
