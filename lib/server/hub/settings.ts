@@ -1,4 +1,5 @@
 import 'server-only';
+import { DEFAULT_NOTIFICATION_SOUNDS } from '@/lib/notificationSounds';
 import { NOTIFICATION_EVENTS, type NotificationEvent } from '@/lib/notificationPreferences';
 import { eq } from 'drizzle-orm';
 import { db, appSettings } from '@/lib/db';
@@ -101,6 +102,9 @@ const DEFAULTS = {
   'app.density': DEFAULT_DENSITY,
   // How file icons are drawn hub-wide: 'colored' | 'mono' | 'classic'.
   'app.file_icons': 'colored',
+  // The in-app notification sounds, ids from lib/notificationSounds.ts.
+  'notifications.sound_finished': DEFAULT_NOTIFICATION_SOUNDS.finished,
+  'notifications.sound_error': DEFAULT_NOTIFICATION_SOUNDS.error,
   // Per-backend availability in the UI, hub-wide. 'false' HIDES every launcher
   // for that backend (sidebar ＋, tab-bar ＋, the new-session wizard); existing
   // sessions of that kind keep running and stay visible. Default ON — a fresh

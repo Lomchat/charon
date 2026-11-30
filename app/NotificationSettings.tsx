@@ -1,7 +1,9 @@
 'use client';
 import type { ReactNode } from 'react';
 import { NOTIFICATION_EVENTS, SESSION_NOTIFICATION_EVENTS, type ChannelNotificationPreferences, type NotificationEvent } from '@/lib/notificationPreferences';
-import { IconBellFill, IconTelegram } from './icons';
+import { NOTIFICATION_SOUNDS, type NotificationSoundSlot } from '@/lib/notificationSounds';
+import { IconBellFill, IconPlay, IconTelegram } from './icons';
+import { previewNotificationSound } from './notificationSound';
 
 const COPY: Record<NotificationEvent, [string, string]> = {
   updates: ['Updates', 'Available agent, SDK and CLI versions and update results.'],
@@ -79,4 +81,19 @@ export function NotificationTable({ browser, telegram, session = false }: {
       {!session && <tbody><tr className="notification-section-row"><th colSpan={3}>Agents and terminals</th></tr>{events(false)}</tbody>}
     </>}
   </table>;
+}
+
+/** One slot's sound (Settings › Notifications): ▶ listens, the name picks
+ *  (and plays it). */
+export function NotificationSoundPicker({ slot, value, onChange, label }: {
+  slot: NotificationSoundSlot; value: string; onChange: (id: string) => void; label: string;
+}) {
+  return <div className="st-sounds" role="radiogroup" aria-label={label}>
+    {NOTIFICATION_SOUNDS.map((sound) => <span key={sound.id} className={`st-sound${sound.id === value ? ' on' : ''}`}>
+      <button type="button" className="st-sound-play" title="Listen" aria-label={`Listen: ${sound.label}`}
+        onClick={() => previewNotificationSound(sound.id, slot)}><IconPlay /></button>
+      <button type="button" role="radio" aria-checked={sound.id === value} className="st-sound-pick"
+        onClick={() => { onChange(sound.id); previewNotificationSound(sound.id, slot); }}>{sound.label}</button>
+    </span>)}
+  </div>;
 }

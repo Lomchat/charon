@@ -6917,6 +6917,26 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
 .st-theme-pv i:nth-child(2) { height: 8px; background: var(--bg-elevated); }
 .st-theme-pv i:nth-child(3) { width: 62%; background: var(--text-muted); }
 
+/* Notification sounds (Settings › Notifications): ▶ listens, the name picks. */
+.st-sounds { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0; }
+.st-sound {
+  display: inline-flex; align-items: stretch; height: 28px; overflow: hidden;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--bg-elevated);
+}
+.st-sound:hover { border-color: var(--border-strong); }
+.st-sound.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg-elevated)); }
+.app-modal .st-sound button {
+  display: inline-flex; align-items: center; height: 100%; padding: 0; border: 0; border-radius: 0;
+  background: transparent; color: var(--text); font: 600 12px var(--body); letter-spacing: 0; text-transform: none; cursor: pointer;
+}
+.app-modal .st-sound .st-sound-play { justify-content: center; width: 26px; color: var(--text-muted); border-right: 1px solid var(--border); }
+.app-modal .st-sound .st-sound-play svg { width: 11px; height: 11px; }
+.app-modal .st-sound .st-sound-play:hover { color: var(--accent-strong); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.app-modal .st-sound .st-sound-pick { padding: 0 11px 0 8px; }
+.app-modal .st-sound.on .st-sound-pick { color: var(--text-strong); }
+.app-modal .st-sound.on .st-sound-play { color: var(--accent-strong); border-right-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.app-modal .st-sound button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
 /* Notifications: the table in a card, the Telegram connection folded. */
 .st-card-table { padding: 10px 16px 2px; }
 .st-card-flush { padding: 0 16px; }

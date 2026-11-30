@@ -1,4 +1,5 @@
 import { NOTIFICATION_EVENTS } from '@/lib/notificationPreferences';
+import { NOTIFICATION_SOUND_KEYS } from '@/lib/notificationSounds';
 import {
   PROVIDERS, SESSION_PROVIDERS, providerSettingKey,
 } from '@/lib/sessionCapabilities';
@@ -24,6 +25,8 @@ export const SETTINGS_WRITE_ALLOWLIST = [
   'app.density',
   // Hub-wide file icon style (app/fileIconStyle.ts), validated below.
   'app.file_icons',
+  // In-app notification sounds (lib/notificationSounds.ts), validated below.
+  ...Object.values(NOTIFICATION_SOUND_KEYS),
   // Hub-wide backend switches + per-provider defaults, DERIVED from the
   // registry (§14.102). A key missing here is dropped SILENTLY by the loop
   // below — which is exactly how the Cursor toggle shipped doing nothing and

@@ -6,7 +6,8 @@ import Switch from './Switch';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { NOTIFICATION_EVENTS, normalizeChannelNotifications, type NotificationSession } from '@/lib/notificationPreferences';
-import { NotificationTable } from './NotificationSettings';
+import { NotificationSoundPicker, NotificationTable } from './NotificationSettings';
+import { DEFAULT_NOTIFICATION_SOUNDS, NOTIFICATION_SOUND_KEYS } from '@/lib/notificationSounds';
 import NotificationExceptions from './NotificationExceptions';
 import SessionSettingsModal from './SessionSettingsModal';
 import { useBrowserNotifications, saveBrowserNotifications } from './browserNotifications';
@@ -699,6 +700,18 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                         <SetChip tone={browserNotifications.enabled ? 'ok' : 'off'}>Browser {browserNotifications.enabled ? 'on' : 'off'}</SetChip>
                         <SetChip tone={s['telegram.enabled'] === 'true' ? 'ok' : 'off'}>Telegram {s['telegram.enabled'] === 'true' ? 'on' : 'off'}</SetChip>
                       </>} />
+                    <SetCard title="Sounds" aside="Charon tab open · every device">
+                      {(['finished', 'error'] as const).map((slot) => {
+                        const key = NOTIFICATION_SOUND_KEYS[slot];
+                        const label = slot === 'finished' ? 'Session finished' : 'Session error';
+                        return (
+                          <SetRow key={slot} label={label} hint={slot === 'finished' ? 'and every other event' : undefined}>
+                            <NotificationSoundPicker slot={slot} label={`${label} sound`}
+                              value={s[key] ?? DEFAULT_NOTIFICATION_SOUNDS[slot]} onChange={(id) => set(key, id)} />
+                          </SetRow>
+                        );
+                      })}
+                    </SetCard>
                     <SetCard className="st-card-table">
                       <NotificationTable
                         browser={{ value: browserNotifications, busy: browserBusy,
@@ -711,7 +724,7 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                             }
                           } }} />
                     </SetCard>
-                    <p className="st-foot-note">Browser changes save at once; Telegram ones on Save.</p>
+                    <p className="st-foot-note">Browser changes save at once; sounds and Telegram on Save.</p>
                     {browserError && <p className="notification-error" role="alert">{browserError}</p>}
                     <details className="st-card st-details">
                       <summary><span className="st-card-title"><IconTelegram />Telegram connection</span><span aria-hidden="true">›</span></summary>

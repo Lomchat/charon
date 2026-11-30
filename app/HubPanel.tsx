@@ -80,6 +80,8 @@ import SessionErrorBoundary from './SessionErrorBoundary';
 import { revealLine } from './revealLine';
 import { ensureFreshServiceWorker } from './pushClient';
 import { useBrowserNotifications, saveBrowserNotifications, readBrowserNotifications } from './browserNotifications';
+import { playNotificationSound, setNotificationSoundChoice } from './notificationSound';
+import { NOTIFICATION_SOUND_KEYS } from '@/lib/notificationSounds';
 import {
   IconAlarm, IconArrowClockwise, IconBellFill, IconBellSlash, IconGear, IconSearch,
   IconServers, IconVolumeMute, IconVolumeUp, IconTelegram, IconPeople,
@@ -1651,6 +1653,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
         // every later provider to its default (§14.102).
         return sameBackends(prev, next) ? prev : next;
       });
+      setNotificationSoundChoice({ finished: s[NOTIFICATION_SOUND_KEYS.finished], error: s[NOTIFICATION_SOUND_KEYS.error] });
       const look = { theme: s['app.theme'], density: s['app.density'], icons: s['app.file_icons'] };
       setSavedLook((prev) => (prev && prev.theme === look.theme && prev.density === look.density
         && prev.icons === look.icons ? prev : look));
@@ -1731,7 +1734,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
         try { window.dispatchEvent(new CustomEvent('charon:notif-open', { detail: { sessionId: sid } })); } catch {}
       } else if (e.data?.type === 'notif-sound') {
         const prefs = effectiveBrowserNotifications(readBrowserNotifications(), e.data.sessionId);
-        if (prefs.enabled && prefs.sound && prefs.events[e.data.event as keyof typeof prefs.events]) playBeep();
+        if (prefs.enabled && prefs.sound && prefs.events[e.data.event as keyof typeof prefs.events]) playNotificationSound(e.data.event);
       }
     };
     navigator.serviceWorker.addEventListener('message', onMsg);
@@ -2972,63 +2975,3 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
 // InlinePermissionCard, ThinkingBar, fmtElapsed: moved into
 // `./SessionView.tsx` (used only by the session view).
 // rebuildStateFromMessages: in `./sessionRebuild.ts`.
-
-// Notification sound. Played by HubPanel when another session goes
-// pending (cross-session notification, not in the active view).
-//
-// ─────────────────────────────────────────────────────────────────────
-// CUSTOM SOUND: the file lives at `public/notif.wav` and is served at
-// `/notif.wav`. Replace that file with your own WAV/MP3 to change the
-// sound — no rebuild needed (it's a static asset). To use a different
-// filename/extension (e.g. an .mp3), just update NOTIF_SOUND_URL below.
-// If the file is missing or can't be decoded, we fall back to a
-// synthesized Web Audio beep so the notification is never silent.
-// ─────────────────────────────────────────────────────────────────────
-const NOTIF_SOUND_URL = '/notif.wav';
-let _notifAudio: HTMLAudioElement | null = null;
-// Debounce: two independent paths can call playBeep for the SAME
-// notification — the SW push message (immediate) and the 60s poll
-// (fallback). Swallow calls that land within this window so we don't
-// double-chime. Kept short (2s) so distinct notifications spaced further
-// apart still each chime.
-let _lastBeepAt = 0;
-const BEEP_DEBOUNCE_MS = 2000;
-function playBeep() {
-  if (typeof window === 'undefined') return;
-  const now = Date.now();
-  if (now - _lastBeepAt < BEEP_DEBOUNCE_MS) return;
-  _lastBeepAt = now;
-  try {
-    if (!_notifAudio) {
-      _notifAudio = new Audio(NOTIF_SOUND_URL);
-      _notifAudio.preload = 'auto';
-    }
-    _notifAudio.currentTime = 0;
-    const p = _notifAudio.play();
-    // play() rejects on 404 / decode error / autoplay block → synth fallback.
-    if (p && typeof p.catch === 'function') p.catch(() => playSynthBeep());
-  } catch {
-    playSynthBeep();
-  }
-}
-
-// Fallback beep — Web Audio (no file to load).
-// Singleton AudioContext to avoid the Chrome warning (max 6 contexts).
-let _audioCtx: AudioContext | null = null;
-function playSynthBeep() {
-  if (typeof window === 'undefined') return;
-  try {
-    if (!_audioCtx) _audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
-    const ctx = _audioCtx;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.connect(gain).connect(ctx.destination);
-    osc.type = 'sine';
-    osc.frequency.value = 880;
-    gain.gain.setValueAtTime(0, ctx.currentTime);
-    gain.gain.linearRampToValueAtTime(0.12, ctx.currentTime + 0.02);
-    gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.18);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.20);
-  } catch {}
-}
