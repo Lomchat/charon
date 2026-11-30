@@ -6917,25 +6917,40 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
 .st-theme-pv i:nth-child(2) { height: 8px; background: var(--bg-elevated); }
 .st-theme-pv i:nth-child(3) { width: 62%; background: var(--text-muted); }
 
-/* Notification sounds (Settings › Notifications): ▶ listens, the name picks. */
-.st-sounds { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0; }
+/* Notification sounds (Settings › Notifications): the chosen one, ▶ to
+   listen, Change for the list (NotificationSoundModal). */
+.st-sound-row { display: flex; align-items: center; gap: 10px; }
 .st-sound {
   display: inline-flex; align-items: stretch; height: 28px; overflow: hidden;
-  border: 1px solid var(--border); border-radius: 999px; background: var(--bg-elevated);
+  border: 1px solid var(--accent); border-radius: 999px; box-shadow: 0 0 0 1px var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-elevated));
 }
-.st-sound:hover { border-color: var(--border-strong); }
-.st-sound.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg-elevated)); }
-.app-modal .st-sound button {
-  display: inline-flex; align-items: center; height: 100%; padding: 0; border: 0; border-radius: 0;
-  background: transparent; color: var(--text); font: 600 12px var(--body); letter-spacing: 0; text-transform: none; cursor: pointer;
+.st-sound-name { display: inline-flex; align-items: baseline; gap: 8px; padding: 0 12px 0 9px; align-self: center; font: 600 12px var(--body); color: var(--text-strong); }
+.st-sound-name small, .sound-item-pick small { font: 11px var(--mono); color: var(--text-muted); }
+.app-modal .st-sound .st-sound-play, .app-modal .sound-item .sound-item-play {
+  display: inline-flex; align-items: center; justify-content: center; height: 100%; padding: 0; border: 0; border-radius: 0;
+  background: transparent; cursor: pointer;
 }
-.app-modal .st-sound .st-sound-play { justify-content: center; width: 26px; color: var(--text-muted); border-right: 1px solid var(--border); }
-.app-modal .st-sound .st-sound-play svg { width: 11px; height: 11px; }
-.app-modal .st-sound .st-sound-play:hover { color: var(--accent-strong); background: color-mix(in srgb, var(--accent) 10%, transparent); }
-.app-modal .st-sound .st-sound-pick { padding: 0 11px 0 8px; }
-.app-modal .st-sound.on .st-sound-pick { color: var(--text-strong); }
-.app-modal .st-sound.on .st-sound-play { color: var(--accent-strong); border-right-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
-.app-modal .st-sound button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.app-modal .st-sound .st-sound-play { width: 26px; color: var(--accent-strong); border-right: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.app-modal .st-sound .st-sound-play svg, .app-modal .sound-item .sound-item-play svg { width: 11px; height: 11px; }
+.app-modal .st-sound .st-sound-play:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+/* The list: two columns on a desktop, one on a phone. */
+.sound-modal-bg { z-index: 301; }
+.app-modal.sound-modal { width: min(560px, 94vw); max-width: none; max-height: 86dvh; display: flex; flex-direction: column; padding: 0; border-radius: var(--radius-lg); overflow: hidden; }
+.sound-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; padding: 16px 18px 18px; overflow-y: auto; min-height: 0; }
+.sound-item { display: flex; align-items: stretch; height: 38px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elevated); }
+.sound-item:hover { border-color: var(--border-strong); }
+.sound-item.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg-elevated)); }
+.app-modal .sound-item .sound-item-play { width: 36px; flex: none; color: var(--text-muted); border-right: 1px solid var(--border); }
+.app-modal .sound-item .sound-item-play:hover, .app-modal .sound-item.playing .sound-item-play { color: var(--accent-strong); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.app-modal .sound-item .sound-item-pick {
+  flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 12px;
+  border: 0; border-radius: 0; background: transparent; cursor: pointer; text-align: left;
+  font: 600 12.5px var(--body); letter-spacing: 0; text-transform: none; color: var(--text);
+}
+.app-modal .sound-item.on .sound-item-pick { color: var(--text-strong); }
+.app-modal .sound-item .sound-item-pick:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.app-modal .sound-item button:focus-visible, .app-modal .st-sound button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* Notifications: the table in a card, the Telegram connection folded. */
 .st-card-table { padding: 10px 16px 2px; }

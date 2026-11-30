@@ -6,8 +6,10 @@ import Switch from './Switch';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { NOTIFICATION_EVENTS, normalizeChannelNotifications, type NotificationSession } from '@/lib/notificationPreferences';
-import { NotificationSoundPicker, NotificationTable } from './NotificationSettings';
-import { DEFAULT_NOTIFICATION_SOUNDS, NOTIFICATION_SOUND_KEYS } from '@/lib/notificationSounds';
+import { NotificationSoundModal, NotificationSoundRow, NotificationTable } from './NotificationSettings';
+import { DEFAULT_NOTIFICATION_SOUNDS, NOTIFICATION_SOUND_KEYS, type NotificationSoundSlot } from '@/lib/notificationSounds';
+
+const SOUND_SLOT_LABEL: Record<NotificationSoundSlot, string> = { finished: 'Session finished', error: 'Session error' };
 import NotificationExceptions from './NotificationExceptions';
 import SessionSettingsModal from './SessionSettingsModal';
 import { useBrowserNotifications, saveBrowserNotifications } from './browserNotifications';
@@ -127,6 +129,9 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
     onClose();
   }, [onClose]);
   const [sessionSettings, setSessionSettings] = useState<NotificationSession | null>(null);
+  // The notification sound being changed (its modal, above this one).
+  const [soundSlot, setSoundSlot] = useState<NotificationSoundSlot | null>(null);
+  const closeSoundModal = useCallback(() => setSoundSlot(null), []);
   const browserNotifications = useBrowserNotifications();
   // Browser-local and applied at once, like the browser notifications.
   const composerMaxLines = useComposerMaxLines();
@@ -160,10 +165,10 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
   const codexSpeedChoices = useCodexSpeedChoices(codexVps?.id ?? null);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !sessionSettings) close(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !sessionSettings && !soundSlot) close(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [close, sessionSettings]);
+  }, [close, sessionSettings, soundSlot]);
 
   useEffect(() => {
     api.getSettings().then((r) => setS(r)).catch(() => setS({}));
@@ -700,17 +705,13 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                         <SetChip tone={browserNotifications.enabled ? 'ok' : 'off'}>Browser {browserNotifications.enabled ? 'on' : 'off'}</SetChip>
                         <SetChip tone={s['telegram.enabled'] === 'true' ? 'ok' : 'off'}>Telegram {s['telegram.enabled'] === 'true' ? 'on' : 'off'}</SetChip>
                       </>} />
-                    <SetCard title="Sounds" aside="Charon tab open · every device">
-                      {(['finished', 'error'] as const).map((slot) => {
-                        const key = NOTIFICATION_SOUND_KEYS[slot];
-                        const label = slot === 'finished' ? 'Session finished' : 'Session error';
-                        return (
-                          <SetRow key={slot} label={label} hint={slot === 'finished' ? 'and every other event' : undefined}>
-                            <NotificationSoundPicker slot={slot} label={`${label} sound`}
-                              value={s[key] ?? DEFAULT_NOTIFICATION_SOUNDS[slot]} onChange={(id) => set(key, id)} />
-                          </SetRow>
-                        );
-                      })}
+                    <SetCard title="Sounds" aside="Charon tab open">
+                      {(['finished', 'error'] as const).map((slot) => (
+                        <SetRow key={slot} label={SOUND_SLOT_LABEL[slot]} hint={slot === 'finished' ? 'and every other event' : undefined}>
+                          <NotificationSoundRow slot={slot} value={s[NOTIFICATION_SOUND_KEYS[slot]] ?? DEFAULT_NOTIFICATION_SOUNDS[slot]}
+                            onChange={() => setSoundSlot(slot)} />
+                        </SetRow>
+                      ))}
                     </SetCard>
                     <SetCard className="st-card-table">
                       <NotificationTable
@@ -809,6 +810,9 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
       </div>
     </div>
     {sessionSettings && <SessionSettingsModal session={sessionSettings} onClose={() => setSessionSettings(null)} />}
+    {soundSlot && s && <NotificationSoundModal slot={soundSlot} title={`${SOUND_SLOT_LABEL[soundSlot]} sound`}
+      value={s[NOTIFICATION_SOUND_KEYS[soundSlot]] ?? DEFAULT_NOTIFICATION_SOUNDS[soundSlot]}
+      onPick={(id) => set(NOTIFICATION_SOUND_KEYS[soundSlot], id)} onClose={closeSoundModal} />}
     </>
   );
 }

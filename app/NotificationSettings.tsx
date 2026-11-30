@@ -1,7 +1,8 @@
 'use client';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { NOTIFICATION_EVENTS, SESSION_NOTIFICATION_EVENTS, type ChannelNotificationPreferences, type NotificationEvent } from '@/lib/notificationPreferences';
-import { NOTIFICATION_SOUNDS, type NotificationSoundSlot } from '@/lib/notificationSounds';
+import { DEFAULT_NOTIFICATION_SOUNDS, NOTIFICATION_SOUNDS, type NotificationSoundSlot } from '@/lib/notificationSounds';
 import { IconBellFill, IconPlay, IconTelegram } from './icons';
 import { previewNotificationSound } from './notificationSound';
 
@@ -83,17 +84,65 @@ export function NotificationTable({ browser, telegram, session = false }: {
   </table>;
 }
 
-/** One slot's sound (Settings › Notifications): ▶ listens, the name picks
- *  (and plays it). */
-export function NotificationSoundPicker({ slot, value, onChange, label }: {
-  slot: NotificationSoundSlot; value: string; onChange: (id: string) => void; label: string;
+const soundOf = (id: string, slot: NotificationSoundSlot) => NOTIFICATION_SOUNDS.find((s) => s.id === id)
+  ?? NOTIFICATION_SOUNDS.find((s) => s.id === DEFAULT_NOTIFICATION_SOUNDS[slot])!;
+const seconds = (n: number) => `${n.toFixed(1)} s`;
+
+/** A slot's chosen sound (Settings › Notifications): ▶ listens, Change opens
+ *  every sound (NotificationSoundModal). */
+export function NotificationSoundRow({ slot, value, onChange }: {
+  slot: NotificationSoundSlot; value: string; onChange: () => void;
 }) {
-  return <div className="st-sounds" role="radiogroup" aria-label={label}>
-    {NOTIFICATION_SOUNDS.map((sound) => <span key={sound.id} className={`st-sound${sound.id === value ? ' on' : ''}`}>
+  const sound = soundOf(value, slot);
+  return <div className="st-sound-row">
+    <span className="st-sound on">
       <button type="button" className="st-sound-play" title="Listen" aria-label={`Listen: ${sound.label}`}
         onClick={() => previewNotificationSound(sound.id, slot)}><IconPlay /></button>
-      <button type="button" role="radio" aria-checked={sound.id === value} className="st-sound-pick"
-        onClick={() => { onChange(sound.id); previewNotificationSound(sound.id, slot); }}>{sound.label}</button>
-    </span>)}
+      <span className="st-sound-name">{sound.label}<small>{seconds(sound.seconds)}</small></span>
+    </span>
+    <button type="button" className="st-btn" onClick={onChange}>Change</button>
   </div>;
+}
+
+/** Every sound, its length; ▶ listens, the name picks it and closes. Above
+ *  the Settings modal, which leaves Escape to it while it is open. */
+export function NotificationSoundModal({ slot, title, value, onPick, onClose }: {
+  slot: NotificationSoundSlot; title: string; value: string;
+  onPick: (id: string) => void; onClose: () => void;
+}) {
+  const [playing, setPlaying] = useState<string | null>(null);
+  const picked = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => { picked.current?.focus(); }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  useEffect(() => {
+    if (!playing) return;
+    const t = setTimeout(() => setPlaying(null), soundOf(playing, slot).seconds * 1000 + 150);
+    return () => clearTimeout(t);
+  }, [playing, slot]);
+  if (typeof document === 'undefined') return null;
+  return createPortal(<div className="app-modal-bg sound-modal-bg" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="app-modal sound-modal" role="dialog" aria-modal="true" aria-labelledby="sound-modal-title">
+      <div className="notification-modal-heading">
+        <h2 id="sound-modal-title">{title}</h2>
+        <button type="button" className="notification-close" onClick={onClose} aria-label="Close" title="Close">✕</button>
+      </div>
+      <div className="sound-list" role="radiogroup" aria-label={title}>
+        {NOTIFICATION_SOUNDS.map((sound) => {
+          const on = sound.id === value;
+          return <div key={sound.id} className={`sound-item${on ? ' on' : ''}${playing === sound.id ? ' playing' : ''}`}>
+            <button type="button" className="sound-item-play" title="Listen" aria-label={`Listen: ${sound.label}`}
+              onClick={() => { previewNotificationSound(sound.id, slot); setPlaying(sound.id); }}><IconPlay /></button>
+            <button type="button" role="radio" aria-checked={on} ref={on ? picked : undefined} className="sound-item-pick"
+              onClick={() => { onPick(sound.id); onClose(); }}>
+              <span>{sound.label}</span><small>{seconds(sound.seconds)}</small>
+            </button>
+          </div>;
+        })}
+      </div>
+    </div>
+  </div>, document.body);
 }
