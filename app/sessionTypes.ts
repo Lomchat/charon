@@ -15,6 +15,10 @@ import type { PeerPending } from '@/lib/peerPending';
 
 export type Msg = {
   id: string;
+  // The optimistic `u-<clientMessageId>` id a bubble had before it was
+  // renamed to its row: the React key, so the same element stays mounted
+  // (ChatArrivals' glide is not cut). Never an identity: `id` is.
+  renderKey?: string;
   role: string;
   content: string;
   createdAt: number;

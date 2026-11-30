@@ -3456,15 +3456,20 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
 
 /* ── Messages not read yet (lib/waitingInputs.ts, §14.125) ──
    Docked above the thinking bar, out of the conversation: the user's bubble,
-   lighter and dashed while it waits (still: nothing pulses), then rises away
-   as the provider reads it — and the bubble eases into the chat where it
-   landed. Held by a compaction: the compaction's colour; a failed delivery:
-   red. */
+   lighter and dashed while it waits (still: nothing pulses), then rises out
+   of the tray as the provider reads it while its bubble glides into the chat.
+   Motion is JS (motion.ts, §14.132): no CSS animation here. Held by a
+   compaction: the compaction's colour; a failed delivery: red. */
+.pending-shell, .thinking-slot { flex: none; }
 .pending-inputs {
-  display: flex; flex-direction: column; gap: 6px;
-  padding: 8px 26px 6px;
+  display: flex; flex-direction: column;
+  padding: 8px 26px 0;
   max-height: 32dvh; overflow-y: auto;
 }
+/* One slot per row: it opens and closes by height, its spacing inside
+   (a flex column: the margin never collapses out of it). */
+.pi-slot { display: flex; flex-direction: column; }
+.pi-slot > .pending-item { margin-bottom: 6px; }
 .pending-item {
   --pi-tone: var(--info);
   position: relative;
@@ -3476,21 +3481,10 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
   /* Lighter than the user bubble's fill, and unscaled by --bubble-tint: a
      frameless theme still shows the tray. */
   background: color-mix(in srgb, var(--pi-tone) 13%, transparent);
-  animation: piIn 0.32s cubic-bezier(0.2, 0.8, 0.3, 1);
 }
 .pending-item.is-held { --pi-tone: var(--warning); }
 .pending-item.is-error { --pi-tone: var(--danger); }
-.pending-item.is-leaving {
-  pointer-events: none;
-  animation: piOut 0.26s cubic-bezier(0.4, 0, 0.6, 1) forwards;
-}
-@keyframes piIn {
-  from { opacity: 0; transform: translateY(6px) scale(0.985); }
-  to   { opacity: 1; transform: none; }
-}
-@keyframes piOut {
-  to { opacity: 0; transform: translateY(-14px) scale(0.98); }
-}
+.pending-item.is-leaving { pointer-events: none; }
 .pending-item .pi-dot {
   flex: none; width: 7px; height: 7px; border-radius: 50%;
   background: var(--pi-tone);
@@ -3554,17 +3548,16 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
 @keyframes piFly {
   50% { transform: translate(3px, -3px); opacity: 0.5; }
 }
-/* The bubble the provider just read eases into the chat where it landed. */
-.bubble.just-read { animation: piLand 0.42s cubic-bezier(0.2, 0.8, 0.3, 1); }
-@keyframes piLand {
-  from { opacity: 0; transform: translateY(10px); }
-  to   { opacity: 1; transform: none; }
-}
 @media (prefers-reduced-motion: reduce) {
-  .pending-item, .pending-item.is-leaving, .bubble.just-read { animation: none; }
   .pending-item.is-pressed .pi-now svg { animation: none; }
-  .pending-item.is-leaving { opacity: 0; }
 }
+/* The composer's text lifting away as it is sent (motion.ts § liftComposerText):
+   a copy over the cleared field; its placeholder waits until it is gone. */
+.composer-lift {
+  position: fixed; z-index: 30; pointer-events: none;
+  overflow: hidden; white-space: pre-wrap; overflow-wrap: break-word;
+}
+.app-input-bar textarea.is-lifting::placeholder { color: transparent; }
 
 /* ── Thinking bar (inline, just above the input) ── */
 .thinking-bar {
@@ -3574,11 +3567,6 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 6%, transparent), color-mix(in srgb, var(--accent) 2%, transparent));
   font-family: var(--mono); font-size: 12px;
   color: var(--text);
-  animation: tbFade 0.2s ease-out;
-}
-@keyframes tbFade {
-  from { opacity: 0; transform: translateY(4px); }
-  to   { opacity: 1; transform: translateY(0); }
 }
 .thinking-bar .t-dot {
   width: 8px; height: 8px; border-radius: 50%;
@@ -6137,7 +6125,7 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
     display: grid; grid-template-columns: auto minmax(0, max-content) auto 1fr;
     column-gap: 8px; row-gap: 4px; padding: 8px 12px;
   }
-  .pending-inputs { padding: 6px 12px 4px; }
+  .pending-inputs { padding: 6px 12px 0; }
   .pending-item { flex-wrap: wrap; row-gap: 4px; }
   .pending-item .pi-text { flex-basis: calc(100% - 24px); }
   .pending-item .pi-when { margin-left: 17px; margin-right: auto; }

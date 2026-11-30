@@ -280,7 +280,7 @@ function renameOwnBubble(messages: Msg[], clientMessageId: string, rowId: number
   if (idx < 0) return messages;
   if (messages.some((m) => m.id === to)) return messages.filter((_, i) => i !== idx);
   const next = messages.slice();
-  next[idx] = { ...next[idx], id: to };
+  next[idx] = { ...next[idx], id: to, renderKey: next[idx].renderKey ?? from };
   return next;
 }
 
@@ -613,8 +613,10 @@ export function keepUnchangedMessages(prev: readonly Msg[], next: Msg[]): Msg[] 
   if (!prev.length) return next;
   const byId = new Map(prev.map((m) => [m.id, m] as const));
   let same = prev.length === next.length;
-  const out = next.map((m, i) => {
-    const old = byId.get(m.id);
+  const out = next.map((n, i) => {
+    const old = byId.get(n.id);
+    // A renamed optimistic bubble keeps its element (Msg.renderKey).
+    const m = old?.renderKey != null && n.renderKey == null ? { ...n, renderKey: old.renderKey } : n;
     if (old && sameMsg(old, m)) {
       if (prev[i] !== old) same = false;
       return old;

@@ -1500,11 +1500,11 @@
 
 /* ── Bars above the composer (thinking, background tasks, scheduled, goal):
    one line each, full-width strips. */
-.desk .dk-sv .app-main > .thinking-bar { padding: 3px 10px; flex-wrap: nowrap; gap: 6px; font-size: 11px; }
-.desk .dk-sv .app-main > .thinking-bar .t-now { order: 0; flex: 0 1 auto; margin-right: 0; }
-.desk .dk-sv .app-main > .thinking-bar .t-meta { flex-shrink: 1; min-width: 0; overflow: hidden; font-size: 10.5px; }
-.desk .dk-sv .app-main > .thinking-bar .t-speed,
-.desk .dk-sv .app-main > .thinking-bar .t-sdk-speed { display: none; }
+.desk .dk-sv .app-main > .thinking-slot > .thinking-bar { padding: 3px 10px; flex-wrap: nowrap; gap: 6px; font-size: 11px; }
+.desk .dk-sv .app-main > .thinking-slot > .thinking-bar .t-now { order: 0; flex: 0 1 auto; margin-right: 0; }
+.desk .dk-sv .app-main > .thinking-slot > .thinking-bar .t-meta { flex-shrink: 1; min-width: 0; overflow: hidden; font-size: 10.5px; }
+.desk .dk-sv .app-main > .thinking-slot > .thinking-bar .t-speed,
+.desk .dk-sv .app-main > .thinking-slot > .thinking-bar .t-sdk-speed { display: none; }
 .desk .dk-sv .app-main .bgtasks-bar {
   flex: none;
   margin: 0;

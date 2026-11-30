@@ -159,8 +159,11 @@ export function useChatWindow(o: {
       heights.set(key, h);
       if (h > 0 && (anchor == null || i < anchor.i)) anchor = { i, bottom: r.bottom };
     }
+    // A row renamed in place (Msg.renderKey) keeps its element under a new
+    // key: forget the old key without unobserving the element.
+    const mountedEls = new Set(mounted.values());
     for (const [k, node] of observed) {
-      if (!mounted.has(k)) { ro?.unobserve(node); observed.delete(k); }
+      if (!mounted.has(k)) { if (!mountedEls.has(node)) ro?.unobserve(node); observed.delete(k); }
     }
     knownRef.current = { keys: new Set(ks), newest: ks[0] ?? null };
     if (shift !== 0) el.scrollTop -= shift;

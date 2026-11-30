@@ -58,6 +58,9 @@ import AsyncQuestionBubble from './AsyncQuestionBubble';
 import AsyncQuestionStrip, { ComposerWithAsyncStrip } from './AsyncQuestionStrip';
 import { liveStreamingMessage, rowKey } from './sync/transcriptReducer';
 import { PendingInputs, type PendingItem } from './PendingInputs';
+import { ChatArrivals } from './ChatArrivals';
+import { HeightPresence } from './HeightPresence';
+import { liftComposerText } from './motion';
 import ExitPlanCard from './ExitPlanCard';
 import ApprovalDeadline from './ApprovalDeadline';
 import PermissionActions from './PermissionActions';
@@ -869,23 +872,6 @@ export default function SessionView({
     void sendNow(nowFirst);
     return true;
   }, [nowFirst, sendNow]);
-  // A message read leaves the tray and rises into the chat where it lands.
-  const pendingPrev = useRef<Set<string>>(pendingSet);
-  useEffect(() => {
-    const gone = [...pendingPrev.current].filter((id) => !pendingSet.has(id));
-    pendingPrev.current = pendingSet;
-    const root = chatBodyRef.current;
-    if (!gone.length || !root) return;
-    requestAnimationFrame(() => {
-      for (const id of gone) {
-        const el = root.querySelector<HTMLElement>(`[data-fold-key="${CSS.escape(id)}"]`);
-        if (!el) continue;
-        el.classList.add('just-read');
-        el.addEventListener('animationend', () => el.classList.remove('just-read'), { once: true });
-      }
-    });
-  }, [pendingSet]);
-
   // ── "Continue" affordance for a turn the transport cut (§14.68) ───────────
   // The CLI closes such a turn with a synthetic assistant bubble ("API Error:
   // Connection closed mid-response…"); the one-word fix is to send "Continue".
@@ -1824,11 +1810,15 @@ export default function SessionView({
           )}
           {!detached && <ChatMap rows={mapRows} scrollerRef={chatBodyRef} windowRef={chatWindowRef} refreshRef={chatMapRefresh} />}
         </div>
+        {/* After the chat: the window has measured the rows that came in. */}
+        <ChatArrivals renderable={visibleRenderable} pending={pendingSet}
+          scrollerRef={chatBodyRef} windowRef={chatWindowRef} enabled={!detached} />
 
         <PendingInputs items={pendingItems} turnRunning={status === 'thinking'}
           compacting={liveCompacting} onSendNow={sendNow} />
 
-        {status === 'thinking' && (
+        {/* Opens and closes by height (§14.132): the chat above follows. */}
+        <HeightPresence show={status === 'thinking'} className="thinking-slot">
           <ThinkingBar
             label={liveCompacting ? providerText.compacting(sessionKind) : providerText.thinking(sessionKind)}
             compacting={liveCompacting}
@@ -1839,7 +1829,7 @@ export default function SessionView({
             tokens={showTools ? (liveUsage?.output ?? null) : null}
             responseSpeed={responseSpeed}
           />
-        )}
+        </HeightPresence>
 
         {status !== 'thinking' && responseSpeed?.tokensPerSecond != null && (
           <div className="turn-cost" role="status" title="Latest timed SDK report: generated output tokens divided by elapsed turn time, including tools and waiting.">
@@ -2106,10 +2096,13 @@ const MessageHistory = memo(function MessageHistory({
   const rows = order.slice(start, end).map(({ msg, attached }) => {
     // One wrapper per row: the window measures it (`.vrow:empty` = a row
     // that draws nothing, no height and no gap).
-    if (msg.role === 'async_question') return <div key={msg.id} className="vrow" data-vkey={msg.id}><AsyncQuestionBubble message={msg} vpsId={vpsId} cwd={cwd} /></div>;
+    // `renderKey`: the optimistic bubble renamed to its row stays the same
+    // element — its glide in (ChatArrivals) is not cut by a remount.
+    const rk = msg.renderKey ?? msg.id;
+    if (msg.role === 'async_question') return <div key={rk} className="vrow" data-vkey={msg.id}><AsyncQuestionBubble message={msg} vpsId={vpsId} cwd={cwd} /></div>;
     const live = liveRow && liveRow.id === msg.id ? liveRow : null;
     const m = live ?? msg;
-    return <div key={msg.id} className="vrow" data-vkey={msg.id}><Message
+    return <div key={rk} className="vrow" data-vkey={msg.id}><Message
       m={m} streaming={!!live}
       attachedResult={attached} kind={kind}
       substitutedFor={substitute && m.model === substitute ? selectedModel : null}
@@ -2639,11 +2632,13 @@ const ChatInputBar = memo(function ChatInputBar({
   const send = useCallback(async (now = false) => {
     const content = input.trim();
     if (!content) return;
+    const command = parseCharonCommand(content, slashItems);
+    // The text leaves the field as its bubble comes in (§14.132).
+    if (!command) liftComposerText(taRef.current);
     setInput('');
     inputRef.current = '';
     caretRef.current = 0;
     setSlash(null);
-    const command = parseCharonCommand(content, slashItems);
     if (command) {
       let done = false;
       try { done = await onSlashAction(command.item.action!, command.arg); } catch { done = false; }

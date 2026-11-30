@@ -740,6 +740,8 @@ export function useSessionStream(
       // The bubble stays until the next snapshot settles it (kept if the row
       // was persisted before the failure, dropped otherwise).
       stateRef.current = applyLocalSendFailed(stateRef.current, clientMessageId);
+      // Out of the pending tray now, not at the next frame.
+      publish();
       setError({ msg: errorText(e) });
     }
   }, [sessionId, publish, overlays, watchOverlays, settle, resetResponseSpeed]);
