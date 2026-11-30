@@ -12,6 +12,8 @@ export type ConnectionConfig = {
   standardConnection?: { model: string | null; fallbackModel: string | null; effort: string | null };
   pendingConnection?: { endpoint: StoredEndpoint | null; model: string | null; effort?: string | null } | null;
   endpointError?: string | null;
+  /** A fresh Codex thread still owed the visible conversation (§14.131). */
+  historyHandover?: { fromThread: string | null; threadProvider: string | null; provider: string | null } | null;
   [key: string]: any;
 };
 export function connectionConfig(raw: string | null | undefined): ConnectionConfig {
@@ -83,7 +85,7 @@ export function saveEndpoint(endpoint: StoredEndpoint, id?: string): CustomEndpo
 export function runtimeConnection<T extends object | null>(config: T): T {
   if (!config) return config;
   const cfg = { ...config } as ConnectionConfig;
-  delete cfg.standardConnection; delete cfg.pendingConnection; delete cfg.endpointError;
+  delete cfg.standardConnection; delete cfg.pendingConnection; delete cfg.endpointError; delete cfg.historyHandover;
   if (cfg.customEndpoint) {
     const { usageUrl: _usageUrl, ...endpoint } = publicEndpoint(cfg.customEndpoint)!;
     cfg.customEndpoint = { ...endpoint, token: endpointToken(cfg.customEndpoint) } as any;

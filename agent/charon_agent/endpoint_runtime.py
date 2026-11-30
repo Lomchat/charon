@@ -91,7 +91,6 @@ def codex_overrides(endpoint: dict, model: str, effort: str | None) -> tuple[lis
         'model_providers.charon_custom=' + toml(provider),
         # Do not inherit a native-account reasoning or service-tier preference.
         'model_reasoning_summary="none"',
-        'model_supports_reasoning_summaries=false',
         'web_search="disabled"',
         'approvals_reviewer="user"',
         'shell_environment_policy.exclude=["CHARON_ENDPOINT_TOKEN"]',

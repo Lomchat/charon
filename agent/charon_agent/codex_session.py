@@ -60,6 +60,7 @@ from typing import Any, Awaitable, Callable
 from . import codex_compat
 from . import codex_subagent_activity
 from . import codex_subagent_lifecycle
+from . import codex_thread_provider
 from . import prompt_cache
 from .codex_compat import ResumedThread
 from .peer_mcp import PEER_MODEL_INSTRUCTIONS, sub_session_instructions, tag_peer_event
@@ -377,6 +378,7 @@ _NOTICE_KINDS = {
     "ConfigWarningNotification": "config",
     "WarningNotification": "warning",
 }
+_UNKNOWN_MODEL_NOTICE = re.compile(r"Model metadata for `[^`]+` not found\b")
 
 
 def _service_tier_id(v: Any) -> str | None:
@@ -1512,7 +1514,37 @@ class CodexSession:
             {"threadId": thread_id, "items": items},
             response_model=response_model,
         )
+        # The items are in the rollout: the thread is durable now. Until a
+        # first turn says so, a stop would forget it and lose the history.
+        if getattr(self, "_thread_unmaterialized", False):
+            self._record_materialized_thread()
+            await self._save_state()
         return {"ok": True, "count": len(items), "thread_id": thread_id}
+
+    def drop_thread_for_provider(self, force: bool = False) -> dict[str, Any] | None:
+        """Before a start: forget the thread when Codex would refuse to resume
+        it under this connection's model provider (or, `force`, whatever this
+        session holds), so the start opens a fresh one. The hub then hands it
+        the visible conversation (§14.131). None = nothing dropped."""
+        tid = self.claude_session_id
+        bound = None
+        if not force:
+            if not tid or getattr(self, "_thread_unmaterialized", False):
+                return None
+            found = codex_thread_provider.mismatch(self.codex_config, tid)
+            if not found:
+                return None
+            bound = found[0]
+        self.claude_session_id = None
+        self._thread_unmaterialized = True
+        # Thread totals restart with the new thread (`_begin_turn` deltas).
+        self._last_thread_usage = None
+        self._thread_service_tier = None
+        return {"from_thread": tid, "thread_provider": bound,
+                "provider": self._model_provider() or "default"}
+
+    def _model_provider(self) -> str | None:
+        return codex_thread_provider.asked_provider(self.codex_config)
 
     def _configure(self, codex_config: dict | None) -> None:
         cfg = codex_config if isinstance(codex_config, dict) else {}
@@ -1620,7 +1652,7 @@ class CodexSession:
                     "lastTurnId": last_turn_id,
                     "baseInstructions": self.codex_config.get("base_instructions"),
                     "developerInstructions": self.codex_config.get("developer_instructions"),
-                    "modelProvider": "charon_custom" if endpoint_of(self.codex_config) else self.codex_config.get("model_provider"),
+                    "modelProvider": self._model_provider(),
                     "serviceTier": self._service_tier_wire(),
                     "approvalsReviewer": "user" if endpoint_of(self.codex_config) else self.codex_config.get("approvals_reviewer", "auto_review"),
                 }.items() if v is not None}
@@ -2598,8 +2630,8 @@ class CodexSession:
             ("model_provider", "modelProvider"),
         ):
             value = self.codex_config.get(src)
-            if src == "model_provider" and endpoint_of(self.codex_config):
-                value = "charon_custom"
+            if src == "model_provider":
+                value = self._model_provider()
             if src == "service_tier":
                 value = self._service_tier_wire()
             if src == "developer_instructions":
@@ -2828,7 +2860,7 @@ class CodexSession:
             "personality": self.codex_config.get("personality"),
             "serviceTier": self.codex_config.get("service_tier"),
             "ephemeral": self.codex_config.get("ephemeral", False),
-            "modelProvider": "charon_custom" if endpoint_of(self.codex_config) else self.codex_config.get("model_provider"),
+            "modelProvider": self._model_provider(),
             "env": self.codex_config.get("env", {}),
             "codexBin": self.codex_config.get("codex_bin"),
             "approvalsReviewer": "user" if endpoint_of(self.codex_config) else self.codex_config.get("approvals_reviewer", "auto_review"),
@@ -3184,6 +3216,10 @@ class CodexSession:
             return None
         kind = _NOTICE_KINDS[pt]
         summary = summary.strip()[:500]
+        # Codex knows only its own models: on a custom endpoint, "no metadata
+        # for this model" is the expected state, not something to act on.
+        if endpoint_of(self.codex_config) and _UNKNOWN_MODEL_NOTICE.match(summary):
+            return None
         if (kind, summary) in self._notices_sent:
             return None
         self._notices_sent.add((kind, summary))

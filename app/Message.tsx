@@ -727,14 +727,15 @@ function CompactionMarker({ m, kind, finishCue }: { m: Msg; kind: AgentKind; fin
 }
 
 /** A provider's own warning (deprecation, config): one line, its details
- *  folded. */
+ *  folded. A `connection` notice (Codex handover, §14.131) is information. */
 function ProviderNoticeMarker({ m, kind }: { m: Msg; kind: AgentKind }) {
   const notice = parseProviderNotice(m.content);
   if (!notice) return null;
+  const info = notice.kind === 'connection';
   return (
-    <div className="compaction-marker provider-notice" role="note">
+    <div className={`compaction-marker provider-notice${info ? ' is-info' : ''}`} role="note">
       <span className="cm-label">
-        ⚠ {providerName(kind)} · {notice.summary}
+        {info ? '' : '⚠ '}{providerName(kind)} · {notice.summary}
         {notice.details && (
           <details className="pn-details"><summary>details</summary>{notice.details}</details>
         )}

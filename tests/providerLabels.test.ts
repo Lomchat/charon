@@ -76,6 +76,8 @@ const PROVIDER_OWNED = [
   'server/api/vps/[id]/claude/account/route.ts',
   // The providers' own OAuth endpoints, driven by the hub (§14.115).
   'lib/server/accounts/oauth.ts',
+  // Codex's thread-to-provider binding and its handover (§14.131).
+  'lib/server/agent/codexHandover.ts',
 ];
 
 function allowed(rel: string): boolean {

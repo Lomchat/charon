@@ -971,9 +971,16 @@ async def run(method: str, params: dict[str, Any], session: Any, host: Any) -> A
             s._emit("model_changed", model=s.model, fallback_model=s.fallback_model, applied_at_next_start=False)
         if "effort" in params:
             s._emit("effort_changed", effort=s.effort, applied_at_next_start=False)
+        # A thread Codex would refuse under this connection's provider: start
+        # a fresh one, the hub hands it the conversation (§14.131). Opt-in: a
+        # resume never mints a fresh thread on its own (§14.74).
+        rethreaded = None
+        if (params.get("rethread_on_provider_change") is True
+                and hasattr(s, "drop_thread_for_provider")):
+            rethreaded = s.drop_thread_for_provider(force=params.get("fresh_thread") is True)
         await s.start()
         host.schedule_save()
-        return {"ok": True, "status": s.status}
+        return {"ok": True, "status": s.status, **({"rethreaded": rethreaded} if rethreaded else {})}
 
     # ── Lifecycle cores. The daemon keeps what spans sessions (idempotency,
     # the event log, the connection-change flag) and calls these for the

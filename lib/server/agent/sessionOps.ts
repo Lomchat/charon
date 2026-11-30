@@ -1,5 +1,6 @@
 import { runtimeConnection, connectionConfig } from '@/lib/server/customEndpoints';
 import { supportsCustomEndpoint } from '@/lib/customEndpoints';
+import { codexRethreadRequest, handOverCodexHistory, type Rethreaded } from './codexHandover';
 import { sameModel } from '@/lib/strictModel';
 import { isModelParamSet } from '@/lib/modelParams';
 import { sessionTokenUsage } from './sessionTokenUsage';
@@ -5182,6 +5183,14 @@ export class SessionStream {
       )).orderBy(desc(sessionMessages.tsMs), desc(sessionMessages.id)).limit(1).get();
   }
 
+  /** A hub-made `provider_notice` row + frame (the Codex handover, §14.131).
+   *  Outside event dispatch: no seq, stamped now. */
+  noteProviderNotice(notice: { provider: string; kind: string; summary: string; details?: string }): void {
+    if (!this._flushAssistant()) return;
+    const payload = { type: 'provider_notice' as const, ...notice };
+    this._broadcast(withRowId(payload, this._persist('event', payload)));
+  }
+
   /** Explicit user/lifecycle recovery permits the daemon's active status again. */
   clearTerminalErrorLatch(): void {
     this.fatalErrorNotified = false;
@@ -6219,6 +6228,11 @@ export async function resumeSession(sessionId: string): Promise<SessionStream> {
     // gotcha 36.
     let resolvedStatus: WorkerStatus = 'starting';
     let resumedNoop = false;
+    // A Codex thread runs only on the model provider that created it: one this
+    // connection cannot resume is dropped by the agent (opt-in), and a
+    // handover a failure left pending asks for a fresh thread again (§14.131).
+    const { handover, params: rethreadParams } = codexRethreadRequest(kind, row.providerConfig);
+    let rethreaded: Rethreaded | null = null;
     // The answer's status is the agent's truth WHEN IT ANSWERED; a live status
     // event can reach us first (a later `active` overtaking a noop resume's
     // `starting`). Then the event is the newer truth (§14.117).
@@ -6232,9 +6246,11 @@ export async function resumeSession(sessionId: string): Promise<SessionStream> {
         cli_name: row.handle,
         session_config: withUnattended(withRememberedRules(kind, runtimeConnection(parseProviderConfig(row.providerConfig)), row.alwaysAllowTools), row.unattended === 1),
         model: row.model, fallback_model: row.fallbackModel, effort: row.effort,
+        ...rethreadParams,
       });
       const agentStatus = (rpcRes as { status?: string } | undefined)?.status;
       if (rpcRes?.ok === false) throw new Error('agent refused to resume session');
+      rethreaded = (rpcRes as { rethreaded?: Rethreaded } | undefined)?.rethreaded ?? null;
       if (agentStatus && !['active', 'thinking', 'starting'].includes(agentStatus)) {
         throw new Error(`resume failed: agent status ${agentStatus}`);
       }
@@ -6254,13 +6270,14 @@ export async function resumeSession(sessionId: string): Promise<SessionStream> {
       // restarted agent would silently revert to Claude / SDK defaults for
       // every session. (§14.35 — resume MUST re-read config from DB.)
       try {
-        await client.call('start_session', {
+        const startRes = await client.call('start_session', {
+          ...rethreadParams,
           session_id: sessionId,
           kind,
           cwd: row.cwd,
           name: row.name,
           permission_mode: row.permissionMode,
-          claude_session_id: row.nativeSessionId,
+          claude_session_id: handover ? null : row.nativeSessionId,
           model: row.model ?? null,
           fallback_model: row.fallbackModel ?? null,
           effort: row.effort ?? null,
@@ -6271,6 +6288,8 @@ export async function resumeSession(sessionId: string): Promise<SessionStream> {
           cli_name: row.handle,
           ...parentStartParams(row.parentSessionId),
         });
+        rethreaded = (startRes as { rethreaded?: Rethreaded } | undefined)?.rethreaded
+          ?? (handover ? { from_thread: row.nativeSessionId } : null);
       } catch (startErr: any) {
         // If another concurrent call just created it (race between
         // two resume paths), the agent replies "already exists". In that
@@ -6313,6 +6332,19 @@ export async function resumeSession(sessionId: string): Promise<SessionStream> {
     db.update(agentSessions).set({ status: resolvedStatus, sleepRequested: 0,
       ...(resolvedStatus === 'starting' ? {} : { resumePending: 0 }) })
       .where(eq(agentSessions.id, sessionId)).run();
+    // Before anyone sends: the fresh thread gets the conversation first. A
+    // failure puts the session back to sleep, still owed it (§14.131).
+    if (rethreaded) {
+      const live = stream;
+      try {
+        await handOverCodexHistory({ sessionId, client, rethreaded, previous: handover,
+          notice: (n) => live.noteProviderNotice(n) });
+      } catch (e) {
+        await client.call('sleep_session', { session_id: sessionId }).catch(() => {});
+        await sleepSession(sessionId);
+        throw e;
+      }
+    }
     return stream;
   })();
   _resumeInflight.set(sessionId, p);

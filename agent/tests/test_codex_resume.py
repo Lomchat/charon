@@ -236,6 +236,57 @@ class TestCodexResume(unittest.TestCase):
         s._configure({"serviceTier": "flex"})
         self.assertEqual(s._service_tier_wire(), "flex")
 
+    def test_a_thread_is_dropped_only_when_codex_would_refuse_its_provider(self):
+        # §14.131: Codex binds a thread to the model provider that created it.
+        # The handle is dropped (fresh thread, the hub hands the history over)
+        # ONLY on a recorded mismatch: anything less loses a conversation.
+        import sqlite3
+        import tempfile
+        with tempfile.TemporaryDirectory() as home:
+            db = sqlite3.connect(os.path.join(home, "state_5.sqlite"))
+            db.execute("CREATE TABLE threads (id TEXT PRIMARY KEY, model_provider TEXT NOT NULL)")
+            db.executemany("INSERT INTO threads VALUES (?, ?)",
+                           [(THREAD_ID, "openai"), ("custom-thread", "charon_custom")])
+            db.commit()
+            db.close()
+            standard = {"env": {"CODEX_HOME": home}}
+            endpoint = {**standard, "customEndpoint": {"baseUrl": "http://e", "model": "m"}}
+
+            def session(tid, config):
+                s = _make_session(tid)
+                s._thread_unmaterialized = False
+                s._configure(config)
+                return s
+
+            for tid, config in ((THREAD_ID, standard), ("custom-thread", endpoint), ("unknown", endpoint)):
+                s = session(tid, config)
+                self.assertIsNone(s.drop_thread_for_provider(), tid)
+                self.assertEqual(s.claude_session_id, tid)
+            s = session(THREAD_ID, endpoint)
+            self.assertEqual(s.drop_thread_for_provider(), {
+                "from_thread": THREAD_ID, "thread_provider": "openai", "provider": "charon_custom"})
+            self.assertIsNone(s.claude_session_id)
+            s = session("custom-thread", standard)
+            self.assertEqual(s.drop_thread_for_provider()["thread_provider"], "charon_custom")
+
+        # The handed-over history makes the fresh thread durable: a stop before
+        # its first turn must not forget it (and the history with it).
+        async def request(method, params, response_model):
+            return None
+        s.claude_session_id, s.status = "FRESH-THREAD", "active"
+        s._client = types.SimpleNamespace(_client=types.SimpleNamespace(request=request))
+        s._thread = object()
+        s._ready_evt.set()
+        saved = cs._thread_inject_response_model
+        cs._thread_inject_response_model = lambda: None
+        try:
+            asyncio.run(s.inject_history([{"type": "message", "role": "user",
+                                           "content": [{"type": "input_text", "text": "hi"}]}]))
+        finally:
+            cs._thread_inject_response_model = saved
+        self.assertFalse(s._thread_unmaterialized)
+        self.assertEqual(_events(s, "session_id"), [{"claude_session_id": "FRESH-THREAD"}])
+
     def test_resume_success_keeps_thread_id(self):
         s = _make_session(THREAD_ID)
         c = FakeClient()

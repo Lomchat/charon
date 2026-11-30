@@ -122,6 +122,7 @@ from .shell import AgentShell
 from .state import load_state, save_state
 from .usage import fetch_usage
 from . import codex_subagent_lifecycle
+from . import codex_thread_provider
 from . import session_ops
 from .runtime import process_home, runtimes_dir
 from .runtime_client import (
@@ -3209,12 +3210,28 @@ class Server:
             usable, why = spec.availability()
             if not usable:
                 raise RpcError(ERR_SDK_UNAVAILABLE, why)
+            provider_config = (params.get("session_config")
+                               if isinstance(params.get("session_config"), dict)
+                               else params.get("codex_config")
+                               if isinstance(params.get("codex_config"), dict)
+                               else None)
+            claude_session_id = params.get("claude_session_id")
+            # Same opt-in as resume_session (§14.131): a thread Codex would
+            # refuse under this connection's provider starts fresh.
+            rethreaded = None
+            if (kind == "codex" and isinstance(claude_session_id, str) and claude_session_id
+                    and params.get("rethread_on_provider_change") is True):
+                found = codex_thread_provider.mismatch(provider_config, claude_session_id)
+                if found:
+                    rethreaded = {"from_thread": claude_session_id,
+                                  "thread_provider": found[0], "provider": found[1]}
+                    claude_session_id = None
             await self._create_session(
                 session_id=session_id,
                 cwd=cwd,
                 name=params.get("name"),
                 permission_mode=params.get("permission_mode") or "normal",
-                claude_session_id=params.get("claude_session_id"),
+                claude_session_id=claude_session_id,
                 kind=kind,
                 model=params.get("model"),
                 fallback_model=params.get("fallback_model"),
@@ -3223,13 +3240,10 @@ class Server:
                 cli_name=params.get("cli_name"),
                 parent_session_id=self._row_parent(params, "parent_session_id"),
                 parent_handle=self._row_parent(params, "parent_handle"),
-                provider_config=(params.get("session_config")
-                                 if isinstance(params.get("session_config"), dict)
-                                 else params.get("codex_config")
-                                 if isinstance(params.get("codex_config"), dict)
-                                 else None),
+                provider_config=provider_config,
             )
-            return {"session_id": session_id, "kind": kind}
+            return {"session_id": session_id, "kind": kind,
+                    **({"rethreaded": rethreaded} if rethreaded else {})}
 
         if method == "subscribe":
             sid = self._require_sid(params)
