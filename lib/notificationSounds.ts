@@ -4,21 +4,31 @@
 // stopped by an error. The OS plays its own notification sound besides; a web
 // page cannot choose that one.
 //
-// Files: `public/notif.wav` (the original) and `public/sounds/*.mp3`, from
-// Kenney's Interface Sounds and Digital Audio packs (kenney.nl, CC0).
+// Files: `public/notif.wav` (the original) and `public/sounds/*.mp3`, the
+// akx/Notifications tones (github.com/akx/Notifications, CC0), volume-matched.
 
 export const NOTIFICATION_SOUNDS = [
   { id: 'classic', label: 'Classic', url: '/notif.wav' },
-  { id: 'confirm', label: 'Confirm', url: '/sounds/confirm.mp3' },
-  { id: 'crystal', label: 'Crystal', url: '/sounds/crystal.mp3' },
-  { id: 'rise', label: 'Rise', url: '/sounds/rise.mp3' },
-  { id: 'ping', label: 'Ping', url: '/sounds/ping.mp3' },
-  { id: 'two-tone', label: 'Two tones', url: '/sounds/two-tone.mp3' },
-  { id: 'chime', label: 'Chime', url: '/sounds/chime.mp3' },
-  { id: 'level-up', label: 'Level up', url: '/sounds/level-up.mp3' },
-  { id: 'buzz', label: 'Buzz', url: '/sounds/buzz.mp3' },
-  { id: 'soft-error', label: 'Soft error', url: '/sounds/soft-error.mp3' },
-  { id: 'descend', label: 'Descend', url: '/sounds/descend.mp3' },
+  { id: 'calm', label: 'Calm', url: '/sounds/calm.mp3' },
+  { id: 'chord', label: 'Chord', url: '/sounds/chord.mp3' },
+  { id: 'chord-2', label: 'Chord 2', url: '/sounds/chord-2.mp3' },
+  { id: 'cloud', label: 'Cloud', url: '/sounds/cloud.mp3' },
+  { id: 'glass', label: 'Glass', url: '/sounds/glass.mp3' },
+  { id: 'glisten', label: 'Glisten', url: '/sounds/glisten.mp3' },
+  { id: 'polite', label: 'Polite', url: '/sounds/polite.mp3' },
+  { id: 'koto', label: 'Koto', url: '/sounds/koto.mp3' },
+  { id: 'ponderous', label: 'Ponderous', url: '/sounds/ponderous.mp3' },
+  { id: 'information-block', label: 'Information Block', url: '/sounds/information-block.mp3' },
+  { id: 'information-bell', label: 'Information Bell', url: '/sounds/information-bell.mp3' },
+  { id: 'doorbell', label: 'Doorbell', url: '/sounds/doorbell.mp3' },
+  { id: 'woodblock', label: 'Woodblock', url: '/sounds/woodblock.mp3' },
+  { id: 'sonar', label: 'Sonar', url: '/sounds/sonar.mp3' },
+  { id: 'newsflash', label: 'Newsflash', url: '/sounds/newsflash.mp3' },
+  { id: 'taptap', label: 'Taptap', url: '/sounds/taptap.mp3' },
+  { id: 'unstrung', label: 'Unstrung', url: '/sounds/unstrung.mp3' },
+  { id: 'sharp', label: 'Sharp', url: '/sounds/sharp.mp3' },
+  { id: 'alarmed', label: 'Alarmed', url: '/sounds/alarmed.mp3' },
+  { id: 'whistleronic-down', label: 'Whistleronic Down', url: '/sounds/whistleronic-down.mp3' },
 ] as const;
 
 export type NotificationSoundId = (typeof NOTIFICATION_SOUNDS)[number]['id'];
@@ -32,7 +42,7 @@ export const NOTIFICATION_SOUND_KEYS = {
 
 export const DEFAULT_NOTIFICATION_SOUNDS: Record<NotificationSoundSlot, NotificationSoundId> = {
   finished: 'classic',
-  error: 'descend',
+  error: 'whistleronic-down',
 };
 
 export function isNotificationSoundId(v: unknown): v is NotificationSoundId {
