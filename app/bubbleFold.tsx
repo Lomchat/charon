@@ -7,8 +7,9 @@
  * unfolds it; Alt+click on an edge or header folds (or unfolds) every bubble of
  * that chat.
  *
- * In memory only, keyed by row id: a reload unfolds everything. A streaming
- * bubble has no key (its id changes when it lands), so it cannot fold.
+ * In memory only, keyed by row id: a reload unfolds everything, but a bubble
+ * folded BY DEFAULT (a parent's talk with its sub-sessions, §14.93) folds again.
+ * A streaming bubble has no key (its id changes when it lands), so it cannot fold.
  */
 import { useCallback, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
@@ -16,14 +17,17 @@ import { flushSync } from 'react-dom';
 // key → the bubble's body height in text lines when it was folded: the "N lines"
 // its folded line shows (measured, so a long single-paragraph message counts).
 const folded = new Map<string, number>();
+// Bubbles folded by default that the reader opened.
+const opened = new Set<string>();
 const listeners = new Map<string, Set<() => void>>();
 
 // A chat's rows that may not be mounted (the transcript's window, §14.128):
 // Alt+fold reaches them too, with a line count from their text.
-const scopes = new WeakMap<Element, () => ReadonlyArray<readonly [key: string, lines: number]>>();
+type ScopeRow = readonly [key: string, lines: number, byDefault?: boolean];
+const scopes = new WeakMap<Element, () => ReadonlyArray<ScopeRow>>();
 
 /** Register (or drop, `rows` null) the loaded rows of chat column `chat`. */
-export function setFoldScope(chat: Element, rows: (() => ReadonlyArray<readonly [string, number]>) | null): void {
+export function setFoldScope(chat: Element, rows: (() => ReadonlyArray<ScopeRow>) | null): void {
   if (rows) scopes.set(chat, rows); else scopes.delete(chat);
 }
 
@@ -31,8 +35,26 @@ function notify(key: string) {
   listeners.get(key)?.forEach((l) => l());
 }
 
-/** Whether row `key`'s bubble is folded; null = this bubble cannot fold. */
-export function useBubbleFold(key: string | null | undefined): boolean {
+function isFolded(key: string, byDefault: boolean): boolean {
+  return folded.has(key) || (byDefault && !opened.has(key));
+}
+
+/** Fold or unfold row `key`; false = it already was. */
+function setFolded(key: string, fold: boolean, lines: number, byDefault: boolean): boolean {
+  if (fold === isFolded(key, byDefault)) return false;
+  if (fold) { folded.set(key, lines); opened.delete(key); } else { folded.delete(key); if (byDefault) opened.add(key); }
+  notify(key);
+  return true;
+}
+
+/** A text's height in lines, before it was ever measured. */
+export function textLines(text: string): number {
+  return Math.max(1, text.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 100)), 0));
+}
+
+/** Whether row `key`'s bubble is folded; null = this bubble cannot fold.
+ *  `byDefault`: folded until the reader opens it. */
+export function useBubbleFold(key: string | null | undefined, byDefault = false): boolean {
   const subscribe = useCallback((listener: () => void) => {
     if (!key) return () => {};
     let set = listeners.get(key);
@@ -43,12 +65,15 @@ export function useBubbleFold(key: string | null | undefined): boolean {
       if (!set.size) listeners.delete(key);
     };
   }, [key]);
-  return useSyncExternalStore(subscribe, () => !!key && folded.has(key), () => false);
+  return useSyncExternalStore(subscribe, () => !!key && isFolded(key, byDefault), () => byDefault);
 }
 
 /** The props a foldable bubble's root carries (with `is-folded` in its class). */
-export function foldRootProps(key: string | null | undefined) {
-  return key ? { 'data-fold-key': key, onClickCapture: onFoldClickCapture } : {};
+export function foldRootProps(key: string | null | undefined, byDefault = false) {
+  if (!key) return {};
+  return byDefault
+    ? { 'data-fold-key': key, 'data-fold-default': '', onClickCapture: onFoldClickCapture }
+    : { 'data-fold-key': key, onClickCapture: onFoldClickCapture };
 }
 
 /** A bubble's header row, as a direct child (the recap's is its label). */
@@ -65,28 +90,20 @@ function bodyLines(bubble: HTMLElement): number {
   return Math.max(1, Math.round(height / (fontSize * 1.5)));
 }
 
+const foldsByDefault = (el: HTMLElement) => el.hasAttribute('data-fold-default');
+
 function toggle(bubble: HTMLElement, all: boolean) {
-  const key = bubble.dataset.foldKey;
-  if (!key) return;
-  const fold = !folded.has(key);
+  if (!bubble.dataset.foldKey) return;
+  const fold = !bubble.classList.contains('is-folded');
   const chat = bubble.closest<HTMLElement>('.app-chat');
   const targets = all && chat ? Array.from(chat.querySelectorAll<HTMLElement>('[data-fold-key]')) : [bubble];
-  const sizes = targets.map((el) => (fold && !folded.has(el.dataset.foldKey!) ? bodyLines(el) : 0));
+  const sizes = targets.map((el) => (fold && !el.classList.contains('is-folded') ? bodyLines(el) : 0));
   const mounted = new Set(targets.map((el) => el.dataset.foldKey!));
   const unmounted = all && chat ? (scopes.get(chat)?.() ?? []).filter(([k]) => !mounted.has(k)) : [];
   const top = bubble.getBoundingClientRect().top;
   flushSync(() => {
-    targets.forEach((el, i) => {
-      const k = el.dataset.foldKey!;
-      if (fold === folded.has(k)) return;
-      if (fold) folded.set(k, sizes[i]); else folded.delete(k);
-      notify(k);
-    });
-    for (const [k, lines] of unmounted) {
-      if (fold === folded.has(k)) continue;
-      if (fold) folded.set(k, lines); else folded.delete(k);
-      notify(k);
-    }
+    targets.forEach((el, i) => { setFolded(el.dataset.foldKey!, fold, sizes[i], foldsByDefault(el)); });
+    for (const [k, lines, byDefault] of unmounted) setFolded(k, fold, lines, !!byDefault);
   });
   if (!chat) return;
   // Folding: the line stays where the eye is, in place or at the top of the
@@ -122,8 +139,8 @@ function onFoldClickCapture(e: MouseEvent<HTMLElement>) {
 
 /** Unfold the bubble holding `el` before a jump scrolls to it. */
 export function unfoldBubbleAt(el: Element) {
-  const key = el.closest<HTMLElement>('[data-fold-key]')?.dataset.foldKey;
-  if (key && folded.delete(key)) notify(key);
+  const bubble = el.closest<HTMLElement>('[data-fold-key]');
+  if (bubble) setFolded(bubble.dataset.foldKey!, false, 0, foldsByDefault(bubble));
 }
 
 /** The edge: first child of a foldable bubble. */
@@ -135,9 +152,10 @@ export function FoldEdge({ isFolded }: { isFolded: boolean }) {
   );
 }
 
-/** What a folded bubble's header adds: the start of its text, then its size. */
-export function FoldLine({ foldKey, text, size }: { foldKey: string; text?: ReactNode; size?: string }) {
-  const lines = folded.get(foldKey) ?? 1;
+/** What a folded bubble's header adds: the start of its text, then its size
+ *  (`lines` when it folded unmeasured, by default). */
+export function FoldLine({ foldKey, text, size, lines: unmeasured }: { foldKey: string; text?: ReactNode; size?: string; lines?: number }) {
+  const lines = folded.get(foldKey) ?? unmeasured ?? 1;
   return <>
     {text ? <span className="bubble-fold-text">{text}</span> : null}
     <span className="bubble-fold-size">{size ?? `${lines} line${lines === 1 ? '' : 's'}`}</span>

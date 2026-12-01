@@ -1,7 +1,7 @@
 // A session's sub-sessions as its background work (§14.91/93): the Charon
 // agents it launched, theirs under them, read from the session summaries
 // (§14.108). The hub counts the same ones (`runningSubSessionIds`).
-import { useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import { getSessionList, subscribeSummaries } from './sync/summaryStore';
 import { WORKING_STATUSES } from './sessionUnread';
 import type { SessionSummary } from '@/lib/sessionSummary';
@@ -82,4 +82,10 @@ function snapshot(rootId: string): CharonAgent[] {
 /** The Charon agents under `rootId`, live. */
 export function useCharonAgents(rootId: string): CharonAgent[] {
   return useSyncExternalStore(subscribeSummaries, () => snapshot(rootId), () => EMPTY);
+}
+
+/** The ids of every sub-session under `rootId`, live. */
+export function useSubSessionIds(rootId: string): ReadonlySet<string> {
+  const agents = useCharonAgents(rootId);
+  return useMemo(() => new Set(agents.map((a) => a.id)), [agents]);
 }

@@ -15,7 +15,7 @@ import SessionSettingsModal from './SessionSettingsModal';
 import { IconArrowRepeat, IconGear, IconPause, IconPlay, IconStop, IconRewind, IconGitBranch, IconChatSide, IconEnvelope, IconSparkle, IconSearch, IconPencil } from './icons';
 import { sameModel } from '@/lib/strictModel';
 import type { SessionRecap } from '@/lib/sessionRecap';
-import { FoldEdge, foldRootProps, setFoldScope, useBubbleFold } from './bubbleFold';
+import { FoldEdge, foldRootProps, setFoldScope, textLines, useBubbleFold } from './bubbleFold';
 import { coldResumeShare, fmtTokens as fmtDriverTokens } from '@/lib/usageDrivers';
 import type { InsightUsage } from './SessionInsight';
 import type { TurnLedger } from '@/lib/promptCache';
@@ -108,7 +108,8 @@ import { canCompactSession } from './sessionInsightState';
 import { useSessionContext } from './useSessionContext';
 import HeaderContextGauge from './HeaderContextGauge';
 import { ContextWindowContext, useSessionCacheReading } from './PromptCacheMarks';
-import { peerAssistantReplies, peerSessionTarget } from './peerMessageLinks';
+import { peerAssistantReplies, peerSessionTarget, subSessionRowIds } from './peerMessageLinks';
+import { useSubSessionIds } from './charonAgents';
 import { attentionForRow } from '@/lib/sessionAttention';
 import { usePeerMessageNavigation } from './usePeerMessageNavigation';
 import { outcome } from './outcome';
@@ -1166,6 +1167,11 @@ export default function SessionView({
   }, []);
   useEffect(() => () => { if (flashTimerRef.current != null) clearTimeout(flashTimerRef.current); flashTimerRef.current = null; }, []);
   const shownRows = detachedRenderable ?? visibleRenderable;
+  // What this session traded with its sub-sessions folds by default (§14.93).
+  const subTree = useSubSessionIds(sessionId);
+  const foldByDefault = useMemo(() => subSessionRowIds(shownRows.map(({ msg }) => msg),
+    detachedRenderable ? NO_REPLIES : peerReplies.replyToById, subTree, siblings),
+  [shownRows, detachedRenderable, peerReplies, subTree, siblings]);
   // The conversation map beside the scrollbar: your messages and the final
   // answers (ChatMap.tsx). The live transcript only.
   const mapRows = useMemo((): ChatMapRow[] => (detachedRenderable ? [] : visibleRenderable.flatMap(({ msg }) => {
@@ -1355,14 +1361,15 @@ export default function SessionView({
   const roleByRowId = useMemo(() => new Map(shownRows.map(({ msg }) => [msg.id, msg.role] as const)), [shownRows]);
   // Alt+fold reaches the rows the window has not mounted (bubbleFold.tsx).
   const foldRows = useLatest(shownRows);
+  const foldByDefaultRef = useLatest(foldByDefault);
   useEffect(() => {
     const el = chatBodyRef.current;
     if (!el) return;
     setFoldScope(el, () => foldRows.current
       .filter(({ msg }) => msg.role !== 'event' && msg.role !== 'edit_snapshot')
-      .map(({ msg }) => [msg.id, Math.max(1, msg.content.split('\n').length)] as const));
+      .map(({ msg }) => [msg.id, textLines(msg.content), foldByDefaultRef.current.has(msg.id)] as const));
     return () => setFoldScope(el, null);
-  }, [foldRows]);
+  }, [foldRows, foldByDefaultRef]);
   const scrollUpToRole = useCallback((role: 'user' | 'assistant') => {
     const el = chatBodyRef.current;
     if (!el) return;
@@ -1698,7 +1705,7 @@ export default function SessionView({
                   scrollerRef={chatBodyRef} windowRef={chatWindowRef} followNewest={false} onResize={onChatResize}
                   siblings={siblings} onOpenPeerSession={onOpenSession}
                   onPeerRequestHover={hoverRequest} onPeerRequestJump={jumpToRequest}
-                  peerReplyToById={NO_REPLIES}
+                  peerReplyToById={NO_REPLIES} foldByDefault={foldByDefault}
                   onForkFrom={openForkFrom}
                   renderable={detachedRenderable}
                   liveRow={null}
@@ -1742,7 +1749,7 @@ export default function SessionView({
                   scrollerRef={chatBodyRef} windowRef={chatWindowRef} onResize={onChatResize}
                   siblings={siblings} onOpenPeerSession={onOpenSession}
                   onPeerRequestHover={hoverRequest} onPeerRequestJump={jumpToRequest}
-                  peerReplyToById={peerReplies.replyToById}
+                  peerReplyToById={peerReplies.replyToById} foldByDefault={foldByDefault}
                   onForkFrom={openForkFrom}
                   renderable={visibleRenderable}
                   liveRow={liveMessage?.id === '__streaming' ? null : liveMessage}
@@ -2057,7 +2064,7 @@ export default function SessionView({
 const MessageHistory = memo(function MessageHistory({
   renderable, kind, vpsId, cwd, onReauth, authMsgId, continuableMsgId, schedulableMsgId, onContinue, onScheduleResume, onCancelScheduledResume, turnInFlight,
   limitMsgId, currentAccount, onContinueWithAccount, finishMsgId, finishCue,
-  siblings, onOpenPeerSession, onPeerRequestHover, onPeerRequestJump, peerReplyToById, onForkFrom,
+  siblings, onOpenPeerSession, onPeerRequestHover, onPeerRequestJump, peerReplyToById, foldByDefault, onForkFrom,
   liveRow, substitute, selectedModel, scrollerRef, windowRef, followNewest = true, onResize,
 }: {
   /** False for a window around a search hit: pages loaded toward the live
@@ -2107,6 +2114,8 @@ const MessageHistory = memo(function MessageHistory({
   onPeerRequestHover: (messageId: string | null) => void;
   onPeerRequestJump: (messageId: string) => void;
   peerReplyToById: ReadonlyMap<string, string>;
+  /** Rows traded with a sub-session: folded until opened (§14.93). */
+  foldByDefault: ReadonlySet<string>;
   /** A persisted user row's fork button (stable). */
   onForkFrom?: (m: Msg) => void;
 }) {
@@ -2139,6 +2148,7 @@ const MessageHistory = memo(function MessageHistory({
       peerSessionId={peerSessionTarget(msg, siblings)} onOpenPeerSession={onOpenPeerSession}
       onPeerRequestHover={onPeerRequestHover} onPeerRequestJump={onPeerRequestJump}
       peerReplyTo={peerReplyToById.get(msg.id)}
+      foldsByDefault={foldByDefault.has(msg.id)}
       finishCue={msg.id === finishMsgId ? finishCue : null}
       onForkFrom={msg.role === 'user' && /^m\d+$/.test(msg.id) ? onForkFrom : undefined}
     /></div>;

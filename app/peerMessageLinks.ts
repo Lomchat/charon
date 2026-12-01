@@ -44,3 +44,31 @@ export function peerAssistantReplies(messages: readonly Msg[]): {
   }
   return { replyToById, streamingReplyTo: inputId };
 }
+
+const NO_ROWS: ReadonlySet<string> = new Set();
+
+/** The rows this session traded with its own sub-sessions (§14.93): agent
+ *  talk, folded by default. The hub marks them (`subSession`); `subTree` (this
+ *  session's sub-sessions) catches rows from before the mark. Replies to a
+ *  sub-session's request count too. */
+export function subSessionRowIds(
+  messages: readonly Msg[],
+  replyToById: ReadonlyMap<string, string>,
+  subTree: ReadonlySet<string>,
+  siblings: ReadonlyArray<{ id: string; handle: string }> = [],
+): ReadonlySet<string> {
+  const rows = new Set<string>();
+  const requests = new Set<string>();
+  for (const m of messages) {
+    if (m.role !== 'external' && m.role !== 'peer_status') continue;
+    if (!m.subSession) {
+      const peer = subTree.size ? peerSessionTarget(m, siblings) : null;
+      if (!peer || !subTree.has(peer)) continue;
+    }
+    rows.add(m.id);
+    if (m.messageId) requests.add(m.messageId);
+    if (m.role === 'external') requests.add(m.id);
+  }
+  if (requests.size) for (const [rowId, requestId] of replyToById) if (requests.has(requestId)) rows.add(rowId);
+  return rows.size ? rows : NO_ROWS;
+}

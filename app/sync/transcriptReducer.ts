@@ -1048,6 +1048,7 @@ export function applyFrame(s: TranscriptState, ev: SessionFrame, ctx: Transcript
         from: x.from ?? null, fromProvider: x.fromProvider ?? null, sourceSessionId: x.sourceSessionId ?? null,
         origin: ev.origin, expectsReply: ev.expectsReply ?? null, messageId: x.messageId ?? null,
         conversationId: x.conversationId ?? null, replyTo: x.replyTo ?? null,
+        ...(ev.subSession ? { subSession: true } : {}),
       }) };
       break;
     }
@@ -1059,6 +1060,8 @@ export function applyFrame(s: TranscriptState, ev: SessionFrame, ctx: Transcript
         peerTarget: ev.target ?? null, peerTargetSessionId: ev.targetSessionId ?? null,
         peerError: ev.error ?? null, fromProvider: ev.targetProvider ?? null,
         peerPending: asPeerPending(ev.pending),
+        // A later status keeps the mark (a sub-session deleted since loses it).
+        ...(ev.subSession ? { subSession: true } : {}),
       };
       const idx = st.messages.findIndex((m) => m.id === message.id);
       st = { ...st, messages: idx < 0 ? [...st.messages, message]

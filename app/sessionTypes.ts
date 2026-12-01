@@ -57,6 +57,8 @@ export type Msg = {
   peerError?: string | null;
   /** Held (§14.93): the target's turn ended, what it started still runs. */
   peerPending?: PeerPending | null;
+  /** external/peer_status: the other side is a sub-session of this one. */
+  subSession?: boolean;
 };
 
 export type PlanStep = { step: string; status: string };

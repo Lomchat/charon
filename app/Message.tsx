@@ -30,7 +30,7 @@ import { revealLine, revealView } from './revealLine';
 import { peerRequestTarget } from './peerMessageLinks';
 import type { PeerPending } from '@/lib/peerPending';
 import { splitQuotedLines } from './chatQuote';
-import { FoldEdge, FoldLine, foldRootProps, foldText, useBubbleFold } from './bubbleFold';
+import { FoldEdge, FoldLine, foldRootProps, foldText, textLines, useBubbleFold } from './bubbleFold';
 
 // Shared desktop/mobile type defined in `./sessionTypes`. Re-exported here
 // to preserve historical imports (`import { Msg } from './Message'`).
@@ -142,6 +142,9 @@ type Props = {
   onPeerRequestHover?: (messageId: string | null) => void;
   onPeerRequestJump?: (messageId: string) => void;
   peerReplyTo?: string | null;
+  // A message traded with a sub-session of this one (§14.93): agent talk, not
+  // for the reader, folded until opened.
+  foldsByDefault?: boolean;
   // Set on the ONE bubble that shows the session's unread finish (§14.47):
   // it pulses like the sidebar card — green, red for a failed turn — until
   // the user acts on the session (SessionView reads it), leaves it or sends.
@@ -159,9 +162,9 @@ function finishCueClass(cue: Props['finishCue']): string {
 // The roles drawn by Message's own bubble below (the others have their own component).
 const TEXT_BUBBLE_ROLES = new Set(['user', 'assistant', 'external', 'peer_status']);
 
-function Message({ m, vpsId, cwd, streaming = false, attachedResult, kind = 'claude', onReauth, onContinue, substitutedFor, onScheduleResume, onCancelScheduledResume, onContinueWithAccount, currentAccount, orphaned = false, peerSessionId, onOpenPeerSession, onPeerRequestHover, onPeerRequestJump, peerReplyTo, finishCue, onForkFrom }: Props) {
+function Message({ m, vpsId, cwd, streaming = false, attachedResult, kind = 'claude', onReauth, onContinue, substitutedFor, onScheduleResume, onCancelScheduledResume, onContinueWithAccount, currentAccount, orphaned = false, peerSessionId, onOpenPeerSession, onPeerRequestHover, onPeerRequestJump, peerReplyTo, foldsByDefault = false, finishCue, onForkFrom }: Props) {
   const foldKey = TEXT_BUBBLE_ROLES.has(m.role) && !streaming ? m.id : null;
-  const isFolded = useBubbleFold(foldKey);
+  const isFolded = useBubbleFold(foldKey, foldsByDefault);
   if (m.role === 'tool_use') return <ToolUseCard m={m} attachedResult={attachedResult} orphaned={orphaned} />;
   if (m.role === 'tool_result') return <ToolResultCard m={m} />;
   if (m.role === 'event' || m.role === 'edit_snapshot') return null;
@@ -212,7 +215,7 @@ function Message({ m, vpsId, cwd, streaming = false, attachedResult, kind = 'cla
       className={`bubble role-${m.role}${isPeerReply ? ' peer-reply' : ''}${isAssistant && (m.assistantFinal === 0 || streaming) ? ' intermediate' : ''}${streaming ? ' streaming' : ''}${finishCueClass(finishCue)}${isFolded ? ' is-folded' : ''}`}
       data-msg-role={m.role}
       data-peer-message-id={m.messageId ?? (isExternal ? m.id : undefined)}
-      {...foldRootProps(foldKey)}
+      {...foldRootProps(foldKey, foldsByDefault)}
     >
       {foldKey && <FoldEdge isFolded={isFolded} />}
       <header className="bubble-h">
@@ -264,7 +267,8 @@ function Message({ m, vpsId, cwd, streaming = false, attachedResult, kind = 'cla
             {m.model}
           </span>
         )}
-        {foldKey && isFolded && <FoldLine foldKey={foldKey} text={foldText(m.content)} />}
+        {foldKey && isFolded && <FoldLine foldKey={foldKey} text={foldText(m.content)}
+          lines={foldsByDefault ? textLines(m.content) : undefined} />}
         {m.createdAt > 0 && (
           <span className="bubble-h-meta">
             {m.edited && <span className="bubble-edited" title="Edited history">edited</span>}
