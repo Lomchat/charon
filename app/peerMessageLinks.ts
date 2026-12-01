@@ -16,12 +16,6 @@ export function peerSessionTarget(
   return null;
 }
 
-export function peerRequestTarget(message: Msg): string | null {
-  return message.replyTo
-    ?? (message.role === 'peer_status' && message.peerStatus === 'replied'
-      ? message.messageId ?? null : null);
-}
-
 /** An assistant answers an incoming peer request, not a received peer reply.
  * Reconstruct from the full loaded transcript before applying visibility
  * filters. Human/fork inputs and received replies end that peer context. */

@@ -27,7 +27,6 @@ import { hasMathDelimiters, MATH_REMARK_PLUGINS, mathCodeKind } from './markdown
 import MathFormula from './MathFormula';
 import { openTab as openWorkspaceTab } from './tabStore';
 import { revealLine, revealView } from './revealLine';
-import { peerRequestTarget } from './peerMessageLinks';
 import type { PeerPending } from '@/lib/peerPending';
 import { splitQuotedLines } from './chatQuote';
 import { FoldEdge, FoldLine, foldRootProps, foldText, textLines, useBubbleFold } from './bubbleFold';
@@ -202,7 +201,10 @@ function Message({ m, vpsId, cwd, streaming = false, attachedResult, kind = 'cla
   // Peer inputs keep the input bubble but identify their sender by handle.
   const isExternal = m.role === 'external';
   const isPeerStatus = m.role === 'peer_status';
-  const requestId = peerRequestTarget(m) ?? (isAssistant ? peerReplyTo : null);
+  // A reply (received, or this session's answer) points UP to its request;
+  // a sent message that got one points DOWN to the reply.
+  const requestId = isExternal ? m.replyTo ?? null : isAssistant ? m.replyTo ?? peerReplyTo ?? null : null;
+  const replyId = isPeerStatus && m.peerStatus === 'replied' ? m.peerReplyId ?? null : null;
   const isPeerReply = isAssistant && !!requestId;
   const peerStatusLabel = m.peerStatus === 'accepted' ? 'accepted'
     : m.peerStatus === 'processing' ? 'processing'
@@ -238,14 +240,16 @@ function Message({ m, vpsId, cwd, streaming = false, attachedResult, kind = 'cla
           <AgentLogo kind={m.fromProvider} size={12} className="bubble-agent-logo" />
         )}
         {isPeerStatus && peerStatusLabel && (
-          requestId
-            ? <PeerRequestLink requestId={requestId} onHover={onPeerRequestHover} onJump={onPeerRequestJump} />
+          replyId
+            ? <PeerJumpLink targetId={replyId} className="peer-state replied" title="Show the reply"
+              onHover={onPeerRequestHover} onJump={onPeerRequestJump}>replied ↓</PeerJumpLink>
             : m.peerStatus === 'processing' && m.peerPending
               ? <PeerHeldState pending={m.peerPending} />
               : <span className={`peer-state ${m.peerStatus}`}>{peerStatusLabel}</span>
         )}
-        {(isExternal || isAssistant) && requestId && (
-          <PeerRequestLink requestId={requestId} onHover={onPeerRequestHover} onJump={onPeerRequestJump} />
+        {requestId && (
+          <PeerJumpLink targetId={requestId} className="from-chip" title="Show the original message"
+            onHover={onPeerRequestHover} onJump={onPeerRequestJump}>↑ reply to</PeerJumpLink>
         )}
         {/* Per-message agent attribution (assistant only): a small Claude/Codex
             logo so it's always clear which backend is speaking, next to the
@@ -348,13 +352,16 @@ function PeerHeldState({ pending }: { pending: PeerPending }) {
   );
 }
 
-function PeerRequestLink({ requestId, onHover, onJump }: {
-  requestId: string; onHover?: (id: string | null) => void; onJump?: (id: string) => void;
+/** A jump to another peer bubble of this chat (`data-peer-message-id`):
+ *  hover lights it, a click scrolls to it. */
+function PeerJumpLink({ targetId, className, title, onHover, onJump, children }: {
+  targetId: string; className: string; title: string;
+  onHover?: (id: string | null) => void; onJump?: (id: string) => void; children: React.ReactNode;
 }) {
-  return <button type="button" className="peer-state replied peer-request-link"
-    title="Show the original message" onMouseEnter={() => onHover?.(requestId)}
-    onMouseLeave={() => onHover?.(null)} onFocus={() => onHover?.(requestId)}
-    onBlur={() => onHover?.(null)} onClick={() => onJump?.(requestId)}>replied</button>;
+  return <button type="button" className={`${className} peer-request-link`}
+    title={title} onMouseEnter={() => onHover?.(targetId)}
+    onMouseLeave={() => onHover?.(null)} onFocus={() => onHover?.(targetId)}
+    onBlur={() => onHover?.(null)} onClick={() => onJump?.(targetId)}>{children}</button>;
 }
 
 // Memoized on its three strings: a bubble re-render (a new prop on <Message>)

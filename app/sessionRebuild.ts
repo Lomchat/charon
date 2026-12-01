@@ -215,6 +215,7 @@ export function rebuildStateFromMessages(
             peerError: typeof ev.error === 'string' ? ev.error : null,
             fromProvider: isSessionProvider(ev.targetProvider) ? ev.targetProvider : null,
             peerPending: asPeerPending(ev.pending),
+            ...(typeof ev.replyId === 'string' ? { peerReplyId: ev.replyId } : {}),
             // A later status keeps the mark (a sub-session deleted since loses it).
             ...(ev.subSession === true
               || out.messages[messageIdxByLiveKey.get(`peer:${ev.messageId}`) ?? -1]?.subSession

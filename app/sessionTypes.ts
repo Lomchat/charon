@@ -57,6 +57,8 @@ export type Msg = {
   peerError?: string | null;
   /** Held (§14.93): the target's turn ended, what it started still runs. */
   peerPending?: PeerPending | null;
+  /** peer_status `replied`: the reply's peer message id (its RECEIVED row). */
+  peerReplyId?: string | null;
   /** external/peer_status: the other side is a sub-session of this one. */
   subSession?: boolean;
 };

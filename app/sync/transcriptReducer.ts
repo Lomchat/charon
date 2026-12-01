@@ -1062,6 +1062,7 @@ export function applyFrame(s: TranscriptState, ev: SessionFrame, ctx: Transcript
         peerPending: asPeerPending(ev.pending),
         // A later status keeps the mark (a sub-session deleted since loses it).
         ...(ev.subSession ? { subSession: true } : {}),
+        ...(ev.replyId ? { peerReplyId: ev.replyId } : {}),
       };
       const idx = st.messages.findIndex((m) => m.id === message.id);
       st = { ...st, messages: idx < 0 ? [...st.messages, message]
