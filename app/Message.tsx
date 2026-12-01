@@ -275,15 +275,15 @@ function Message({ m, vpsId, cwd, streaming = false, attachedResult, kind = 'cla
       </header>
       {isAssistant && m.turnUsage && <TurnLedgerLine ledger={m.turnUsage} provider={kind} />}
       <div className="content md">
-        {isAssistant ? (
-          streaming ? (
-            // Parsing + auto-detecting/highlighting the entire growing answer
-            // at 60Hz was quadratic work. The final persisted bubble gets the
-            // full Markdown renderer; the live tail stays deliberately cheap.
-            <span className="streaming-plain">{m.content}</span>
-          ) : (
-            <MessageMarkdown content={m.content} vpsId={vpsId} cwd={cwd} />
-          )
+        {isAssistant && streaming ? (
+          // Parsing + auto-detecting/highlighting the entire growing answer
+          // at 60Hz was quadratic work. The final persisted bubble gets the
+          // full Markdown renderer; the live tail stays deliberately cheap.
+          <span className="streaming-plain">{m.content}</span>
+        ) : isAssistant || isExternal || isPeerStatus ? (
+          // A peer's message, and the one this session sent, are agent-written
+          // Markdown like an answer.
+          <MessageMarkdown content={m.content} vpsId={vpsId} cwd={cwd} />
         ) : (
           <span>{m.role === 'user'
             ? <QuotedText text={m.content} vpsId={vpsId} cwd={cwd} />
@@ -422,7 +422,7 @@ export const MessageMarkdown = memo(function MessageMarkdown({ content, vpsId, c
 });
 
 /** YOUR bubble's body, where `> ` lines (a quote made from the chat,
- *  chatQuote.ts) render as a quote block. Peers' text stays literal. Spans
+ *  chatQuote.ts) render as a quote block. Spans
  *  only: this sits inside the bubble's inline wrapper; `.msg-quote` is
  *  display:block. */
 function QuotedText({ text, vpsId, cwd }: { text: string; vpsId?: string; cwd?: string | null }) {
@@ -433,7 +433,7 @@ function QuotedText({ text, vpsId, cwd }: { text: string; vpsId?: string; cwd?: 
     : <LinkifiedText key={i} text={x.text} vpsId={vpsId} cwd={cwd} />)}</>;
 }
 
-/** Plain text (your bubble, a peer's, an agent's question): web URLs, and file
+/** Plain text (your bubble, an agent's question): web URLs, and file
  *  paths where a VPS can open them. */
 export function LinkifiedText({ text, vpsId, cwd }: { text: string; vpsId?: string; cwd?: string | null }) {
   const parts = useMemo(() => {
