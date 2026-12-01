@@ -3130,8 +3130,7 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
 }
 .bubble.role-external { background: color-mix(in srgb, var(--info) calc(7% * var(--bubble-tint)), transparent); }
 .bubble.role-peer_status { background: color-mix(in srgb, var(--info) calc(4.5% * var(--bubble-tint)), transparent); }
-.bubble.role-peer_status .tag { color: var(--info); }
-.bubble .peer-sender { color: var(--violet); font-size: 10px; letter-spacing: .04em; text-transform: none; }
+.bubble.role-peer_status .tag, .bubble.role-external .tag { color: var(--info); }
 .peer-state { margin-left: .2rem; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
 .peer-state.replied { color: var(--success); }
 .peer-state.failed, .peer-state.timed_out { color: var(--danger-strong); }

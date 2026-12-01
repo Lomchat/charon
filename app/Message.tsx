@@ -219,17 +219,13 @@ function Message({ m, vpsId, cwd, streaming = false, attachedResult, kind = 'cla
     >
       {foldKey && <FoldEdge isFolded={isFolded} />}
       <header className="bubble-h">
-        {isExternal ? (
-          <PeerSessionLink
-            className="tag peer-sender"
-            sessionId={peerSessionId} onOpen={onOpenPeerSession}
-            title={m.from
-              ? `Open sender session @${m.from}`
-              : 'Sent by another session'}
-          >
-            {m.from ? `@${m.from}` : 'Peer session'}
+        <span className="tag">{isPeerStatus ? 'sent' : isExternal ? 'received' : m.role}</span>
+        {isExternal && (
+          <PeerSessionLink sessionId={peerSessionId} onOpen={onOpenPeerSession}
+            title={m.from ? `Open sender session @${m.from}` : 'Sent by another session'}>
+            {m.from ? `from @${m.from}` : 'from peer session'}
           </PeerSessionLink>
-        ) : <span className="tag">{isPeerStatus ? 'sent' : m.role}</span>}
+        )}
         {isExternal && m.fromProvider && (
           <AgentLogo kind={m.fromProvider} size={12} className="bubble-agent-logo" />
         )}
