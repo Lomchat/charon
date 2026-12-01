@@ -426,7 +426,7 @@ export type SyntheticEvent =
   | { type: 'session_activity'; activity: import('@/lib/sessionActivity').SessionActivity }
   // A rewind removed a suffix of this session's transcript rows: a view
   // re-windows (focused only, like the rows it invalidates).
-  | { type: 'transcript_reset'; reason: 'rollback' }
+  | { type: 'transcript_reset'; reason: 'rollback' | 'edit' }
   // The workspace layout changed (a tab opened / closed / pinned / activated).
   // LOW_VOLUME: tabs are shared across devices, so every connection needs it
   // regardless of which session it is focused on. §14.78.

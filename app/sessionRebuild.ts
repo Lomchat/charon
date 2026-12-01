@@ -39,6 +39,8 @@ export type PersistedMessage = {
   peerReplyTo?: string;
   // Final assistant rows: the turn's prompt-cache ledger (JSON TurnLedger).
   turnUsageJson?: string | null;
+  // Set once the history editor changed the row (§14.133).
+  editedAt?: number | null;
 };
 
 export type RebuiltSessionState = {
@@ -290,6 +292,7 @@ export function rebuildStateFromMessages(
       // elsewhere) so the bubble header chip survives every refetch.
       model: m.model ?? null,
       assistantFinal: m.assistantFinal ?? null,
+      ...(m.editedAt ? { edited: true } : {}),
       ...(m.role === 'assistant' && m.turnUsageJson ? { turnUsage: parseTurnLedger(m.turnUsageJson) } : {}),
       ...(m.role === 'assistant' && m.peerReplyTo ? { replyTo: m.peerReplyTo } : {}),
     });

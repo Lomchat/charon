@@ -12,7 +12,7 @@ import EndpointEffortPicker, { EndpointEffortSummary } from './EndpointEffortPic
 import { isOpenCodeGo } from '@/lib/opencodeModels';
 
 import SessionSettingsModal from './SessionSettingsModal';
-import { IconArrowRepeat, IconGear, IconPause, IconPlay, IconStop, IconRewind, IconGitBranch, IconChatSide, IconEnvelope, IconSparkle, IconSearch } from './icons';
+import { IconArrowRepeat, IconGear, IconPause, IconPlay, IconStop, IconRewind, IconGitBranch, IconChatSide, IconEnvelope, IconSparkle, IconSearch, IconPencil } from './icons';
 import { sameModel } from '@/lib/strictModel';
 import type { SessionRecap } from '@/lib/sessionRecap';
 import { FoldEdge, foldRootProps, setFoldScope, useBubbleFold } from './bubbleFold';
@@ -76,6 +76,7 @@ import AgentLogo from './AgentLogo';
 import { MODE_SWITCH_META, providerName, providerText } from '@/lib/providerText';
 import { describeGate, describeLive, toolDetail, type LiveLine } from '@/lib/liveActivity';
 import ForkModal, { type ForkChoice, type ForkPoint } from './ForkModal';
+import HistoryEditModal, { type HistorySaved } from './HistoryEditModal';
 import { accountProfileId } from '@/lib/accountProfiles';
 import { copySessionNotifications } from './browserNotifications';
 import RewindModal from './RewindModal';
@@ -499,6 +500,8 @@ export default function SessionView({
   const [compacting, setCompacting] = useState(false);
   const [compactError, setCompactError] = useState<string | null>(null);
   const [rewindOpen, setRewindOpen] = useState(false);
+  // The history editor (§14.133): the provider's own transcript, edited.
+  const [historyOpen, setHistoryOpen] = useState(false);
   // A question beside the conversation (§14.119): the row and its answer
   // arrive as frames; a refusal puts the text back in the box (the caller).
   const [asideError, setAsideError] = useState<string | null>(null);
@@ -757,6 +760,13 @@ export default function SessionView({
     setForking(null);
   }, [forking, sessionId, onOpenSession]);
   // A user bubble's fork button: the branch ends just before that message.
+  const onHistorySaved = useCallback((saved: HistorySaved) => {
+    setHistoryOpen(false);
+    // A new session is opened and pinned like a fork's branch; an in-place
+    // save re-windows this transcript by itself (`transcript_reset`).
+    if (saved.asNew) onOpenSession?.(saved.session.id, { vpsId: saved.session.vpsId, cwd: saved.session.cwd ?? '' }, true);
+    else if (saved.unmatched > 0) setSlashNote({ text: `Saved · ${saved.unmatched} change${saved.unmatched > 1 ? 's' : ''} not shown in this chat`, ok: true });
+  }, [onOpenSession]);
   const openForkFrom = useCallback((m: Msg) => {
     const messageId = Number(m.id.slice(1));
     if (!/^m\d+$/.test(m.id) || !Number.isSafeInteger(messageId)) return;
@@ -1570,6 +1580,15 @@ export default function SessionView({
               ) : (
                 <button type="button" className="session-action" onClick={doSleep} aria-label="Sleep session" title="Sleep session"><IconPause /></button>
               )}
+              {supportsSessionCapability(sessionKind, 'historyEdit') && (
+                <button type="button" className="session-action"
+                  onClick={() => setHistoryOpen(true)}
+                  disabled={!selected.nativeSessionId}
+                  aria-label="Edit history"
+                  title={selected.nativeSessionId ? 'Edit history' : 'Send a message first'}>
+                  <IconPencil />
+                </button>
+              )}
               <button type="button" className={`session-action session-action-stop${status === 'sleeping' || status === 'error' ? '' : ' is-primary'}`} onClick={forceStop}
                 disabled={!['thinking', 'active', 'starting', 'failed', 'background'].includes(status ?? '')}
                 aria-label="Stop session" title="Force stop — the session can be resumed"><IconStop /></button>
@@ -2019,6 +2038,9 @@ export default function SessionView({
           onClose={() => { if (!forking) setForkModalOpen(false); }}
         />
       )}
+      {historyOpen && <HistoryEditModal sessionId={sessionId} sessionName={selected.name ?? ''}
+        provider={providerName(sessionKind)}
+        onClose={() => setHistoryOpen(false)} onSaved={onHistorySaved} />}
       {rewindOpen && <RewindModal messages={messages}
         provider={providerName(sessionKind)} busy={rewinding} error={rewindError}
         onConfirm={(messageId) => { void doRewind(messageId); }}

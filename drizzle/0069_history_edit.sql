@@ -1,0 +1,1 @@
+ALTER TABLE `session_messages` ADD `edited_at` integer;

@@ -267,6 +267,7 @@ function Message({ m, vpsId, cwd, streaming = false, attachedResult, kind = 'cla
         {foldKey && isFolded && <FoldLine foldKey={foldKey} text={foldText(m.content)} />}
         {m.createdAt > 0 && (
           <span className="bubble-h-meta">
+            {m.edited && <span className="bubble-edited" title="Edited history">edited</span>}
             <MessageTime ts={m.createdAt} />
             <CopyMessageButton content={m.content} />
           </span>

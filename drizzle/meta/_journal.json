@@ -484,6 +484,13 @@
       "when": 1795950656291,
       "tag": "0068_account_always_show",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "6",
+      "when": 1796134089149,
+      "tag": "0069_history_edit",
+      "breakpoints": true
     }
   ]
 }

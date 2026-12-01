@@ -59,6 +59,8 @@ export const publicMessageColumns = {
   cliUuid: sessionMessages.cliUuid,
   // The turn's prompt-cache ledger, on final assistant rows only (lib/promptCache.ts).
   turnUsageJson: sessionMessages.turnUsageJson,
+  // Set once the history editor changed this row (§14.133): "edited".
+  editedAt: sessionMessages.editedAt,
   createdAt: sessionMessages.createdAt,
 };
 
@@ -96,7 +98,7 @@ function latestSnapshotMetadata(sessionId: string): AgentSessionMessage[] {
           truncated: r.truncated === 1, content: null, contentStripped: true,
         }),
         model: null, assistantFinal: null, seq: null, tsMs: r.tsMs, cliUuid: null, turnUsageJson: null,
-        createdAt: r.createdAt,
+        editedAt: null, createdAt: r.createdAt,
       } as AgentSessionMessage);
     }
   }

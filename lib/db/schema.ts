@@ -446,6 +446,9 @@ export const sessionMessages = sqliteTable('session_messages', {
   // FINAL assistant row, written at `stop`. Null elsewhere and on turns
   // before the feature.
   turnUsageJson: text('turn_usage'),
+  // When the history editor last changed this row's text (unix ms, §14.133):
+  // the bubble says "edited". Null = as the model wrote it.
+  editedAt: integer('edited_at'),
   tsMs: integer('ts_ms'),
   createdAt: integer('created_at').notNull().default(sql`(unixepoch())`)
 }, (t) => [

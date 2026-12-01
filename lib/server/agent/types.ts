@@ -515,6 +515,10 @@ export type AgentMethodName =
   // This box's session history (agent >= 0.124.0, history.py).
   | 'history_index'
   | 'history_preview'
+  // Edit a session's native history (agent >= 0.162.0, history_edit.py, §14.133).
+  | 'history_edit_read'
+  | 'history_edit_apply'
+  | 'history_edit_finish'
   // Codex ChatGPT device-code login (agent >= 0.16.0) — headless `codex
   // login`: start → {verification_url, user_code}, hub polls status. §14.61.
   | 'codex_login_start'

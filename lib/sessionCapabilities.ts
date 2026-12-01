@@ -87,7 +87,10 @@ export type SessionCapability =
   | 'permissionSuggestions'
   // An input sent mid-turn WAITS until the CLI reads it (its bubble says so,
   // `inputs_taken`), and can be read NOW (the running step stops). Claude.
-  | 'sendNow';
+  | 'sendNow'
+  // Past messages edited/deleted in the provider's OWN transcript file, read
+  // again on resume (agent history_edit.py, §14.133).
+  | 'historyEdit';
 
 export type SessionCapabilityMap = Readonly<Record<SessionCapability, CapabilityLevel>>;
 
@@ -374,7 +377,7 @@ export const PROVIDERS: Readonly<Record<SessionProvider, ProviderDescriptor>> = 
       safeFileRevert: 'adapted', autoReviewer: 'none', permissionProfiles: 'none',
       apps: 'none', slashCommands: 'native', mcpToggle: 'native', mcpOauth: 'none',
       permissionSuggestions: 'native',
-      goal: 'native', sideQuestion: 'native', sendNow: 'native',
+      goal: 'native', sideQuestion: 'native', sendNow: 'native', historyEdit: 'adapted',
     },
     // Claude's archive is Charon-side only (capability `adapted`) and its fork
     // anchors are the `cliUuid`s already in our rows — no RPC to name.
@@ -448,6 +451,8 @@ export const PROVIDERS: Readonly<Record<SessionProvider, ProviderDescriptor>> = 
       goal: 'native', sideQuestion: 'none',
       // Mid-turn input is steered in at once (`turn/steer`): it never waits.
       sendNow: 'none',
+      // The rollout is the history a resume rebuilds (agent history_edit.py).
+      historyEdit: 'adapted',
     },
     nativeRpc: {
       archive: 'codex_archive_thread',
@@ -543,6 +548,8 @@ export const PROVIDERS: Readonly<Record<SessionProvider, ProviderDescriptor>> = 
       permissionSuggestions: 'none', goal: 'none', sideQuestion: 'none',
       // A prompt sent mid-run is steered into it at once.
       sendNow: 'none',
+      // Its conversation store is an undocumented binary log.
+      historyEdit: 'none',
     },
     nativeRpc: { archive: null, unarchive: null, forkPoints: null },
     deployment: { installPhase: 'install_antigravity', scanRouteDir: 'antigravity', historyIndex: false },
@@ -639,6 +646,8 @@ export const PROVIDERS: Readonly<Record<SessionProvider, ProviderDescriptor>> = 
       goal: 'none', sideQuestion: 'none',
       // Mid-run input is steered in (`run.steer`) or queued as the next turn.
       sendNow: 'none',
+      // The model's context comes from opaque SDK checkpoints.
+      historyEdit: 'none',
     },
     nativeRpc: {
       archive: 'cursor_archive_agent',

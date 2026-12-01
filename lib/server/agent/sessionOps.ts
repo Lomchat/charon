@@ -665,9 +665,9 @@ export function emitGlobalSessionListChanged(sessionId: string): void {
   emitGlobalSession({ type: 'session_list_changed', sessionId });
 }
 
-/** A rewind deleted a suffix of this session's rows: every view of it
- *  re-windows (focused frame; C13). */
-export function emitGlobalTranscriptReset(sessionId: string, reason: 'rollback'): void {
+/** A rewind deleted a suffix of this session's rows, or the history editor
+ *  changed some (§14.133): every view of it re-windows (focused frame; C13). */
+export function emitGlobalTranscriptReset(sessionId: string, reason: 'rollback' | 'edit'): void {
   emitGlobalSession({ type: 'transcript_reset', reason, sessionId });
 }
 

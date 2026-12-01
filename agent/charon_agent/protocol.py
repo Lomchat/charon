@@ -79,6 +79,12 @@ METHODS = {
     # index of every transcript, and one session's last exchanges.
     "history_index",
     "history_preview",
+    # Edit a session's native history (agent >= 0.162.0, history_edit.py):
+    # read what the model sees since the last compaction, rewrite the file
+    # (or write a new session from it), then drop or restore the backup.
+    "history_edit_read",
+    "history_edit_apply",
+    "history_edit_finish",
     # Codex ChatGPT DEVICE-CODE login (agent >= 0.16.0): headless-safe
     # `codex login` — start returns verification_url + user_code, the hub
     # polls status until the user completes on any device. codex_login.py.

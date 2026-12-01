@@ -2502,6 +2502,7 @@ class Server:
         "fs_list", "fs_read", "fs_stat", "fs_write", "fs_mkdir", "fs_rename", "fs_symlink", "fs_delete",
         "fs_search", "fs_search_cancel",
         "history_index", "history_preview",
+        "history_edit_read", "history_edit_apply", "history_edit_finish",
     }) | _FILETOOLS
     _SESSION_METHODS = frozenset({
         "start_session", "subscribe", "unsubscribe", "send_input", "interrupt",
@@ -2757,6 +2758,20 @@ class Server:
         if method == "history_preview":
             from . import history
             return await asyncio.to_thread(history.preview, params)
+
+        # Editing a session's NATIVE history (agent >= 0.162.0, history_edit.py,
+        # §14.133): file work on the CLI's own transcript. The hub sleeps the
+        # session first; apply refuses one this daemon still runs.
+        if method == "history_edit_read":
+            from . import history_edit
+            return await asyncio.to_thread(history_edit.read, params)
+        if method == "history_edit_apply":
+            from . import history_edit
+            live = getattr(self.sessions.get(str(params.get("session_id") or "")), "status", None)
+            return await asyncio.to_thread(history_edit.apply, params, live)
+        if method == "history_edit_finish":
+            from . import history_edit
+            return await asyncio.to_thread(history_edit.finish, params)
 
         # File viewers (agent >= 0.108.0, filetools.py, §14.112): byte ranges,
         # read-only SQLite, archives, conversions. All blocking work off-loop.

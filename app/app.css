@@ -2966,6 +2966,8 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
 }
 /* Not the selected model: red, like the runtime cell's `.has-mismatch`. */
 .bubble .bubble-h .model-chip.is-substituted { color: var(--danger-strong); opacity: 1; }
+/* Changed in the history editor (§14.133). */
+.bubble .bubble-h .bubble-edited { font-family: var(--mono); font-size: 9.5px; color: var(--text-muted); opacity: .7; }
 
 /* ── Prompt cache (lib/promptCache.ts, app/PromptCacheMarks.tsx) ─────────────
    Colour comes inline from `cacheHeat` (attention cooling to info, tokens
@@ -4362,6 +4364,101 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
 .rewind-user { -webkit-line-clamp: 3; font-size: 12px; line-height: 1.4; }
 .rewind-assistant {
   -webkit-line-clamp: 2; color: var(--text-muted); font-size: 10.5px; line-height: 1.35;
+}
+
+/* History editor (HistoryEditModal, §14.133): fixed head and foot, the
+   messages scroll between them. Rows far off screen skip layout. */
+.app-modal.history-edit {
+  max-width: 860px; border-radius: var(--radius-xl);
+  padding: 0; overflow: hidden;
+  display: flex; flex-direction: column;
+  height: min(88dvh, 920px);
+  animation: confirm-pop .16s ease-out;
+}
+.he-head { display: flex; align-items: center; gap: 10px; padding: 18px 20px 12px; border-bottom: 1px solid var(--border); }
+.he-title { flex: 1; min-width: 0; }
+.history-edit .he-title h2 { margin: 0; font-size: 17px; }
+.he-title p {
+  margin: 3px 0 0; font-family: var(--mono); font-size: 11px; color: var(--text-muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* column-reverse = starts scrolled to the END; the auto margin keeps a short
+   list at the top (never `justify-content`: it clips the overflow). */
+.he-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column-reverse; }
+.he-stack { margin-bottom: auto; padding: 12px 20px; display: flex; flex-direction: column; gap: 8px; }
+.he-empty, .he-note { margin: 0; color: var(--text-muted); font-size: 12px; }
+.he-note { font-size: 11px; }
+.he-item {
+  content-visibility: auto; contain-intrinsic-size: auto 72px;
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+  background: var(--bg-inset); padding: 8px 10px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.he-item.role-user { border-left: 3px solid var(--accent); }
+/* Sent by another session: its sender, not "you". */
+.he-item.role-user.is-peer { border-left-color: var(--border-strong); }
+.he-item.is-peer .he-tag { color: var(--warning); }
+.he-item.role-thinking, .he-item.role-tool, .he-item.role-summary { background: transparent; }
+.he-item.is-edited { border-color: color-mix(in srgb, var(--warning) 60%, transparent); }
+.he-item.is-deleted { opacity: .45; }
+.he-item.is-deleted .he-text { text-decoration: line-through; }
+.he-item-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.he-tag { font-family: var(--mono); font-size: 10.5px; font-weight: 600; color: var(--accent-strong); flex: none; }
+.he-item.role-thinking .he-tag, .he-item.role-tool .he-tag { color: var(--text-muted); }
+.he-input {
+  min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--mono); font-size: 10.5px; color: var(--text-muted);
+}
+.he-flag { font-family: var(--mono); font-size: 9.5px; color: var(--warning); flex: none; }
+.he-item-head time { margin-left: auto; font-family: var(--mono); font-size: 9.5px; color: var(--text-muted); flex: none; }
+.he-actions { display: inline-flex; gap: 4px; flex: none; }
+.he-actions button {
+  width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-md); border: 1px solid var(--border); background: transparent;
+  color: var(--text-muted); cursor: pointer;
+}
+.he-actions button svg { width: 12px; height: 12px; }
+.he-actions button:hover, .he-actions button.on { color: var(--accent-strong); border-color: var(--accent); }
+.he-actions button.danger:hover { color: var(--danger); border-color: var(--danger-deep); }
+.he-text {
+  font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; overflow: hidden;
+}
+.he-text.is-muted { color: var(--text-muted); font-size: 11.5px; -webkit-line-clamp: 4; }
+/* Click to edit: the text IS the editor's handle (no pencil). The negative
+   margin keeps the text where it was; the editor below lines up on it. */
+.he-text.is-editable {
+  cursor: text; margin: -3px -5px; padding: 3px 5px; border-radius: var(--radius-md);
+  transition: background .12s;
+}
+.he-text.is-editable:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.he-text.is-editable:focus-visible { outline: 1px solid var(--accent); outline-offset: 0; }
+.he-text.is-empty { color: var(--text-muted); font-style: italic; }
+.he-item.role-tool .he-text { font-family: var(--mono); font-size: 10.5px; }
+.he-text.is-error { color: var(--danger); }
+.he-textarea {
+  display: block; box-sizing: border-box; width: calc(100% + 12px); margin: -4px -6px;
+  min-height: 2.2em; max-height: 60dvh; resize: vertical; field-sizing: content;
+  padding: 3px 5px; border-radius: var(--radius-md); outline: none;
+  border: 1px solid var(--accent); background: var(--bg); color: var(--text);
+  font-family: var(--body); font-size: 12.5px; line-height: 1.45;
+}
+.he-item.role-tool .he-textarea { font-family: var(--mono); font-size: 10.5px; }
+.he-foot { border-top: 1px solid var(--border); padding: 12px 20px 16px; }
+.he-foot .confirm-err { margin: 0 0 10px; }
+.he-foot-row { display: flex; align-items: center; gap: 12px; }
+.he-count { display: inline-flex; gap: 10px; font-family: var(--mono); font-size: 11px; color: var(--warning); }
+.he-foot-row .confirm-actions { margin-left: auto; }
+.he-new { display: inline-flex; align-items: center; gap: 7px; }
+.he-new svg { width: 12px; height: 12px; }
+@media (max-width: 820px) {
+  .app-modal.history-edit {
+    width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0;
+  }
+  .he-head, .he-stack { padding-left: 12px; padding-right: 12px; }
+  .he-foot { padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); }
+  .he-foot-row { flex-wrap: wrap; }
+  .he-textarea { font-size: 16px; }
 }
 .app-modal.data-modal {
   /* Fixed size so the modal doesn't jump when switching tabs */

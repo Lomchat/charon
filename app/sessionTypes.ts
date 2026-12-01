@@ -32,6 +32,8 @@ export type Msg = {
   // API truth, immune to the model's own (unreliable) self-identification.
   // Null/undefined on other roles and on rows persisted before the feature.
   model?: string | null;
+  // Changed in the history editor (session_messages.edited_at, §14.133).
+  edited?: boolean;
   // 0 = intermediate assistant text, 1 = this turn's final answer;
   // null/absent = legacy or imported message with unknown classification.
   assistantFinal?: number | null;
