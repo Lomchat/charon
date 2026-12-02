@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { api } from '@/lib/api';
 import { subscribeAll } from './globalEventStream';
+import { publishFsChanged } from './fsChangeBus';
 import type { FileActivityEntry } from '@/lib/types/api';
 
 /**
@@ -89,6 +90,9 @@ function arm() {
       sessionName: (ev.sessionName as string | null) ?? null,
       at: Number(ev.at) || Date.now(),
     });
+    // The write landed (its tool_result): every tree on this VPS re-lists the
+    // folder that holds it — a new file shows up without ↻.
+    if (ev.written === true) publishFsChanged(vpsId, [path]);
   });
   g.__charonFileActivitySweep = setInterval(() => {
     for (const e of store.values()) {

@@ -692,13 +692,19 @@ export function emitGlobalSettingsChanged(): void {
  * focused session's — with several agents on one machine, seeing what the
  * others are doing is the entire point. §14.88
  */
-export function emitGlobalFileActivity(a: FileActivity): void {
+export function emitGlobalFileActivity(a: FileActivity, written = false): void {
   emitGlobalSession({
     type: 'file_activity', sessionId: a.vpsId,
     path: a.path, kind: a.kind, activitySessionId: a.sessionId,
     sessionName: a.sessionName, at: a.at,
+    // The write's tool_result: the file is on disk NOW (the tool_use frame
+    // precedes it), so the explorer re-lists its folder.
+    ...(written ? { written: true } : {}),
   } as unknown as GlobalSessionEvent);
 }
+
+/** Write tool calls still waiting for their result, per stream. */
+const PENDING_FILE_WRITES_MAX = 64;
 
 /**
  * Fan a VPS's account-usage gauges onto the global bus (sessionId = vpsId).
@@ -1105,6 +1111,9 @@ export class SessionStream {
   // least-recently-updated evicted); the tool's `tool_result` (the durable
   // aggregate), `stop`, `detach` and a non-live status clear it.
   private liveToolOutput = new Map<string, { text: string; truncated: boolean }>();
+  // tool_use id → absolute path of a live write tool call; its tool_result
+  // emits `file_activity{written}` (§14.88). Bounded, cleared on detach.
+  private pendingFileWrites = new Map<string, string>();
   // Some Claude CLI failures are delivered as a synthetic assistant bubble
   // followed by a perfectly ordinary stop→active sequence. Remember the
   // classified final bubble until `stop`, then latch the session in `failed`;
@@ -1375,6 +1384,7 @@ export class SessionStream {
     this.attachedClient = null;
     this.agentListener = null;
     this.liveToolOutput.clear();
+    this.pendingFileWrites.clear();
     // Emit what the lane coalescer still holds (assistant or reasoning).
     this._flushLiveBroadcast();
     // Cancel the pending seq-persist timer — no more events are coming.
@@ -2192,6 +2202,12 @@ export class SessionStream {
               sessionId: this.id, sessionName: this.name, at: Date.now(),
             });
             if (fresh) emitGlobalFileActivity(fresh);
+            if (touched.kind === 'write') {
+              this.pendingFileWrites.set(String(ev.id), touched.path);
+              if (this.pendingFileWrites.size > PENDING_FILE_WRITES_MAX) {
+                this.pendingFileWrites.delete(this.pendingFileWrites.keys().next().value!);
+              }
+            }
           }
         }
         if (!this.isReplaying) this.turnTools = this._turnToolCount();
@@ -2206,8 +2222,18 @@ export class SessionStream {
         // Only a LOADED Set needs the id; a later load reads the DB itself.
         if (this.isReplaying) this.legacyReplay?.toolUseIds.add(String(ev.id));
         break;
-      case 'tool_result':
+      case 'tool_result': {
         this.liveToolOutput.delete(String(ev.tool_use_id));
+        const writtenPath = this.pendingFileWrites.get(String(ev.tool_use_id));
+        if (writtenPath !== undefined) {
+          this.pendingFileWrites.delete(String(ev.tool_use_id));
+          if (!this.isReplaying && !ev.is_error) {
+            emitGlobalFileActivity({
+              vpsId: this.vpsId, path: writtenPath, kind: 'write',
+              sessionId: this.id, sessionName: this.name, at: Date.now(),
+            }, true);
+          }
+        }
         if (this._replayAlreadyPersisted(ev)) break;
         if (this._legacyForToolRow()?.toolResultIds.has(String(ev.tool_use_id))) break;
         const toolResultRow = this._persist('tool_result', { type: 'tool_result', tool_use_id: ev.tool_use_id, content: ev.content, is_error: ev.is_error });
@@ -2217,6 +2243,7 @@ export class SessionStream {
         } as WorkerEvent, toolResultRow));
         if (this.isReplaying) this.legacyReplay?.toolResultIds.add(String(ev.tool_use_id));
         break;
+      }
       case 'tool_progress':
         // High-frequency command/MCP output. Live-only: the completed item
         // persists the authoritative aggregate as a normal tool_result.

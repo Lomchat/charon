@@ -3,8 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { api } from '@/lib/api';
 import type { FsEntry, GitFileEntry, GitStatusResponse } from '@/lib/types/api';
 import {
-  buildGitDecorations, fileStatusLabel, refreshGit, repoForPath, useGitWorkspace, workspaceRepoDirs,
-  workspaceRepos,
+  buildGitDecorations, fileStatusLabel, refreshGit, repoForPath, useGitWorkspace, useGitWriteTick,
+  workspaceRepoDirs, workspaceRepos,
 } from './gitStore';
 import HistoryModal from './HistoryModal';
 import {
@@ -93,6 +93,15 @@ function ForgeGlyph({ forge }: { forge: Forge }) {
   return forge.github ? <IconGithub /> : <IconBoxArrowUpRight />;
 }
 
+/** Same entries, same facts, same order: a re-list that changes nothing. */
+function sameListing(a: FsEntry[] | undefined, b: FsEntry[]): boolean {
+  if (!a || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (JSON.stringify(a[i]) !== JSON.stringify(b[i])) return false;
+  }
+  return true;
+}
+
 function linkLabel(e: FsEntry): string {
   const to = e.linkTarget ? `symlink → ${e.linkTarget}` : 'symlink';
   return e.linkBroken ? `${to} (broken: nothing there)` : to;
@@ -127,6 +136,8 @@ const MAX_LISTING_WORKSPACES = 30;
 /** Remembered listings older than this are re-read in the background on
  *  return — a quick switch between entities of one workspace costs nothing. */
 const REVALIDATE_AFTER_MS = 10_000;
+/** Changed paths arriving within this window share one read per folder. */
+const FS_CHANGE_BATCH_MS = 300;
 
 function readListingMemory(scope: string): ListingMemory {
   const saved = listingMemory.get(scope)
@@ -400,6 +411,7 @@ export default function TreeTab({ vpsId, cwd, sessionId = null, onInsertPath, on
     );
     const stale = () => scopeRef.current !== scope;
     const setPager = (p: Pager | null) => setPagers((m) => {
+      if (!p && !m.has(path)) return m;
       const next = new Map(m);
       if (p) next.set(path, p); else next.delete(path);
       pagersRef.current = next;
@@ -443,10 +455,12 @@ export default function TreeTab({ vpsId, cwd, sessionId = null, onInsertPath, on
         }
         const next = typeof r.nextOffset === 'number' ? r.nextOffset : null;
         const done = next === null || list.length >= budget;
+        // A re-list that found exactly what is shown keeps the map: the tree
+        // re-lists on every turn end, and most find nothing new.
         if (streaming || done) {
           if (withGit) withGitRef.current.add(path); else withGitRef.current.delete(path);
           const shown = list;
-          setChildren((m) => {
+          if (streaming || !sameListing(childrenRef.current.get(path), shown)) setChildren((m) => {
             const nextMap = new Map(m).set(path, shown);
             childrenRef.current = nextMap;
             remember();
@@ -534,21 +548,34 @@ export default function TreeTab({ vpsId, cwd, sessionId = null, onInsertPath, on
   }, [selectionScope]);
   useEffect(() => { void load(''); }, [load]);
 
+  // A path changed on disk (a session's write landed, Codex's watch, an
+  // upload): re-list the folder holding it — or, when that folder was never
+  // listed (new, or never opened), the nearest listed ancestor, the one that
+  // must now show it. Batched: a burst of edits in one folder is one read.
   useEffect(() => {
     if (!cwd) return;
     const base = cwd.replace(/\/$/, '');
-    return subscribeFsChanged((changedVpsId, paths) => {
+    const pending = new Set<string>();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const parentOf = (rel: string) => rel.slice(0, Math.max(0, rel.lastIndexOf('/')));
+    const unsubscribe = subscribeFsChanged((changedVpsId, paths) => {
       if (changedVpsId !== vpsId) return;
-      const dirs = new Set<string>();
       for (const absolute of paths) {
         if (absolute !== base && !absolute.startsWith(base + '/')) continue;
-        const relative = absolute.slice(base.length).replace(/^\//, '');
-        const slash = relative.lastIndexOf('/');
-        dirs.add(slash < 0 ? '' : relative.slice(0, slash));
+        let dir = parentOf(absolute.slice(base.length).replace(/^\//, ''));
+        while (dir && !childrenRef.current.has(dir)) dir = parentOf(dir);
+        pending.add(dir);
       }
-      for (const dir of dirs) void load(dir, true);
+      if (!pending.size || timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        const dirs = [...pending];
+        pending.clear();
+        for (const dir of dirs) if (childrenRef.current.has(dir)) void loadRef.current(dir, true, true);
+      }, FS_CHANGE_BATCH_MS);
     });
-  }, [vpsId, cwd, load]);
+    return () => { unsubscribe(); if (timer) clearTimeout(timer); };
+  }, [vpsId, cwd]);
 
   // List what was restored. Without this the tree would claim those folders
   // are open and show nothing under them until each was clicked again.
@@ -606,24 +633,51 @@ export default function TreeTab({ vpsId, cwd, sessionId = null, onInsertPath, on
     el.scrollIntoView({ block: 'nearest' });
   });
 
-  // Something changed on disk (an agent finished a turn, a commit landed) —
-  // re-list only the directories currently OPEN. Keyed on the changed-file
-  // signature rather than a timer: the tree is a view of the filesystem, and
-  // the git status is the cheapest change signal we already pay for.
+  // Something changed on disk — re-list what is on screen: the ROOT and every
+  // open folder. Two signals, both already paid for: the changed-file
+  // signature (a commit, another hub's edit caught by the poll) and
+  // `writeTick`, the git refresh after a related turn ends or a shell command
+  // returns, which fires even when git sees nothing (ignored files, plain
+  // folders, a file already modified). Not a timer: the tree is a view of the
+  // filesystem.
   const changeSig = useMemo(
     () => (workspace?.repos ?? [])
       .flatMap((r) => r.files.map((f: GitFileEntry) => r.root + f.status + f.path))
       .join('|'),
     [workspace],
   );
+  const writeTick = useGitWriteTick(vpsId, cwd);
   const firstSig = useRef(true);
+  // The first git answer after mount moves the signature from nothing: the
+  // listings were just read, nothing to re-read (see the effect below it).
+  const sawWorkspace = useRef(workspace != null);
   useEffect(() => {
     if (firstSig.current) { firstSig.current = false; return; }
-    for (const p of expanded) if (children.has(p)) void load(p, true, true);
-    // `expanded`/`children` are read, not tracked: this must fire on a disk
+    if (!sawWorkspace.current) return;
+    // Folded-away listings are dropped rather than re-read: opening one then
+    // reads it afresh instead of painting what it held before the change.
+    const folded = [...childrenRef.current.keys()]
+      .filter((p) => p !== '' && !expanded.has(p) && !inflight.current.has(p));
+    if (folded.length) {
+      const nextChildren = new Map(childrenRef.current);
+      const nextPagers = new Map(pagersRef.current);
+      for (const p of folded) {
+        nextChildren.delete(p);
+        nextPagers.delete(p);
+        withGitRef.current.delete(p);
+      }
+      childrenRef.current = nextChildren;
+      pagersRef.current = nextPagers;
+      setChildren(nextChildren);
+      setPagers(nextPagers);
+      writeListingMemory(scope, nextChildren, errorsRef.current, withGitRef.current, nextPagers);
+    }
+    for (const p of childrenRef.current.keys()) void load(p, true, true);
+    // `expanded`/`load` are read, not tracked: this must fire on a disk
     // change, not every time a folder is opened (which loads itself anyway).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [changeSig]);
+  }, [changeSig, writeTick]);
+  useEffect(() => { if (workspace) sawWorkspace.current = true; }, [workspace]);
 
   // Not the updater form: this runs from a click, so `expanded` is current,
   // and the persistence belongs next to the decision rather than in an effect

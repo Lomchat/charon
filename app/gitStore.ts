@@ -71,6 +71,13 @@ type Entry = {
   lastFailure: GitFailureReason | 'transport' | null;
   nudge: ReturnType<typeof setTimeout> | null;
   nudgedAt: number;
+  /** A refresh asked because the disk MAY have changed (a turn ended, a shell
+   *  command returned) waits for the next request to start. */
+  hinted: boolean;
+  /** Bumped when such a refresh SETTLES, changed or not: the explorer
+   *  re-lists after it, since ignored files and plain folders move no git
+   *  status (`useGitWriteTick`). */
+  writeTick: number;
 };
 
 const EMPTY: GitView = Object.freeze({ workspace: null, loading: false, error: null });
@@ -86,6 +93,7 @@ function entryFor(key: string): Entry {
     e = {
       view: EMPTY, subs: new Set(), timer: null, inflight: null, dirty: false, generation: 0,
       lastAt: 0, failures: 0, lastFailure: null, nudge: null, nudgedAt: 0,
+      hinted: false, writeTick: 0,
     };
     store.set(key, e);
   }
@@ -161,9 +169,10 @@ function schedule(key: string, vpsId: string, cwd: string) {
   }, nextGitDelay(e));
 }
 
-async function fetchGit(vpsId: string, cwd: string, force = false): Promise<void> {
+async function fetchGit(vpsId: string, cwd: string, force = false, hint = false): Promise<void> {
   const key = keyOf(vpsId, cwd);
   const e = entryFor(key);
+  if (hint) e.hinted = true;
   if (e.inflight) {
     // A poll may join the flight; a FORCED refresh (a write just landed, a
     // turn just finished) must not: the in-flight answer can predate the
@@ -178,14 +187,20 @@ async function fetchGit(vpsId: string, cwd: string, force = false): Promise<void
     try {
       do {
         e.dirty = false;
+        const hinted = e.hinted;
+        e.hinted = false;
         const gen = ++e.generation;
         try {
           const workspace = await api.getGitWorkspace(vpsId, cwd, forceNext);
           if (gen !== e.generation) continue;
-          emit(e, applyGitAnswer(e, { workspace }));
+          const view = applyGitAnswer(e, { workspace });
+          if (hinted) e.writeTick += 1;
+          emit(e, view);
         } catch (err: unknown) {
           if (gen !== e.generation) continue;
-          emit(e, applyGitAnswer(e, { transportError: err instanceof Error ? err.message : String(err) }));
+          const view = applyGitAnswer(e, { transportError: err instanceof Error ? err.message : String(err) });
+          if (hinted) e.writeTick += 1;
+          emit(e, view);
         }
         forceNext = true;
       } while (e.dirty);
@@ -225,7 +240,7 @@ function relatedEntries(vpsId: string, cwd: string): [string, string, Entry][] {
 /** Force a refresh of every watched view touching this folder — a turn ended there. */
 export function refreshRelatedGit(vpsId: string | null | undefined, cwd: string | null | undefined) {
   if (!vpsId || !cwd) return;
-  for (const [v, c] of relatedEntries(vpsId, cwd)) void fetchGit(v, c, true);
+  for (const [v, c] of relatedEntries(vpsId, cwd)) void fetchGit(v, c, true, true);
 }
 
 /**
@@ -240,7 +255,7 @@ export function nudgeGit(vpsId: string | null | undefined, cwd: string | null | 
     e.nudge = setTimeout(() => {
       e.nudge = null;
       e.nudgedAt = Date.now();
-      if (e.subs.size > 0) void fetchGit(v, c, true);
+      if (e.subs.size > 0) void fetchGit(v, c, true, true);
     }, wait);
   }
 }
@@ -298,6 +313,21 @@ export function useGitWorkspace(vpsId: string | null | undefined, cwd: string | 
     [vpsId, cwd],
   );
   return useSyncExternalStore(sub, snapshot, () => null);
+}
+
+/** Counts the settled "disk may have changed" refreshes of this folder (a
+ *  related turn ended, a shell command returned): the explorer re-lists on
+ *  each, git change or not. */
+export function useGitWriteTick(vpsId: string | null | undefined, cwd: string | null | undefined): number {
+  const sub = useCallback((cb: () => void) => {
+    if (!vpsId || !cwd) return () => {};
+    return subscribe(vpsId, cwd, cb);
+  }, [vpsId, cwd]);
+  const snapshot = useCallback(
+    () => (vpsId && cwd ? entryFor(keyOf(vpsId, cwd)).writeTick : 0),
+    [vpsId, cwd],
+  );
+  return useSyncExternalStore(sub, snapshot, () => 0);
 }
 
 /** The workspace right now, for an event handler (no subscription). */
