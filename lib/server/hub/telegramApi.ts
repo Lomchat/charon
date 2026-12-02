@@ -28,23 +28,40 @@ function describeFetchError(e: any): string {
 // keep this above any long-poll value used by callers.
 export const TG_CALL_TIMEOUT_MS = 15_000;
 
+// A request that died CONNECTING never reached Telegram, so sending it again
+// cannot duplicate a message (§14.134). Anything later (reset mid-request,
+// timeout once sent, an HTTP answer) may have landed: never retried.
+function neverSent(e: any): boolean {
+  const c = e?.cause;
+  if (!c) return false;
+  if (c.code === 'UND_ERR_CONNECT_TIMEOUT') return true;
+  const attempts = Array.isArray(c.errors) && c.errors.length ? c.errors : [c];
+  return attempts.every((a: any) => a?.syscall === 'connect' || a?.syscall === 'getaddrinfo');
+}
+export const TG_CONNECT_RETRY_DELAYS_MS = [1_000, 3_000];
+
 /** One Bot API call; throws on a network failure or `ok:false`. */
 export async function tgPost<T = any>(
   token: string, method: string, body: any, timeoutMs: number = TG_CALL_TIMEOUT_MS,
 ): Promise<T> {
   let res: Response;
-  try {
-    res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch (e: any) {
-    if (e?.name === 'TimeoutError') {
-      throw new Error(`tg ${method}: timed out after ${timeoutMs}ms reaching api.telegram.org`);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      break;
+    } catch (e: any) {
+      if (e?.name === 'TimeoutError') {
+        throw new Error(`tg ${method}: timed out after ${timeoutMs}ms reaching api.telegram.org`);
+      }
+      const delay = TG_CONNECT_RETRY_DELAYS_MS[attempt];
+      if (delay == null || !neverSent(e)) throw new Error(`tg ${method}: ${describeFetchError(e)}`);
+      await new Promise((resolve) => setTimeout(resolve, delay));
     }
-    throw new Error(`tg ${method}: ${describeFetchError(e)}`);
   }
   const data = await res.json();
   if (!data.ok) throw new Error(`tg ${method}: ${data.description ?? 'unknown'}`);

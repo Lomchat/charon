@@ -38,6 +38,11 @@ const path = require('node:path');
 const { WebSocketServer } = require('ws');
 const Database = require('better-sqlite3');
 
+// §14.134: Node gives each address family 250 ms, then ABANDONS it for the
+// next one. On a box without an IPv6 route, one lost SYN to a dual-stack host
+// (api.telegram.org…) fails the whole request. Every outbound fetch reads this.
+require('node:net').setDefaultAutoSelectFamilyAttemptTimeout(2500);
+
 const dev = process.env.NODE_ENV !== 'production';
 const hostname = process.env.HOST || '127.0.0.1';
 const port = parseInt(process.env.PORT || '10556', 10);
