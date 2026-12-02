@@ -2802,7 +2802,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
           onEditHandle={single ? () => setHandleEditor(single) : undefined}
           onColor={(color) => setColor(targets, color)}
           onSleep={sleepTargets.length ? () => runSessionLifecycle('sleep', sleepTargets) : undefined}
-          sleepLabel={sleepTargets.length > 1 ? `💤 Sleep ${sleepTargets.length} sessions` : '💤 Sleep'}
+          sleepLabel={sleepTargets.length > 1 ? `Sleep ${sleepTargets.length} sessions` : 'Sleep'}
           onResume={resumeTargets.length ? () => runSessionLifecycle('resume', resumeTargets) : undefined}
           resumeLabel={resumeTargets.length > 1 ? `Resume ${resumeTargets.length} sessions` : 'Resume'}
           // Every target is on the side the switch shows, so one verb fits

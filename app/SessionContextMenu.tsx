@@ -25,7 +25,7 @@ type Props = {
   onRename?: () => void;
   onEditHandle?: () => void;
   onColor?: (color: RowColor) => void;
-  onSleep?: () => void;             // "💤 Sleep" — for active sessions
+  onSleep?: () => void;             // "Sleep" — for active sessions
                                      // sessions. The caller only passes it
                                      // if the session is in a state where
                                      // "sleep" makes sense (= not already
@@ -47,7 +47,7 @@ export default function SessionContextMenu({
   killDisabledReason, showDelete = true,
   showRename = true, showColor = true,
   onRename, onEditHandle, onColor,
-  onSleep, sleepLabel = '💤 Sleep', onResume, resumeLabel = 'Resume',
+  onSleep, sleepLabel = 'Sleep', onResume, resumeLabel = 'Resume',
   onKill, onHide, hideLabel = 'Hide', onDelete, deleteLabel = 'Delete permanently', onClose,
 }: Props) {
   useEffect(() => {
