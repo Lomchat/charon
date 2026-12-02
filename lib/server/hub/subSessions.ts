@@ -117,20 +117,6 @@ export function spawnLimitError(parentId: string): string | null {
   return null;
 }
 
-/** Whether session `id` sits under `rootId` in the sub-session tree: the
- *  peer messages they trade are agent talk, folded in the parent (§14.93). */
-export function isSubSessionOf(id: string | undefined, rootId: string): boolean {
-  const seen = new Set<string>();
-  let cur: string | null | undefined = id;
-  for (let i = 0; cur && i <= MAX_SUBSESSION_DEPTH && !seen.has(cur); i++) {
-    seen.add(cur);
-    cur = db.select({ p: agentSessions.parentSessionId }).from(agentSessions)
-      .where(eq(agentSessions.id, cur)).get()?.p;
-    if (cur === rootId) return true;
-  }
-  return false;
-}
-
 /** Re-root the children of a deleted session; returns their ids. */
 export function reparentChildren(parentId: string): string[] {
   const ids = db.select({ id: agentSessions.id }).from(agentSessions)

@@ -8,7 +8,7 @@
  * that chat.
  *
  * In memory only, keyed by row id: a reload unfolds everything, but a bubble
- * folded BY DEFAULT (a parent's talk with its sub-sessions, §14.93) folds again.
+ * folded BY DEFAULT (talk between sessions, §14.93) folds again.
  * A streaming bubble has no key (its id changes when it lands), so it cannot fold.
  */
 import { useCallback, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';

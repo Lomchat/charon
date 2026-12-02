@@ -59,8 +59,6 @@ export type Msg = {
   peerPending?: PeerPending | null;
   /** peer_status `replied`: the reply's peer message id (its RECEIVED row). */
   peerReplyId?: string | null;
-  /** external/peer_status: the other side is a sub-session of this one. */
-  subSession?: boolean;
 };
 
 export type PlanStep = { step: string; status: string };

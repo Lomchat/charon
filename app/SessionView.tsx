@@ -108,8 +108,7 @@ import { canCompactSession } from './sessionInsightState';
 import { useSessionContext } from './useSessionContext';
 import HeaderContextGauge from './HeaderContextGauge';
 import { ContextWindowContext, useSessionCacheReading } from './PromptCacheMarks';
-import { peerAssistantReplies, peerSessionTarget, subSessionRowIds } from './peerMessageLinks';
-import { useSubSessionIds } from './charonAgents';
+import { peerAssistantReplies, peerRowIds, peerSessionTarget } from './peerMessageLinks';
 import { attentionForRow } from '@/lib/sessionAttention';
 import { usePeerMessageNavigation } from './usePeerMessageNavigation';
 import { outcome } from './outcome';
@@ -1167,11 +1166,10 @@ export default function SessionView({
   }, []);
   useEffect(() => () => { if (flashTimerRef.current != null) clearTimeout(flashTimerRef.current); flashTimerRef.current = null; }, []);
   const shownRows = detachedRenderable ?? visibleRenderable;
-  // What this session traded with its sub-sessions folds by default (§14.93).
-  const subTree = useSubSessionIds(sessionId);
-  const foldByDefault = useMemo(() => subSessionRowIds(shownRows.map(({ msg }) => msg),
-    detachedRenderable ? NO_REPLIES : peerReplies.replyToById, subTree, siblings),
-  [shownRows, detachedRenderable, peerReplies, subTree, siblings]);
+  // What this session traded with other sessions folds by default (§14.93).
+  const foldByDefault = useMemo(() => peerRowIds(shownRows.map(({ msg }) => msg),
+    detachedRenderable ? NO_REPLIES : peerReplies.replyToById),
+  [shownRows, detachedRenderable, peerReplies]);
   // The conversation map beside the scrollbar: your messages and the final
   // answers (ChatMap.tsx). The live transcript only.
   const mapRows = useMemo((): ChatMapRow[] => (detachedRenderable ? [] : visibleRenderable.flatMap(({ msg }) => {
@@ -2114,7 +2112,7 @@ const MessageHistory = memo(function MessageHistory({
   onPeerRequestHover: (messageId: string | null) => void;
   onPeerRequestJump: (messageId: string) => void;
   peerReplyToById: ReadonlyMap<string, string>;
-  /** Rows traded with a sub-session: folded until opened (§14.93). */
+  /** Rows traded with another session: folded until opened (§14.93). */
   foldByDefault: ReadonlySet<string>;
   /** A persisted user row's fork button (stable). */
   onForkFrom?: (m: Msg) => void;

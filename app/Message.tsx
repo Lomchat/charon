@@ -141,8 +141,8 @@ type Props = {
   onPeerRequestHover?: (messageId: string | null) => void;
   onPeerRequestJump?: (messageId: string) => void;
   peerReplyTo?: string | null;
-  // A message traded with a sub-session of this one (§14.93): agent talk, not
-  // for the reader, folded until opened.
+  // A message traded with another session (§14.93): agent talk, not for the
+  // reader, folded until opened.
   foldsByDefault?: boolean;
   // Set on the ONE bubble that shows the session's unread finish (§14.47):
   // it pulses like the sidebar card — green, red for a failed turn — until

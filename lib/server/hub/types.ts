@@ -194,8 +194,6 @@ export type BridgeEvent =
       fromProvider?: SessionProvider; sourceSessionId?: string;
       messageId?: string; conversationId?: string; replyTo?: string;
       expectsReply?: boolean; rowId?: number;
-      /** The sender is a sub-session of this one: folded by default (§14.93). */
-      subSession?: true;
     }
   | {
       type: 'peer_message_status'; messageId: string; conversationId: string;
@@ -204,8 +202,6 @@ export type BridgeEvent =
       error?: string; replyId?: string; rowId?: number;
       /** Held (§14.93): what the target still waits on. */
       pending?: PeerPending;
-      /** The target is a sub-session of this one: folded by default (§14.93). */
-      subSession?: true;
     }
   // turn_error (agent >= 0.36.0) = typed turn failure off AssistantMessage
   // .error (authentication_failed, billing_error, …). The same fact §14.65

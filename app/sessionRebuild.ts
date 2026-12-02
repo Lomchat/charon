@@ -198,7 +198,6 @@ export function rebuildStateFromMessages(
             messageId: typeof ev.messageId === 'string' ? ev.messageId : null,
             conversationId: typeof ev.conversationId === 'string' ? ev.conversationId : null,
             replyTo: typeof ev.replyTo === 'string' ? ev.replyTo : null,
-            ...(ev.subSession === true ? { subSession: true } : {}),
           });
         }
         if (ev.type === 'peer_message_status' && typeof ev.messageId === 'string') {
@@ -216,10 +215,6 @@ export function rebuildStateFromMessages(
             fromProvider: isSessionProvider(ev.targetProvider) ? ev.targetProvider : null,
             peerPending: asPeerPending(ev.pending),
             ...(typeof ev.replyId === 'string' ? { peerReplyId: ev.replyId } : {}),
-            // A later status keeps the mark (a sub-session deleted since loses it).
-            ...(ev.subSession === true
-              || out.messages[messageIdxByLiveKey.get(`peer:${ev.messageId}`) ?? -1]?.subSession
-              ? { subSession: true } : {}),
           });
         }
       } catch {}

@@ -22,7 +22,7 @@ import {
 import type { PermissionMode } from '@/lib/server/hub/types';
 import type { WorkerEvent, WorkerStatus, AccountUsage, WaitingInput } from '@/lib/server/hub/types';
 import { getAgentClientForVpsId } from './AgentClientPool';
-import { deleteSubtree, handlePeerKillRequest, handlePeerSpawnRequest, isSubSessionOf, wakeForPeerAnswer } from '@/lib/server/hub/subSessions';
+import { deleteSubtree, handlePeerKillRequest, handlePeerSpawnRequest, wakeForPeerAnswer } from '@/lib/server/hub/subSessions';
 import { peerPendingFromWire } from '@/lib/peerPending';
 import type { AgentSessionInfo } from './types';
 import { sendPushToAll } from '@/lib/server/hub/webPush';
@@ -2813,7 +2813,6 @@ export class SessionStream {
           ...(ev.conversation_id ? { conversationId: ev.conversation_id } : {}),
           ...(ev.reply_to ? { replyTo: ev.reply_to } : {}),
           ...(ev.expects_reply !== undefined ? { expectsReply: ev.expects_reply } : {}),
-          ...(isSubSessionOf(ev.source_session_id, this.id) ? { subSession: true as const } : {}),
         };
         this._broadcast(withRowId(payload, this._persist('event', payload)));
         break;
@@ -2854,7 +2853,6 @@ export class SessionStream {
           ...(ev.error ? { error: ev.error } : {}),
           ...(ev.reply_id ? { replyId: ev.reply_id } : {}),
           ...(pending ? { pending } : {}),
-          ...(isSubSessionOf(ev.target_session_id, this.id) ? { subSession: true as const } : {}),
         };
         this._broadcast(withRowId(payload, this._persist('event', payload)));
         break;
