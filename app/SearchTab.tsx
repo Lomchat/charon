@@ -2,10 +2,9 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import type { FsSearchFile, FsSearchMode, FsSearchResponse } from '@/lib/types/api';
-import { openTab as openWorkspaceTab } from './tabStore';
+import { openFileInGroup } from './fileTabs';
 import { FileIcon, IconInsert } from './fileIcons';
 import { IconSearch } from './icons';
-import { revealLine } from './revealLine';
 import { absUnderRoot } from './fileViews';
 import { setPathDrag } from './pathDrag';
 import { workspaceScopeKey } from './workspaceScope';
@@ -16,8 +15,9 @@ type Props = {
   cwd: string | null;
   /** Present exactly when a chat is open — same signal the explorer uses. */
   onInsertPath?: (text: string) => void;
-  /** A hit is about to open as a file tab (grouped by this folder). */
-  onWillOpenFile?: () => void;
+  /** The tab group's folder, when `cwd` is another explorer root: hits open
+   *  in that group (fileTabs.ts). Absent: `cwd`. */
+  group?: string | null;
 };
 
 type Options = {
@@ -63,7 +63,7 @@ const OPTION_HINTS: Record<'case' | 'word' | 'regex', string> = {
   regex: 'Use Regular Expression',
 };
 
-export default function SearchTab({ vpsId, cwd, onInsertPath, onWillOpenFile }: Props) {
+export default function SearchTab({ vpsId, cwd, onInsertPath, group = null }: Props) {
   const memKey = workspaceScopeKey(vpsId, cwd);
   const saved = memory.get(memKey);
 
@@ -184,12 +184,13 @@ export default function SearchTab({ vpsId, cwd, onInsertPath, onWillOpenFile }: 
     if (e.key === 'Enter') { e.preventDefault(); rerun(); }
   }, [rerun]);
 
+  const tabGroup = group ?? cwd;
   const openHit = useCallback((path: string, line: number | null, pin: boolean) => {
-    if (!vpsId || !cwd) return;
-    onWillOpenFile?.();
-    if (line != null) revealLine(vpsId, cwd, path, line);
-    void openWorkspaceTab({ vpsId, path: cwd, kind: 'file', ref: path, pin });
-  }, [vpsId, cwd, onWillOpenFile]);
+    if (!vpsId || !cwd || !tabGroup) return;
+    void openFileInGroup({
+      vpsId, group: tabGroup, abs: absUnderRoot(cwd, path), root: cwd, line: line ?? undefined, pin,
+    });
+  }, [vpsId, cwd, tabGroup]);
 
   const toggleFile = useCallback((path: string) => {
     setCollapsed((prev) => {

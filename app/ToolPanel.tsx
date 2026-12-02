@@ -12,7 +12,7 @@ import GitTab from './GitTab';
 import InsightSection from './InsightSection';
 import TreeTab from './TreeTab';
 import ExplorerRootTabs from './ExplorerRootTabs';
-import { carryExplorerRoots, useExplorerRoots } from './explorerRoots';
+import { useExplorerRoots } from './explorerRoots';
 import SearchTab from './SearchTab';
 import { peekGitWorkspace, useGitDirtyCount, workspaceRepos } from './gitStore';
 import { IconTree } from './fileIcons';
@@ -280,9 +280,10 @@ function ToolPanel({
   // Same poll the chip and the git tab already share — keyed on (vpsId, cwd),
   // so asking for it here costs nothing extra (§14.76).
   // The folder tabs (`explorerRoots.ts`): the workspace's own folder, or
-  // another one of this VPS opened with the strip's ＋. The one shown is THE
-  // folder of the three workspace tabs — explorer, search and git — and of
-  // the git badge, so they always describe the same place.
+  // another one of this VPS opened with the strip's ＋ (or offered by a file
+  // opened from here, `fileTabs.ts`). The one shown is THE folder of the three
+  // workspace tabs — explorer, search and git — and of the git badge, so they
+  // always describe the same place. Files open in THIS group whichever is shown.
   const roots = useExplorerRoots(vpsId, cwd);
   const treeRoot = roots.active ?? cwd;
   /** Elsewhere than the workspace's own folder: what is the SESSION's (its
@@ -294,12 +295,6 @@ function ToolPanel({
   const newSessionIn = useMemo(
     () => (onNewSessionIn && vpsId ? (dir: string) => onNewSessionIn(vpsId, dir) : undefined),
     [onNewSessionIn, vpsId],
-  );
-  // A file from another root opens in that folder's tab group: its panel
-  // inherits these tabs, so the way back to this folder is still one click.
-  const willOpenFile = useMemo(
-    () => (vpsId && cwd && treeRoot && away ? () => carryExplorerRoots(vpsId, cwd, treeRoot) : undefined),
-    [vpsId, cwd, treeRoot, away],
   );
   const rootTabsShown = !!vpsId && !!cwd && (activeTab === 'tree' || activeTab === 'search' || activeTab === 'git');
   // Another folder, another height: start it at its top, not at the scroll
@@ -418,7 +413,7 @@ function ToolPanel({
             onInsertPath={onInsertPath}
             onOpenSession={onOpenSession}
             onNewSessionIn={newSessionIn}
-            onWillOpenFile={willOpenFile}
+            group={cwd}
           />
         )}
         {activeTab === 'search' && (
@@ -427,7 +422,7 @@ function ToolPanel({
             vpsId={vpsId}
             cwd={treeRoot}
             onInsertPath={onInsertPath}
-            onWillOpenFile={willOpenFile}
+            group={cwd}
           />
         )}
         {/* Keep the inspector mounted while another tab is visible. Its four

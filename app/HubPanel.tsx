@@ -77,7 +77,9 @@ import {
 } from './enabledBackends';
 import type { SettingsCategory } from './SettingsModal';
 import SessionErrorBoundary from './SessionErrorBoundary';
-import { revealLine } from './revealLine';
+import { openFileInGroup } from './fileTabs';
+import { dirOf, fileTabAbs, fileTabLocation } from './fileTabRef';
+import { copyText } from './terminalClipboard';
 import { ensureFreshServiceWorker } from './pushClient';
 import { useBrowserNotifications, saveBrowserNotifications, readBrowserNotifications } from './browserNotifications';
 import { playNotificationSound, setNotificationSoundChoice } from './notificationSound';
@@ -351,6 +353,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
     | { kind: 'session'; sessions: SessionListItem[]; x: number; y: number }
     | { kind: 'shell'; shell: ShellListItem; x: number; y: number }
     | { kind: 'install'; install: InstallInfo; x: number; y: number }
+    | { kind: 'file'; abs: string; x: number; y: number }
     | { kind: 'provider'; vps: Vps; provider: AgentKind; x: number; y: number; profile?: AccountProfile }
     | null
   >(null);
@@ -1566,9 +1569,11 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
     } else if (t.kind === 'install') {
       const inst = installs.find((z) => z.id === t.ref);
       if (inst) setCtxMenu({ kind: 'install', install: inst, x, y });
+    } else if (t.kind === 'file') {
+      // Its paths only: closing is the ✕, pinning a double-click, and the
+      // rest of what a file does lives in the tree.
+      setCtxMenu({ kind: 'file', abs: fileTabAbs(t), x, y });
     }
-    // A file tab has no entity menu — closing is the ✕, pinning is a
-    // double-click, and everything else about a file lives in the tree.
   }
 
   /** Reason to disable each of the tab bar's "+ agent" buttons. The shell
@@ -2574,27 +2579,25 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
         <div className={`file-layer${selectedFile ? ' shown' : ''}`}>
           {mountedFiles.map((f) => {
             const on = fileTabKey(f) === selectedFileKey;
+            // A file from outside the group's folder carries its own root (fileTabRef.ts).
+            const at = fileTabLocation(f);
             return (
               <div key={fileTabKey(f)} className={`file-slot${on ? ' on' : ''}`} inert={!on} aria-hidden={!on}>
                 <FileEditor
                   tabId={f.id}
                   vpsId={f.vpsId}
-                  root={f.path}
-                  path={f.ref}
+                  root={at.root}
+                  path={at.path}
                   active={on}
                   // Editing or saving is a real interaction: the tab stops being a
                   // preview so the next file opened here can't evict unsaved work.
                   onInteract={() => { if (!f.pinned) void pinWorkspaceTab(f.id); }}
                   onCloseTab={paneCloser((t) => t.id === f.id)}
-                  // Go-to-definition. The target is an ABSOLUTE path from the language
-                  // server; a tab is (group path, path relative to it), so anything
-                  // outside this group's folder cannot be opened as a tab here.
+                  // Go-to-definition: an ABSOLUTE path from the language server,
+                  // opened in this group wherever it lives (fileTabs.ts). Outside
+                  // the editor's root, its own checkout is offered as a folder tab.
                   onOpenLocation={(abs, line) => {
-                    const base = f.path.replace(/\/+$/, '');
-                    if (abs !== base && !abs.startsWith(base + '/')) return;
-                    const rel = abs.slice(base.length + 1);
-                    revealLine(f.vpsId, f.path, rel, line);
-                    void openWorkspaceTab({ vpsId: f.vpsId, path: f.path, kind: 'file', ref: rel });
+                    void openFileInGroup({ vpsId: f.vpsId, group: f.path, abs, line, root: at.root, offerRoot: true });
                   }}
                 />
               </div>
@@ -2834,6 +2837,25 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
           onKill={() => killShellOne(ctxMenu.shell.id)}
           onClose={() => setCtxMenu(null)}
         />
+      )}
+      {ctxMenu && ctxMenu.kind === 'file' && (
+        <SessionContextMenu
+          title={ctxMenu.abs.slice(ctxMenu.abs.lastIndexOf('/') + 1)}
+          subtitle={ctxMenu.abs}
+          x={ctxMenu.x}
+          y={ctxMenu.y}
+          showRename={false}
+          showColor={false}
+          showDelete={false}
+          onClose={() => setCtxMenu(null)}
+        >
+          <button type="button" onClick={() => { void copyText(dirOf(ctxMenu.abs)); setCtxMenu(null); }}>
+            Copy folder path
+          </button>
+          <button type="button" onClick={() => { void copyText(ctxMenu.abs); setCtxMenu(null); }}>
+            Copy full path
+          </button>
+        </SessionContextMenu>
       )}
       {ctxMenu && ctxMenu.kind === 'install' && (
         <SessionContextMenu

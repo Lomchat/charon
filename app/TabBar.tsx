@@ -9,6 +9,7 @@ import type { Vps, VpsFolder } from '@/lib/db/schema';
 import type { SessionListItem, ShellInfo, InstallInfo, AgentKind, TabDTO } from '@/lib/types/api';
 import { IconTerminal, IconTools } from './icons';
 import { FileIcon } from './fileIcons';
+import { fileTabAbs } from './fileTabRef';
 import { colorToCss } from '@/lib/rowColors';
 import AgentLogo, { agentLogoLabel } from './AgentLogo';
 import { tipAttrs } from './tooltipText';
@@ -155,7 +156,7 @@ export function resolveTabs({
     return {
       ...t, dirty, orphan: false, live: false,
       label: name,
-      title: `${t.path}/${t.ref}${dirty ? '\nunsaved changes' : ''}`,
+      title: `${fileTabAbs(t)}${dirty ? '\nunsaved changes' : ''}`,
       state: 'sleeping',
     };
   });
@@ -514,7 +515,7 @@ export default function TabBar({
                   t.pinned ? null : 'preview tab',
                   t.dirty ? 'unsaved changes' : null,
                 ].filter(Boolean).join(' · '),
-                t.kind === 'file' ? `${t.path}/${t.ref}` : t.kind === 'install' ? null : t.path],
+                t.kind === 'file' ? fileTabAbs(t) : t.kind === 'install' ? null : t.path],
                 actions: [
                   ['Click', 'show'],
                   !t.pinned && ['Double-click', 'keep it open'],

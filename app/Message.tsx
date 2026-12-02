@@ -25,8 +25,7 @@ import type { MessageFileTarget } from './messageLinks';
 import { rehypeTrimBlockEdges } from './rehypeTrimBlockEdges';
 import { hasMathDelimiters, MATH_REMARK_PLUGINS, mathCodeKind } from './markdownMath';
 import MathFormula from './MathFormula';
-import { openTab as openWorkspaceTab } from './tabStore';
-import { revealLine, revealView } from './revealLine';
+import { openFileInGroup } from './fileTabs';
 import type { PeerPending } from '@/lib/peerPending';
 import { splitQuotedLines } from './chatQuote';
 import { FoldEdge, FoldLine, foldRootProps, foldText, textLines, useBubbleFold } from './bubbleFold';
@@ -480,10 +479,12 @@ export function MessageLink({ href, vpsId, cwd, ...props }: React.ComponentProps
   return <a title={`Open ${abs} in the explorer`} {...props} href={href} onClick={(event) => {
     event.preventDefault();
     // A line means the source at that line; a bare file is opened to be READ:
-    // HTML live, Markdown rendered, when the file has such a view.
-    if (file.line) revealLine(file.vpsId, file.root, file.path, file.line);
-    else revealView(file.vpsId, file.root, file.path, 'rendered');
-    void openWorkspaceTab({ vpsId: file.vpsId, path: file.root, kind: 'file', ref: file.path, pin: false });
+    // HTML live, Markdown rendered, when the file has such a view. It opens
+    // in THIS session's tab group, wherever it lives (fileTabs.ts).
+    void openFileInGroup({
+      vpsId: file.vpsId, group: cwd || file.root, abs: `${file.root.replace(/\/$/, '')}/${file.path}`,
+      line: file.line, view: file.line ? undefined : 'rendered', pin: false, offerRoot: !!cwd,
+    });
   }} />;
 }
 

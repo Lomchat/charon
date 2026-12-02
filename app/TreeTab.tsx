@@ -18,8 +18,9 @@ import { fmtSize } from './sessionAttachments';
 import { ago } from './relativeTime';
 import { activityLabel, useFileActivity } from './fileActivityStore';
 import { absUnderRoot } from './fileViews';
-import { openTab as openWorkspaceTab, useTabs } from './tabStore';
-import { revealView } from './revealLine';
+import { useTabs } from './tabStore';
+import { openFileInGroup } from './fileTabs';
+import { fileTabAbs, isOutsideFileTab, relativeTo } from './fileTabRef';
 import {
   FileIcon, IconFolder, IconFolderGit, IconFolderGitOpen,
   IconFilePlus, IconFolderPlus, IconCopy, IconRename, IconDelete, IconInsert, IconSymlink,
@@ -62,8 +63,10 @@ type Props = {
   /** "New Session Here…": the new-session wizard on this VPS and that folder
    *  (absolute). Absent: no such menu entry. */
   onNewSessionIn?: (cwd: string) => void;
-  /** A file of this tree is about to open as a tab (grouped by this root). */
-  onWillOpenFile?: () => void;
+  /** The tab group's folder — the workspace's own, which `cwd` (the folder
+   *  shown) differs from on another explorer root. A file opens in that group
+   *  (fileTabs.ts). Absent: `cwd`. */
+  group?: string | null;
 };
 
 type Menu = { x: number; y: number; row: Row | null; rows: Row[] };
@@ -216,7 +219,7 @@ type PendingUpload = {
  * path, its sha precondition and its conflict handling all live in FileEditor,
  * so there is exactly one place that can modify a file from the browser.
  */
-export default function TreeTab({ vpsId, cwd, sessionId = null, onInsertPath, onOpenSession, onNewSessionIn, onWillOpenFile }: Props) {
+export default function TreeTab({ vpsId, cwd, sessionId = null, onInsertPath, onOpenSession, onNewSessionIn, group = null }: Props) {
   const workspace = useGitWorkspace(vpsId, cwd);
   // Who is reading/writing what on this machine, right now (§14.88).
   const activity = useFileActivity(vpsId);
@@ -246,12 +249,12 @@ export default function TreeTab({ vpsId, cwd, sessionId = null, onInsertPath, on
   // folder); double click keeps it. Same contract as the sidebar. §14.78
   // The explorer is the source's door: the format's default view (the code,
   // for HTML and Markdown), whatever a chat link last rendered (§14.84).
+  // Always in the workspace's tab group, whichever root is shown.
+  const tabGroup = group ?? cwd;
   const openFile = useCallback((rel: string, pin: boolean) => {
-    if (!vpsId || !cwd) return;
-    onWillOpenFile?.();
-    revealView(vpsId, cwd, rel, 'default');
-    void openWorkspaceTab({ vpsId, path: cwd, kind: 'file', ref: rel, pin });
-  }, [vpsId, cwd, onWillOpenFile]);
+    if (!vpsId || !cwd || !tabGroup) return;
+    void openFileInGroup({ vpsId, group: tabGroup, abs: absUnderRoot(cwd, rel), root: cwd, view: 'default', pin });
+  }, [vpsId, cwd, tabGroup]);
   /** path → whether the listing in flight asked for git flags. */
   const inflight = useRef<Map<string, boolean>>(new Map());
   /** Forced re-lists that arrived during a flight: rerun ONCE after it (the
@@ -349,8 +352,10 @@ export default function TreeTab({ vpsId, cwd, sessionId = null, onInsertPath, on
   const activeFile = useMemo(() => {
     const t = tabs.find((x) => x.active);
     if (!t || t.kind !== 'file' || !vpsId || !cwd) return null;
-    return t.vpsId === vpsId && t.path === cwd ? t.ref : null;
-  }, [tabs, vpsId, cwd]);
+    if (t.vpsId !== vpsId || t.path !== tabGroup) return null;
+    // Under the root shown, wherever the group's folder is (fileTabRef.ts).
+    return isOutsideFileTab(t) || t.path !== cwd ? relativeTo(cwd, fileTabAbs(t)) : t.ref;
+  }, [tabs, vpsId, cwd, tabGroup]);
   const revealedRef = useRef<string | null>(null);
   /** Bumped by the header's ⌖: re-open the way to the open file, re-scroll. */
   const [revealNonce, setRevealNonce] = useState(0);

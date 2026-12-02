@@ -7941,6 +7941,7 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
   font: inherit; font-size: 10.5px;
 }
 .tt-root-tab:not(.home) .tt-root-main { padding-right: 2px; }
+.tt-root-tab.temporary .tt-root-name { font-style: italic; opacity: 0.9; }
 .tt-root-main svg { flex: none; width: 12px; height: 12px; }
 .tt-root-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 /* Hidden until hovered or current, like the tab bar's ✕; always shown on

@@ -12,11 +12,16 @@ import { normalizeWorkspacePath, workspaceScopeKey } from './workspaceScope';
  * expansion (`treeExpansion.ts`): a way of browsing, not a workspace fact to
  * publish (§14.78). `active` null = the workspace's own folder.
  *
+ * `temp`: the one TEMPORARY tab — the folder of a file opened from this
+ * workspace but lying outside it (`fileTabs.ts`), offered, never shown on its
+ * own. The next such folder replaces it; showing it, or asking for it with ＋,
+ * keeps it.
+ *
  * Hydration matches `treeHideIgnored.ts`: the server and the first client
  * render show no extra tab, the stored ones arrive after mount.
  */
 
-export type ExplorerRoots = { folders: readonly string[]; active: string | null };
+export type ExplorerRoots = { folders: readonly string[]; active: string | null; temp: string | null };
 
 export const EXPLORER_ROOTS_KEY = 'hub.tree.roots.v1';
 /** Workspaces remembered; the least recently changed is dropped beyond. */
@@ -24,7 +29,7 @@ const MAX_SCOPES = 60;
 /** Tabs per workspace; the oldest goes first. */
 const MAX_FOLDERS = 20;
 const MAX_PATH_LEN = 1024;
-const EMPTY: ExplorerRoots = Object.freeze({ folders: Object.freeze([] as string[]), active: null });
+const EMPTY: ExplorerRoots = Object.freeze({ folders: Object.freeze([] as string[]), active: null, temp: null });
 
 /** Insertion-ordered: the Map is its own LRU. */
 let mem = new Map<string, ExplorerRoots>();
@@ -48,12 +53,14 @@ function clean(path: unknown): string | null {
 
 function sanitize(raw: unknown): ExplorerRoots | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const { folders, active } = raw as { folders?: unknown; active?: unknown };
+  const { folders, active, temp } = raw as { folders?: unknown; active?: unknown; temp?: unknown };
   if (!Array.isArray(folders)) return null;
   const list = [...new Set(folders.map(clean).filter((p): p is string => !!p))].slice(-MAX_FOLDERS);
   if (list.length === 0) return null;
   const on = clean(active);
-  return { folders: list, active: on && list.includes(on) ? on : null };
+  const shown = on && list.includes(on) ? on : null;
+  const offered = clean(temp);
+  return { folders: list, active: shown, temp: offered && offered !== shown && list.includes(offered) ? offered : null };
 }
 
 /** Adopt the stored tabs, once per page and never during render. */
@@ -129,16 +136,29 @@ export function openExplorerRoot(vpsId: string, cwd: string, path: string): void
     return;
   }
   const folders = cur.folders.includes(p) ? cur.folders : [...cur.folders, p].slice(-MAX_FOLDERS);
-  write(scope, { folders, active: p });
+  write(scope, { folders, active: p, temp: cur.temp === p || !folders.includes(cur.temp ?? '') ? null : cur.temp });
 }
 
-/** Show a tab; null = the workspace's own folder. */
+/** Offer `path` as this workspace's temporary tab, WITHOUT showing it: what
+ *  the panel shows stays put. A folder already a tab is left as it is. */
+export function offerExplorerRoot(vpsId: string, cwd: string, path: string): void {
+  const p = clean(path);
+  if (!p) return;
+  const [scope, cur] = current(vpsId, cwd);
+  if (p === normalizeWorkspacePath(cwd) || cur.folders.includes(p)) return;
+  const kept = cur.temp && cur.temp !== cur.active ? cur.folders.filter((f) => f !== cur.temp) : cur.folders;
+  const folders = [...kept, p].slice(-MAX_FOLDERS);
+  write(scope, { folders, active: cur.active && folders.includes(cur.active) ? cur.active : null, temp: p });
+}
+
+/** Show a tab; null = the workspace's own folder. Showing the temporary tab
+ *  keeps it. */
 export function selectExplorerRoot(vpsId: string, cwd: string, path: string | null): void {
   const [scope, cur] = current(vpsId, cwd);
   const p = path == null ? null : clean(path);
   if (p !== null && !cur.folders.includes(p)) return;
   if (cur.active === p) return;
-  write(scope, { ...cur, active: p });
+  write(scope, { ...cur, active: p, temp: cur.temp === p ? null : cur.temp });
 }
 
 /** Close a tab. When it was the one shown, its left neighbour takes over
@@ -149,24 +169,7 @@ export function closeExplorerRoot(vpsId: string, cwd: string, path: string): voi
   if (i < 0) return;
   const folders = cur.folders.filter((f) => f !== path);
   const active = cur.active === path ? (folders[i - 1] ?? null) : cur.active;
-  write(scope, { folders, active });
-}
-
-/**
- * A file opened from another root's tab lands in THAT folder's tab group
- * (§14.78), so the panel beside it is that folder's workspace. Hand it the
- * tabs it came from — the workspace's own folder first — so the trees stay
- * one click apart there too. Never touches what the target shows.
- */
-export function carryExplorerRoots(vpsId: string, from: string, to: string): void {
-  const src = clean(from);
-  const dst = clean(to);
-  if (!src || !dst || src === dst) return;
-  const [, fromCur] = current(vpsId, src);
-  const [toScope, toCur] = current(vpsId, dst);
-  const add = [src, ...fromCur.folders].filter((p) => p !== dst && !toCur.folders.includes(p));
-  if (add.length === 0) return;
-  write(toScope, { folders: [...toCur.folders, ...add].slice(-MAX_FOLDERS), active: toCur.active });
+  write(scope, { folders, active, temp: cur.temp === path ? null : cur.temp });
 }
 
 /**
