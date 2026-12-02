@@ -9465,6 +9465,11 @@ html:not([data-file-icons='mono']) .tt-row:not(.ignored) > .tt-ico.fi { opacity:
 /* A preview is italic — provisional, not broken. */
 .tb-tab.temporary .tb-name { font-style: italic; opacity: 0.9; }
 .tb-tab.orphan .tb-name { opacity: 0.45; text-decoration: line-through; }
+/* The sidebar's colour marker, as a line under the tab. */
+.tb-tab.colored::after {
+  content: ''; position: absolute; left: 7px; right: 7px; bottom: 1px; height: 2px;
+  background: var(--c); pointer-events: none;
+}
 
 /* ── Folded rows, the trail, the scrolling tabs (TabBar § trail) ─────────────
    The ≡ toggle folds rows 1 then 2 into crumbs at the head of the first row

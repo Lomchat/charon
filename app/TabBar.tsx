@@ -9,6 +9,7 @@ import type { Vps, VpsFolder } from '@/lib/db/schema';
 import type { SessionListItem, ShellInfo, InstallInfo, AgentKind, TabDTO } from '@/lib/types/api';
 import { IconTerminal, IconTools } from './icons';
 import { FileIcon } from './fileIcons';
+import { colorToCss } from '@/lib/rowColors';
 import AgentLogo, { agentLogoLabel } from './AgentLogo';
 import { tipAttrs } from './tooltipText';
 import { accountProfileNumber, profileLabel } from '@/lib/accountProfiles';
@@ -79,6 +80,9 @@ export type ResolvedTab = TabDTO & {
   live: boolean;
   /** A hidden session's tab (§14.118): drawn only while hidden ones are shown. */
   hidden?: boolean;
+  /** The session's or shell's colour marker (`lib/rowColors.ts`), the
+   *  sidebar's band: drawn as a line under the tab. */
+  color?: string | null;
 };
 
 type Args = {
@@ -118,7 +122,7 @@ export function resolveTabs({
         : isWaitingAttention(attentionForRow(s)) ? 'waiting'
         : (rowStatus(s) as TabState) ?? 'active';
       return {
-        ...t, dirty, orphan: !s, live: true, hidden: s?.hidden === 1,
+        ...t, dirty, orphan: !s, live: true, hidden: s?.hidden === 1, color: s?.color ?? null,
         label: s?.name || '(unnamed)',
         title: `${s?.name || '(unnamed)'}\n${t.path}`,
         state: STATE_PRIORITY[state] === undefined ? 'active' : state,
@@ -129,7 +133,7 @@ export function resolveTabs({
     if (t.kind === 'shell') {
       const sh = shellById.get(t.ref);
       return {
-        ...t, dirty, orphan: !sh, live: true,
+        ...t, dirty, orphan: !sh, live: true, color: sh?.color ?? null,
         label: sh?.name || 'shell',
         title: `shell\n${t.path}`,
         // Streaming = the sidebar's and the header's "busy", like a session's thinking.
@@ -484,7 +488,8 @@ export default function TabBar({
             key={t.id}
             data-strip-tab={t.id}
             className={`tb-item tb-tab${t.id === activeTabId ? ' selected' : ''}${t.pinned ? '' : ' temporary'}`
-              + ` state-${t.state}${t.orphan ? ' orphan' : ''}`}
+              + ` state-${t.state}${t.orphan ? ' orphan' : ''}${t.color ? ' colored' : ''}`}
+            style={t.color ? { '--c': colorToCss(t.color) } as CSSProperties : undefined}
             onContextMenu={(e) => onTabContext(e, t)}
             // Middle-click closes, like every browser and every IDE. On Linux
             // the default for button 1 is paste-primary-selection, so this has
