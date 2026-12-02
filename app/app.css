@@ -4799,6 +4799,211 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
 .tp-empty { font-style: italic; color: var(--text-muted); padding: 20px; font-size: 12px; text-align: center; }
 .tp-empty-hint { display: inline-block; margin-top: 8px; opacity: 0.75; font-size: 11px; }
 
+/* ── Memory tab: Claude's auto-memory of the project (MemoryTab.tsx) ─────── */
+/* Its dot means NEW (writes not seen yet), not a count: the attention colour
+   with a halo, where the other tabs' dots are the accent. */
+.tp-tabs button.t-memory .badge,
+.tp-tabs button.t-memory:not(.on) .badge {
+  background: var(--attention-strong);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--attention) 35%, transparent);
+}
+.mem-tab { display: flex; flex-direction: column; gap: 12px; }
+.mem-head { display: flex; flex-direction: column; gap: 4px; }
+.mem-title { display: flex; align-items: center; gap: 8px; }
+.mem-project {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--display); font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase;
+  color: var(--text-strong);
+}
+.mem-refresh {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; padding: 0;
+  background: transparent; border: 1px solid transparent; color: var(--text-muted); cursor: pointer;
+}
+.mem-refresh:hover:not(:disabled) { color: var(--accent-strong); border-color: var(--border); }
+.mem-refresh svg { width: 13px; height: 13px; }
+.mem-refresh .spin { animation: rspin 1.4s linear infinite; }
+.mem-dir {
+  text-align: left; background: transparent; border: 0; padding: 0; cursor: pointer;
+  font-family: var(--mono); font-size: 10px; line-height: 1.4; color: var(--info);
+  word-break: break-all;
+}
+.mem-dir:hover { color: var(--accent-strong); }
+.mem-warn {
+  font-size: 11px; line-height: 1.45; color: var(--warning-strong);
+  border-left: 2px solid var(--warning); padding: 4px 8px;
+  background: color-mix(in srgb, var(--warning) 8%, transparent);
+}
+.mem-warn-inline { font-size: 11px; color: var(--warning-strong); }
+.mem-section { display: flex; flex-direction: column; gap: 8px; }
+.mem-h {
+  margin: 0; display: flex; align-items: center; gap: 6px;
+  font-family: var(--display); font-size: 10px; font-weight: normal;
+  letter-spacing: 0.16em; text-transform: uppercase; color: var(--text-muted);
+}
+.mem-n { font-family: var(--mono); font-size: 10px; color: var(--text-faint); letter-spacing: 0; }
+.mem-edit .diff-card { margin-bottom: 0; }
+.mem-edit.fresh .diff-card { border-color: var(--attention); box-shadow: inset 2px 0 0 var(--attention-strong); }
+
+/* The index: how much of it a session reads. */
+.mem-index { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.mem-index-name {
+  background: transparent; border: 0; padding: 0; cursor: pointer;
+  font-family: var(--mono); font-size: 11px; color: var(--text);
+}
+.mem-index-name:hover { color: var(--accent-strong); }
+.mem-meter { display: inline-flex; align-items: center; gap: 6px; }
+.mem-meter-bar { width: 44px; height: 4px; background: var(--bg-inset); border-radius: var(--radius-sm); overflow: hidden; }
+.mem-meter-bar > span {
+  display: block; height: 100%; transform-origin: left center;
+  background: var(--success);
+}
+.mem-meter.near .mem-meter-bar > span { background: var(--warning); }
+.mem-meter.over .mem-meter-bar > span { background: var(--danger); }
+.mem-meter-txt { font-family: var(--mono); font-size: 10px; color: var(--text-muted); }
+.mem-meter.over .mem-meter-txt { color: var(--danger); }
+
+/* Type filter chips; the same hue marks a card's type. */
+.mem-filters { display: flex; flex-wrap: wrap; gap: 4px; }
+.mem-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  background: var(--bg-inset); border: 1px solid var(--border); color: var(--text-muted);
+  font-family: var(--display); font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase;
+  padding: 4px 8px; cursor: pointer; min-height: 26px;
+}
+.mem-chip:hover { color: var(--accent-strong); border-color: var(--accent); }
+.mem-chip.on { color: var(--text-strong); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.mem-type {
+  flex: none; font-family: var(--display); font-size: 8.5px; letter-spacing: 0.12em; text-transform: uppercase;
+  padding: 1px 5px; border: 1px solid currentColor; border-radius: var(--radius-sm);
+}
+.mem-tab .t-user {
+  --mem-hue: var(--info);
+}
+.mem-tab .t-feedback {
+  --mem-hue: var(--attention);
+}
+.mem-tab .t-project {
+  --mem-hue: var(--success);
+}
+.mem-tab .t-reference {
+  --mem-hue: var(--lavender);
+}
+.mem-type.t-user, .mem-type.t-feedback, .mem-type.t-project, .mem-type.t-reference { color: var(--mem-hue); }
+.mem-chip.t-user::before, .mem-chip.t-feedback::before, .mem-chip.t-project::before, .mem-chip.t-reference::before {
+  content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--mem-hue);
+}
+
+/* Note cards: the body opens the file, the foot carries who and what to do. */
+.mem-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.mem-note { position: relative; border: 1px solid var(--border); background: var(--bg); }
+.mem-note.fresh { border-color: var(--attention); box-shadow: inset 2px 0 0 var(--attention-strong); }
+.mem-note-main {
+  display: flex; flex-direction: column; gap: 4px; width: 100%;
+  background: transparent; border: 0; padding: 8px 34px 8px 10px; text-align: left; cursor: pointer; color: inherit;
+}
+.mem-note-main:hover .mem-note-name { color: var(--accent-strong); }
+.mem-note-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.mem-note-name {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--mono); font-size: 11.5px; color: var(--text-strong);
+}
+.mem-note-age { flex: none; font-family: var(--mono); font-size: 10px; color: var(--text-faint); }
+.mem-note-desc {
+  font-size: 12px; line-height: 1.45; color: var(--text-muted);
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.mem-note-foot { display: flex; align-items: center; gap: 8px; padding: 0 10px 7px; margin-top: -3px; }
+.mem-flag {
+  font-family: var(--display); font-size: 8.5px; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--warning-strong);
+}
+.mem-by {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: transparent; border: 0; padding: 0; font-size: 11px; color: var(--text-faint);
+}
+button.mem-by { cursor: pointer; color: var(--info); }
+button.mem-by:hover { color: var(--accent-strong); text-decoration: underline; }
+.mem-forget {
+  position: absolute; top: 4px; right: 4px; display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 24px; padding: 0;
+  background: transparent; border: 1px solid transparent; color: var(--text-faint); cursor: pointer;
+}
+.mem-forget svg { width: 11px; height: 11px; }
+.mem-forget:hover { color: var(--danger); border-color: var(--danger-deep); }
+
+/* Two views: the memory, and this session's writes to it (diffs). */
+.mem-panes { display: flex; border-bottom: 1px solid var(--border); }
+.mem-panes button {
+  position: relative; display: inline-flex; align-items: center; gap: 6px;
+  background: transparent; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px;
+  padding: 6px 12px; cursor: pointer; color: var(--text-muted);
+  font-family: var(--display); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase;
+}
+.mem-panes button:hover { color: var(--accent-strong); }
+.mem-panes button.on { color: var(--text-strong); border-bottom-color: var(--accent); }
+.mem-pane-dot {
+  width: 6px; height: 6px; border-radius: 50%; background: var(--attention-strong);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--attention) 35%, transparent);
+}
+
+/* Search: a field over the notes, a scope switch, hits with their lines. */
+.mem-search { display: flex; flex-direction: column; gap: 6px; }
+.mem-search-field {
+  display: flex; align-items: center; gap: 7px;
+  background: var(--bg-inset); border: 1px solid var(--border); padding: 0 8px; min-height: 30px;
+}
+.mem-search-field:focus-within { border-color: var(--accent); }
+.mem-search-ico { width: 12px; height: 12px; flex: none; color: var(--text-muted); }
+.mem-search-field input {
+  flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; padding: 6px 0;
+  font-family: var(--body); font-size: 12.5px; color: var(--text-strong);
+}
+.mem-search-field input::placeholder { color: var(--text-faint); }
+.mem-scope-switch { display: inline-flex; align-self: flex-start; border: 1px solid var(--border); }
+.mem-scope-switch button {
+  background: transparent; border: 0; padding: 4px 9px; cursor: pointer; color: var(--text-muted);
+  font-family: var(--display); font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase;
+}
+.mem-scope-switch button + button { border-left: 1px solid var(--border); }
+.mem-scope-switch button:hover { color: var(--accent-strong); }
+.mem-scope-switch button.on { color: var(--text-strong); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.mem-results.stale { opacity: 0.6; }
+.mem-results-sum { font-size: 11.5px; color: var(--text-muted); }
+.mem-hit-project {
+  font-family: var(--mono); font-size: 10px; color: var(--info);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mem-hit mark {
+  background: color-mix(in srgb, var(--warning) 45%, transparent); color: var(--text-strong);
+  border-radius: var(--radius-sm); padding: 0 1px;
+}
+.mem-snippets {
+  list-style: none; margin: 0; padding: 0 8px 8px 10px;
+  display: flex; flex-direction: column; gap: 2px;
+}
+.mem-snippets button {
+  display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left;
+  background: transparent; border: 0; border-left: 2px solid var(--border); padding: 3px 6px; cursor: pointer; color: inherit;
+}
+.mem-snippets button:hover { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.mem-snip-line { flex: none; min-width: 22px; text-align: right; font-family: var(--mono); font-size: 10px; color: var(--text-faint); }
+.mem-snip-text { min-width: 0; font-family: var(--mono); font-size: 10.5px; line-height: 1.45; color: var(--text-muted); word-break: break-word; }
+
+/* Instruction files. */
+.mem-rules { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.mem-rules button {
+  display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+  background: var(--bg); border: 1px solid var(--border); padding: 6px 8px; cursor: pointer; color: inherit;
+}
+.mem-rules button:hover { border-color: var(--accent); }
+.mem-scope {
+  flex: none; width: 54px; font-family: var(--display); font-size: 8.5px;
+  letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-muted);
+}
+.mem-rule-path { flex: 1; min-width: 0; font-family: var(--mono); font-size: 10.5px; color: var(--text); word-break: break-all; }
+.mem-off { flex: none; font-size: 10px; font-style: italic; color: var(--text-faint); }
+
 /* ── Files tab: attachments of the session ───────────────────────────────── */
 .files-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .files-list > li {
@@ -7906,7 +8111,7 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
 .tt-tools button.cs-chip:disabled { cursor: default; opacity: 0.4; }
 .tt-tools button.cs-chip:disabled .cs-chip-face { color: var(--text-muted); border-color: var(--border); }
 /* The folder tabs (ExplorerRootTabs): the tab bar's pills one size down,
-   pinned over the explorer, search and git. They scroll sideways rather than
+   pinned over the explorer, memory, search and git. They scroll sideways rather than
    wrap — a wrap would move the whole panel under the pointer. ORANGE while a
    folder other than the workspace's own is shown: everything below is about
    somewhere else. */

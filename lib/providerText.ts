@@ -164,6 +164,15 @@ export const providerText = {
   noEditSnapshots: (kind: Kind) =>
     `${providerName(kind)} reports no per-file snapshots — use the git tab to see this session’s changes`,
 
+  /** The Memory tab (capability `autoMemory`): its tooltip and its states. */
+  memoryTabHint: (kind: Kind) =>
+    `What ${providerName(kind)} remembers of this project, and the CLAUDE.md files it loads`,
+  memoryOff: (kind: Kind) =>
+    `Auto-memory is off for this project: ${providerName(kind)} neither reads nor writes these notes.`,
+  memoryEmpty: (kind: Kind) =>
+    `${providerName(kind)} writes a note here when it learns something worth keeping — or when you tell it to remember.`,
+  memoryForgetEffect: (kind: Kind) => `${providerName(kind)} will no longer recall it.`,
+
   /** A provider with no per-item stop API (§14.91). */
   cannotStopItem: (kind: Kind) =>
     `${providerName(kind)} cannot stop this item on its own — interrupt the turn to stop its work`,

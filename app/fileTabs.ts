@@ -2,8 +2,8 @@
 /**
  * Where a file opens (§14.78).
  *
- * A file opened from INSIDE a tab group — a chat link, another explorer root,
- * go-to-definition — stays in that group: you came from that
+ * A file opened from INSIDE a tab group — a chat link, the memory tab, another
+ * explorer root, go-to-definition — stays in that group: you came from that
  * session, you are still working on it, and the panel beside the file stays
  * that workspace's. Only the global entry points (Ctrl+K, the sidebar) open a
  * file in a group of its own.
@@ -18,6 +18,7 @@ import type { GitWorkspaceResponse } from '@/lib/types/api';
 import { offerExplorerRoot, readExplorerRoots } from './explorerRoots';
 import { dirOf, fileTabLocation, fileTabRef, relativeTo } from './fileTabRef';
 import { peekGitWorkspace, repoForPath } from './gitStore';
+import { isMemoryPath } from './memorySeen';
 import { revealLine, revealView, type FileViewIntent } from './revealLine';
 import { openTab } from './tabStore';
 
@@ -65,7 +66,7 @@ function explorerRootOf(vpsId: string, group: string, abs: string): string | nul
  *
  * `root`: the folder it was found in (an explorer root's tree or search).
  * `offerRoot`: outside the group, offer its root as the explorer's temporary
- * folder tab.
+ * folder tab — not for the agent's memory notes, which the memory tab shows.
  * `line` / `view`: what the editor shows once open (`revealLine.ts`).
  */
 export async function openFileInGroup(opts: {
@@ -82,5 +83,5 @@ export async function openFileInGroup(opts: {
   if (opts.line) revealLine(vpsId, at.root, at.path, opts.line);
   else if (opts.view) revealView(vpsId, at.root, at.path, opts.view);
   void openTab({ vpsId, path: group, kind: 'file', ref, pin: opts.pin });
-  if (outside && opts.offerRoot) offerExplorerRoot(vpsId, group, at.root);
+  if (outside && opts.offerRoot && !isMemoryPath(abs)) offerExplorerRoot(vpsId, group, at.root);
 }

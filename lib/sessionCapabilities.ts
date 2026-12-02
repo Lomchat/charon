@@ -90,7 +90,11 @@ export type SessionCapability =
   | 'sendNow'
   // Past messages edited/deleted in the provider's OWN transcript file, read
   // again on resume (agent history_edit.py, §14.133).
-  | 'historyEdit';
+  | 'historyEdit'
+  // A per-project folder of notes the agent writes itself and reads back in
+  // later sessions (Claude's auto-memory, agent claude_memory.py): the
+  // ToolPanel's Memory tab.
+  | 'autoMemory';
 
 export type SessionCapabilityMap = Readonly<Record<SessionCapability, CapabilityLevel>>;
 
@@ -377,7 +381,7 @@ export const PROVIDERS: Readonly<Record<SessionProvider, ProviderDescriptor>> = 
       safeFileRevert: 'adapted', autoReviewer: 'none', permissionProfiles: 'none',
       apps: 'none', slashCommands: 'native', mcpToggle: 'native', mcpOauth: 'none',
       permissionSuggestions: 'native',
-      goal: 'native', sideQuestion: 'native', sendNow: 'native', historyEdit: 'adapted',
+      goal: 'native', sideQuestion: 'native', sendNow: 'native', historyEdit: 'adapted', autoMemory: 'native',
     },
     // Claude's archive is Charon-side only (capability `adapted`) and its fork
     // anchors are the `cliUuid`s already in our rows — no RPC to name.
@@ -452,7 +456,7 @@ export const PROVIDERS: Readonly<Record<SessionProvider, ProviderDescriptor>> = 
       // Mid-turn input is steered in at once (`turn/steer`): it never waits.
       sendNow: 'none',
       // The rollout is the history a resume rebuilds (agent history_edit.py).
-      historyEdit: 'adapted',
+      historyEdit: 'adapted', autoMemory: 'none',
     },
     nativeRpc: {
       archive: 'codex_archive_thread',
@@ -549,7 +553,7 @@ export const PROVIDERS: Readonly<Record<SessionProvider, ProviderDescriptor>> = 
       // A prompt sent mid-run is steered into it at once.
       sendNow: 'none',
       // Its conversation store is an undocumented binary log.
-      historyEdit: 'none',
+      historyEdit: 'none', autoMemory: 'none',
     },
     nativeRpc: { archive: null, unarchive: null, forkPoints: null },
     deployment: { installPhase: 'install_antigravity', scanRouteDir: 'antigravity', historyIndex: false },
@@ -647,7 +651,7 @@ export const PROVIDERS: Readonly<Record<SessionProvider, ProviderDescriptor>> = 
       // Mid-run input is steered in (`run.steer`) or queued as the next turn.
       sendNow: 'none',
       // The model's context comes from opaque SDK checkpoints.
-      historyEdit: 'none',
+      historyEdit: 'none', autoMemory: 'none',
     },
     nativeRpc: {
       archive: 'cursor_archive_agent',

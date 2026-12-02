@@ -128,6 +128,13 @@ METHODS = {
     "fs_read",
     # Cheap open-editor change token (agent >= 0.28.0). No content transfer.
     "fs_stat",
+    # Claude's auto-memory of a project, for the Memory tab (agent >= 0.163.0,
+    # claude_memory.py): its folder, notes and CLAUDE.md files; forget = delete
+    # one note and its index lines.
+    "claude_memory",
+    "claude_memory_forget",
+    # Words across the notes of one project or of all (agent >= 0.164.0).
+    "claude_memory_search",
     # File viewers (agent >= 0.108.0, filetools.py, CLAUDE.md §14.112): a byte
     # range (logs, past fs_read's cap), read-only SQLite, archives (list, read
     # a member, extract into a NEW sibling folder), conversions browsers cannot

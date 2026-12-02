@@ -1,6 +1,6 @@
 import { workspaceScopeKey } from './workspaceScope';
 
-export type WorkspacePanelTab = 'edits' | 'git' | 'tree' | 'search' | 'files' | 'calls';
+export type WorkspacePanelTab = 'edits' | 'git' | 'tree' | 'memory' | 'search' | 'files' | 'calls';
 
 type SavedPanel = {
   tab: WorkspacePanelTab;

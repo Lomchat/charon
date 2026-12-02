@@ -571,6 +571,10 @@ export type AgentMethodName =
   | 'fs_list'
   | 'fs_read'
   | 'fs_stat'
+  // Claude's auto-memory of a project (agent >= 0.163.0, claude_memory.py).
+  | 'claude_memory'
+  | 'claude_memory_forget'
+  | 'claude_memory_search'
   // File viewers (agent >= 0.108.0, filetools.py, §14.112): byte range,
   // read-only SQLite, archives (extract = a NEW sibling folder), conversions.
   | 'fs_read_range'

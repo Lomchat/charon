@@ -2501,6 +2501,7 @@ class Server:
         "lsp_apply_edit", "lsp_stop",
         "fs_list", "fs_read", "fs_stat", "fs_write", "fs_mkdir", "fs_rename", "fs_symlink", "fs_delete",
         "fs_search", "fs_search_cancel",
+        "claude_memory", "claude_memory_forget", "claude_memory_search",
         "history_index", "history_preview",
         "history_edit_read", "history_edit_apply", "history_edit_finish",
     }) | _FILETOOLS
@@ -2749,6 +2750,17 @@ class Server:
                 _fs_stat, str(params.get("root") or ""), str(params.get("path") or ""),
                 bool(params.get("confine")),
             )
+
+        # Claude's auto-memory of a project (agent >= 0.163.0, claude_memory.py).
+        if method == "claude_memory":
+            from . import claude_memory
+            return await asyncio.to_thread(claude_memory.listing, params)
+        if method == "claude_memory_forget":
+            from . import claude_memory
+            return await asyncio.to_thread(claude_memory.forget, params)
+        if method == "claude_memory_search":
+            from . import claude_memory
+            return await asyncio.to_thread(claude_memory.search, params)
 
         # Session history of this box (agent >= 0.124.0, history.py): the
         # resume modal's cached index and one session's last exchanges.

@@ -21,6 +21,8 @@ import type {
   GitLogResponse, GitShowResponse, FileActivityResponse,
   LspStatusResponse, LspOpenResponse, LspDiagnosticsResponse, LspRequestResponse,
   GitOpResponse, GitMessageResponse, FsListResponse, FsReadResponse, FsStatResponse, FsLivePreviewBody, FsLivePreviewResponse,
+  ClaudeMemoryResponse, ClaudeMemoryForgetBody, ClaudeMemoryForgetResponse,
+  ClaudeMemorySearchResponse, MemorySearchScope,
   FsRangeResponse, FsSqliteBody, FsSqliteResponse, FsArchiveBody, FsArchiveResponse, FsConvertBody, FsConvertResponse,
   FsWriteBody, FsWriteResponse, TabsResponse, TabDTO, OpenTabBody, CloseTabResponse,
   ReorderTabsBody, FsOpBody, FsOpResponse, FsSearchFile, FsSearchQuery, FsSearchResponse, FsSearchStreamLine,
@@ -393,6 +395,15 @@ export const api = {
     send<FsReadResponse>('GET', `/api/vps/${id}/fs/file?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`, undefined, { timeoutMs: 40_000 }),
   statFsFile: (id: string, root: string, path: string) =>
     send<FsStatResponse>('GET', `/api/vps/${id}/fs/file?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}&stat=1`, undefined, { timeoutMs: 15_000 }),
+  // ── Claude's auto-memory of a project (agent >= 0.163.0) ─────────────────
+  claudeMemory: (id: string, cwd: string, sessionId: string | null) =>
+    send<ClaudeMemoryResponse>('GET', `/api/vps/${id}/claude/memory?cwd=${encodeURIComponent(cwd)}${sessionId ? `&session=${encodeURIComponent(sessionId)}` : ''}`, undefined, { timeoutMs: 20_000 }),
+  /** Delete one note and the MEMORY.md lines linking to it. */
+  forgetClaudeMemory: (id: string, body: ClaudeMemoryForgetBody) =>
+    send<ClaudeMemoryForgetResponse>('POST', `/api/vps/${id}/claude/memory`, body, { timeoutMs: 20_000 }),
+  /** Words across this project's notes, or every project's (`all`). */
+  searchClaudeMemory: (id: string, q: { cwd: string; query: string; scope: MemorySearchScope; sessionId: string | null }, signal?: AbortSignal) =>
+    send<ClaudeMemorySearchResponse>('GET', `/api/vps/${id}/claude/memory/search?cwd=${encodeURIComponent(q.cwd)}&q=${encodeURIComponent(q.query)}${q.scope === 'all' ? '&scope=all' : ''}${q.sessionId ? `&session=${encodeURIComponent(q.sessionId)}` : ''}`, undefined, { timeoutMs: 20_000, signal }),
   // ── File viewers' agent RPCs (agent >= 0.108.0, §14.112) ─────────────────
   /** `length` bytes from `offset` (negative = from the end): logs, big files. */
   fsReadRange: (id: string, root: string, path: string, offset: number, length: number) =>

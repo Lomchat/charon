@@ -362,6 +362,25 @@ export const IconDiff = (p: Props) => (
   </svg>
 );
 
+// Brain — the Memory tab (what the agent remembers of a project). Two
+// lobed hemispheres around the fissure, same stroke weight as IconDiff.
+export const IconBrain = (p: Props) => (
+  <svg
+    {...base}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.4}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    {...p}
+  >
+    <path d="M8 3.2v10" />
+    <path d="M8 3.2a2.1 2.1 0 0 0-3.6-.9A2.1 2.1 0 0 0 2.6 4.9a2.3 2.3 0 0 0-.7 3.5 2.3 2.3 0 0 0 1.2 3.4A2.2 2.2 0 0 0 8 13.2" />
+    <path d="M8 3.2a2.1 2.1 0 0 1 3.6-.9 2.1 2.1 0 0 1 1.8 2.6 2.3 2.3 0 0 1 .7 3.5 2.3 2.3 0 0 1-1.2 3.4A2.2 2.2 0 0 1 8 13.2" />
+    <path d="M4.9 6.1c.9-.2 1.8.3 2.1 1.1M11.1 6.1c-.9-.2-1.8.3-2.1 1.1M4.6 9.9c.8.3 1.6.2 2.2-.3M11.4 9.9c-.8.3-1.6.2-2.2-.3" />
+  </svg>
+);
+
 // Sparkle — "draft this with a model". An SVG rather than the ✨ emoji, which
 // renders as tofu in the display/mono stack this UI uses.
 export const IconSparkle = (p: Props) => (

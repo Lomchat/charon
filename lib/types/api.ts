@@ -265,6 +265,111 @@ export type FsStatResponse = FsLinkInfo & {
   version?: string | null;
 };
 
+// ── Claude's auto-memory (agent >= 0.163.0, claude_memory.py) ─────────────
+// GET/POST /api/vps/[id]/claude/memory, the ToolPanel's Memory tab.
+export const MEMORY_NOTE_TYPES = ['user', 'feedback', 'project', 'reference'] as const;
+export type MemoryNoteType = (typeof MEMORY_NOTE_TYPES)[number];
+
+export type MemoryNote = {
+  /** Path relative to the memory folder. */
+  file: string;
+  size: number;
+  /** Epoch seconds. */
+  mtime: number;
+  name: string | null;
+  description: string | null;
+  type: MemoryNoteType | null;
+  /** The body's first words, for a note without a description. */
+  excerpt: string | null;
+  /** MEMORY.md links to it: what the index names is what a session sees. */
+  inIndex: boolean;
+  /** The Charon session that wrote it (frontmatter `originSessionId`). */
+  origin: { sessionId: string; name: string | null } | null;
+};
+
+export type MemoryRuleScope = 'managed' | 'user' | 'project' | 'local';
+/** An instruction file (CLAUDE.md) a session in the folder can load. */
+export type MemoryRule = {
+  scope: MemoryRuleScope;
+  path: string;
+  size: number;
+  mtime: number;
+  /** Whether the session's setting sources load it; null = no session. */
+  loaded: boolean | null;
+};
+
+export type MemoryIndex = {
+  exists: boolean;
+  lines: number;
+  bytes: number;
+  /** The CLI reads this much of it into every session. */
+  maxLines: number;
+  maxBytes: number;
+  /** Notes it links to that are gone. */
+  dangling: string[];
+};
+
+export type ClaudeMemoryResponse =
+  | {
+    ok: true;
+    /** The folder as the CLI spells it (through the account's home). */
+    dir: string;
+    /** The same, resolved: what the tab opens files under. */
+    realDir: string;
+    /** The project it belongs to: git root, else the folder. */
+    project: string;
+    via: string;
+    enabled: boolean;
+    exists: boolean;
+    notes: MemoryNote[];
+    index: MemoryIndex;
+    rules: MemoryRule[];
+    truncated: boolean;
+  }
+  | { ok: false; error: string };
+
+export type ClaudeMemoryForgetBody = { cwd: string; sessionId?: string | null; file: string };
+export type ClaudeMemoryForgetResponse =
+  | { ok: true; removedLines: number }
+  | { ok: false; error: string };
+
+/** GET /api/vps/[id]/claude/memory/search (agent >= 0.164.0): every word of
+ *  the query, any order, case and accents ignored. */
+export type MemorySearchScope = 'project' | 'all';
+export type MemorySearchSnippet = {
+  /** 1-based line in the note. */
+  line: number;
+  text: string;
+  /** Matched spans of `text`, [start, end). */
+  ranges: Array<[number, number]>;
+};
+export type MemorySearchHit = {
+  /** The resolved memory folder holding the note. */
+  dir: string;
+  /** The project that folder belongs to: its path when it still exists. */
+  project: string;
+  /** The folder of the project the tab shows. */
+  current: boolean;
+  file: string;
+  name: string | null;
+  description: string | null;
+  type: MemoryNoteType | null;
+  mtime: number;
+  snippets: MemorySearchSnippet[];
+};
+export type ClaudeMemorySearchResponse =
+  | {
+    ok: true;
+    scope: MemorySearchScope;
+    hits: MemorySearchHit[];
+    /** Notes read and memory folders walked. */
+    scanned: number;
+    folders: number;
+    /** A bound stopped it (files, time or hits). */
+    truncated: boolean;
+  }
+  | { ok: false; error: string };
+
 // ── File viewers' agent RPCs (agent >= 0.108.0, §14.112) ──────────────────
 /** Why a viewer RPC said no: an old agent, a missing tool on the VPS, … */
 export type FsToolReason =
