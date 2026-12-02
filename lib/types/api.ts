@@ -899,6 +899,9 @@ export type CreateVpsPathBody = {
   vpsId: string;
   path: string;
   label?: string | null;
+  /** The new-session rule: must exist or miss only its last component, which
+   *  is created; the row stores the resolved path. */
+  create?: boolean;
 };
 export type UpdateVpsPathBody = { path?: string; label?: string | null };
 

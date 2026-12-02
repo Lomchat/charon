@@ -558,6 +558,18 @@
   opacity: 0.3;
   cursor: not-allowed;
 }
+/* What adding the typed path will do (created / refused), under the inputs. */
+.dv-add-status {
+  padding: 0 0 2px 26px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.dv-add-status.is-error { color: var(--danger); }
+/* Saved paths reorder by drag (DataModal § SortableVpsCard). */
+.dv-path-row.is-movable { cursor: grab; }
+.dv-path-row.is-movable input { cursor: text; }
+.dv-path-row[data-over="before"] { box-shadow: inset 0 2px 0 var(--accent-strong); }
+.dv-path-row[data-over="after"] { box-shadow: inset 0 -2px 0 var(--accent-strong); }
 
 /* ── Color stripe on the left of rows (sessions and shells) ─────────────── */
 /* The --row-color variable is set inline by the component (transparent by default).

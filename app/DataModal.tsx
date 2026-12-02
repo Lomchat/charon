@@ -9,6 +9,9 @@ import { pickVpsRuntimeFields } from '@/lib/vpsRuntimeFields';
 import type { Vps, VpsFolder, VpsPath } from '@/lib/db/schema';
 import { diagnoseVps, VpsHealthChips, type VpsFixAction } from './vpsHealth';
 import { useSearchAutoFocus, useVpsSearch } from './vpsSearch';
+import { compareVpsPaths, PathInput, type KnownPath } from './PathChooser';
+import { useReorder } from './useReorder';
+import { useLatest } from './useStable';
 import {
   DndContext,
   DragOverlay,
@@ -71,6 +74,14 @@ type Props = {
 
 const DEFAULT_FOLDER_ID = 'default';
 
+/** A VPS's "add a path" form: kept here, above the cards, so a collapsed card
+ *  keeps what was typed. `error` = the last add's refusal. */
+type PathForm = { path: string; label: string; busy?: boolean; error?: string | null };
+const EMPTY_PATH_FORM: PathForm = { path: '', label: '' };
+/** The add-path input suggests directories only: the saved ones are listed
+ *  right above it. A constant: `known` is an effect dependency. */
+const NO_KNOWN_PATHS: KnownPath[] = [];
+
 // Drag-and-drop identifiers: we encode the type so we can distinguish a
 // drop on a VPS card (= adjacent insertion) from a drop on a folder's zone
 // (= append). We use the prefixes `folder:<id>` and `vps:<id>`.
@@ -107,6 +118,7 @@ export default function DataModal({
   const [vpsList, setVpsList] = useState<Vps[]>(initialVps);
   const [folders, setFolders] = useState<VpsFolder[]>(initialFolders);
   const [paths, setPaths] = useState<VpsPath[]>(initialPaths);
+  const pathsRef = useLatest(paths);
   const [err, setErr] = useState<string | null>(null);
   const [addVpsOpen, setAddVpsOpen] = useState(false);
   const [addFolderOpen, setAddFolderOpen] = useState(false);
@@ -117,7 +129,7 @@ export default function DataModal({
   const search = useVpsSearch(query, paths);
   const searchRef = useSearchAutoFocus<HTMLInputElement>();
   // Per-VPS inline form state for adding a path
-  const [pathInputs, setPathInputs] = useState<Record<string, { path: string; label: string }>>({});
+  const [pathInputs, setPathInputs] = useState<Record<string, PathForm>>({});
   // Current drag-and-drop ID (for DragOverlay)
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
   // Folders collapsed in THIS modal (local, UI-only — does not touch the
@@ -344,21 +356,44 @@ export default function DataModal({
   }
 
   // ─── Paths CRUD ──────────────────────────────────────
+  // The new-session rule (`create`): the folder must exist or miss only its
+  // last component, which the VPS then creates; the row keeps the resolved
+  // path. A refusal stays on the form, under the input.
   async function addPath(vpsId: string) {
-    setErr(null);
-    const form = pathInputs[vpsId] ?? { path: '', label: '' };
-    if (!form.path.trim()) { setErr('path required'); return; }
+    const form = pathInputs[vpsId] ?? EMPTY_PATH_FORM;
+    if (form.busy) return;
+    if (!form.path.trim()) { patchPathForm(vpsId, { error: 'enter a path' }); return; }
+    patchPathForm(vpsId, { busy: true, error: null });
     try {
       const row = await api.createVpsPath({
-        vpsId, path: form.path.trim(), label: form.label.trim() || null,
+        vpsId, path: form.path.trim(), label: form.label.trim() || null, create: true,
       });
-      const next = paths.some((p) => p.id === row.id)
-        ? paths.map((p) => (p.id === row.id ? row : p))
-        : [...paths, row];
-      setPaths(next);
-      notify(undefined, undefined, next);
-      setPathInputs((prev) => ({ ...prev, [vpsId]: { path: '', label: '' } }));
-    } catch (e: any) { setErr(e?.message ?? String(e)); }
+      const cur = pathsRef.current;   // the list as it is NOW, after the ssh check
+      const next = cur.some((p) => p.id === row.id)
+        ? cur.map((p) => (p.id === row.id ? row : p))
+        : [...cur, row];
+      setPaths(next); notify(undefined, undefined, next);
+      setPathInputs((prev) => ({ ...prev, [vpsId]: EMPTY_PATH_FORM }));
+    } catch (e: any) {
+      patchPathForm(vpsId, { busy: false, error: e?.message ?? String(e) });
+    }
+  }
+  // Full order of one VPS's paths (§14.80), optimistic: a refusal puts the
+  // previous order back.
+  async function reorderPaths(vpsId: string, ids: number[]) {
+    const before = paths;
+    const rank = new Map(ids.map((id, i) => [id, i]));
+    const next = paths.map((p) => (p.vpsId === vpsId && rank.has(p.id) ? { ...p, position: rank.get(p.id)! } : p));
+    setPaths(next); notify(undefined, undefined, next);
+    try {
+      const rows = await api.reorderVpsPaths(vpsId, ids);
+      const byId = new Map(rows.map((r) => [r.id, r]));
+      const merged = pathsRef.current.map((p) => byId.get(p.id) ?? p);
+      setPaths(merged); notify(undefined, undefined, merged);
+    } catch (e: any) {
+      setPaths(before); notify(undefined, undefined, before);
+      setErr(e?.message ?? String(e));
+    }
   }
   async function deletePath(id: number) {
     try {
@@ -374,11 +409,11 @@ export default function DataModal({
       setPaths(next); notify(undefined, undefined, next);
     } catch (e: any) { setErr(e?.message ?? String(e)); }
   }
+  function patchPathForm(vpsId: string, patch: Partial<PathForm>) {
+    setPathInputs((prev) => ({ ...prev, [vpsId]: { ...(prev[vpsId] ?? EMPTY_PATH_FORM), ...patch } }));
+  }
   function setPathInput(vpsId: string, field: 'path' | 'label', value: string) {
-    setPathInputs((prev) => ({
-      ...prev,
-      [vpsId]: { path: prev[vpsId]?.path ?? '', label: prev[vpsId]?.label ?? '', [field]: value },
-    }));
+    patchPathForm(vpsId, { [field]: value, error: null });
   }
 
   // ─── Move a VPS to another folder (via select) ──────────────────────
@@ -670,6 +705,7 @@ export default function DataModal({
                   onDeletePath={(id) => deletePath(id)}
                   onUpdatePathLabel={(id, label) => updatePathLabel(id, label)}
                   onSetPathInput={setPathInput}
+                  onReorderPaths={reorderPaths}
                 />
               ))}
             </SortableContext>
@@ -699,6 +735,7 @@ export default function DataModal({
                 onDeletePath={(id) => deletePath(id)}
                 onUpdatePathLabel={(id, label) => updatePathLabel(id, label)}
                 onSetPathInput={setPathInput}
+                onReorderPaths={reorderPaths}
               />
             )}
           </div>
@@ -730,7 +767,7 @@ function SortableFolder({
   folder, vps, totalVps, dragDisabled, allFolders, paths, pathInputs, collapsed, onToggleCollapsed,
   onRename, onDelete,
   onFixVps, healthOpts, onLogin, onSettingScope, onDeleteVps, onRenameVps, onChangeVpsFolder,
-  onAddPath, onDeletePath, onUpdatePathLabel, onSetPathInput,
+  onAddPath, onDeletePath, onUpdatePathLabel, onSetPathInput, onReorderPaths,
 }: {
   folder: VpsFolder;
   vps: Vps[];
@@ -739,7 +776,7 @@ function SortableFolder({
   dragDisabled: boolean;
   allFolders: VpsFolder[];
   paths: VpsPath[];
-  pathInputs: Record<string, { path: string; label: string }>;
+  pathInputs: Record<string, PathForm>;
   collapsed: boolean;
   onToggleCollapsed: () => void;
   onRename: (name: string) => Promise<boolean>;
@@ -755,6 +792,7 @@ function SortableFolder({
   onDeletePath: (id: number) => void;
   onUpdatePathLabel: (id: number, label: string) => void;
   onSetPathInput: (vpsId: string, field: 'path' | 'label', value: string) => void;
+  onReorderPaths: (vpsId: string, ids: number[]) => void;
 }) {
   const {
     attributes,
@@ -814,7 +852,7 @@ function SortableFolder({
                 dragDisabled={dragDisabled}
                 allFolders={allFolders}
                 paths={paths}
-                pathInput={pathInputs[v.id] ?? { path: '', label: '' }}
+                pathInput={pathInputs[v.id] ?? EMPTY_PATH_FORM}
                 onFix={(action) => onFixVps(v, action)}
                 healthOpts={healthOpts}
                 onLogin={() => onLogin(v)}
@@ -826,6 +864,7 @@ function SortableFolder({
                 onDeletePath={onDeletePath}
                 onUpdatePathLabel={onUpdatePathLabel}
                 onSetPathInput={(field, value) => onSetPathInput(v.id, field, value)}
+                onReorderPaths={(ids) => onReorderPaths(v.id, ids)}
               />
             ))}
           </SortableContext>
@@ -903,7 +942,7 @@ function RenameInput({ className, initial, onSubmit, title, ariaLabel, maxLength
 function StaticFolder({
   folder, vps, totalVps, dragDisabled, allFolders, paths, pathInputs, collapsed, onToggleCollapsed,
   onFixVps, healthOpts, onLogin, onSettingScope, onDeleteVps, onRenameVps, onChangeVpsFolder,
-  onAddPath, onDeletePath, onUpdatePathLabel, onSetPathInput,
+  onAddPath, onDeletePath, onUpdatePathLabel, onSetPathInput, onReorderPaths,
 }: {
   folder: VpsFolder;
   vps: Vps[];
@@ -911,7 +950,7 @@ function StaticFolder({
   dragDisabled: boolean;
   allFolders: VpsFolder[];
   paths: VpsPath[];
-  pathInputs: Record<string, { path: string; label: string }>;
+  pathInputs: Record<string, PathForm>;
   collapsed: boolean;
   onToggleCollapsed: () => void;
   onFixVps: (v: Vps, action: VpsFixAction) => void;
@@ -925,6 +964,7 @@ function StaticFolder({
   onDeletePath: (id: number) => void;
   onUpdatePathLabel: (id: number, label: string) => void;
   onSetPathInput: (vpsId: string, field: 'path' | 'label', value: string) => void;
+  onReorderPaths: (vpsId: string, ids: number[]) => void;
 }) {
   // The body is droppable so we can drop VPSes into it at drag-end.
   const { setNodeRef: setBodyRef } = useDroppable({ id: folderDropZoneId(folder.id), disabled: dragDisabled });
@@ -960,7 +1000,7 @@ function StaticFolder({
               dragDisabled={dragDisabled}
               allFolders={allFolders}
               paths={paths}
-              pathInput={pathInputs[v.id] ?? { path: '', label: '' }}
+              pathInput={pathInputs[v.id] ?? EMPTY_PATH_FORM}
               onFix={(action) => onFixVps(v, action)}
               healthOpts={healthOpts}
               onLogin={() => onLogin(v)}
@@ -972,6 +1012,7 @@ function StaticFolder({
               onDeletePath={onDeletePath}
               onUpdatePathLabel={onUpdatePathLabel}
               onSetPathInput={(field, value) => onSetPathInput(v.id, field, value)}
+              onReorderPaths={(ids) => onReorderPaths(v.id, ids)}
             />
           ))}
         </SortableContext>
@@ -982,6 +1023,30 @@ function StaticFolder({
 }
 
 // ─────────────────────────────────────────────────────────────
+/** What adding this path will do, as the new-session wizard says it: nothing
+ *  to say when the folder exists, "created" when only its last component is
+ *  missing, else why it cannot be used. Read-only check, debounced. */
+function usePathPreview(vpsId: string, path: string): { err: boolean; text: string } | null {
+  const typed = path.trim();
+  const key = `${vpsId}:${typed}`;
+  const [result, setResult] = useState<{ key: string; value: { err: boolean; text: string } | null } | null>(null);
+  useEffect(() => {
+    if (!typed) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      api.checkSessionPath(vpsId, typed)
+        .then((r) => {
+          if (cancelled) return;
+          setResult({ key, value: !r.ok ? { err: true, text: r.error }
+            : r.exists ? null : { err: false, text: 'This folder will be created.' } });
+        })
+        .catch(() => { if (!cancelled) setResult({ key, value: { err: true, text: 'The folder could not be checked on the VPS.' } }); });
+    }, 350);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [vpsId, typed, key]);
+  return typed && result?.key === key ? result.value : null;
+}
+
 // SortableVpsCard: a draggable VPS card. The drag is triggered by the
 // handle (⋮⋮) so the inputs/buttons remain clickable without risk of
 // misinterpretation.
@@ -989,13 +1054,13 @@ function StaticFolder({
 function SortableVpsCard({
   v, dragDisabled, allFolders, paths, pathInput,
   onFix, healthOpts, onLogin, onSettingScope, onDelete, onRename, onChangeFolder,
-  onAddPath, onDeletePath, onUpdatePathLabel, onSetPathInput,
+  onAddPath, onDeletePath, onUpdatePathLabel, onSetPathInput, onReorderPaths,
 }: {
   v: Vps;
   dragDisabled: boolean;
   allFolders: VpsFolder[];
   paths: VpsPath[];
-  pathInput: { path: string; label: string };
+  pathInput: PathForm;
   onFix: (action: VpsFixAction) => void;
   healthOpts: HealthOpts;
   onLogin: () => void;
@@ -1007,6 +1072,7 @@ function SortableVpsCard({
   onDeletePath: (id: number) => void;
   onUpdatePathLabel: (id: number, label: string) => void;
   onSetPathInput: (field: 'path' | 'label', value: string) => void;
+  onReorderPaths: (ids: number[]) => void;
 }) {
   const {
     attributes, listeners, setNodeRef, transform, transition, isDragging,
@@ -1020,8 +1086,13 @@ function SortableVpsCard({
   // state — stays draggable while collapsed (the handle remains).
   const [collapsed, setCollapsed] = useState(false);
   const status = (v as any).agentStatus ?? 'unknown';
-  const vpsPathsRows = paths.filter((p) => p.vpsId === v.id)
-    .sort((a, b) => (a.label ?? a.path).localeCompare(b.label ?? b.path));
+  const vpsPathsRows = paths.filter((p) => p.vpsId === v.id).sort(compareVpsPaths);
+  // Paths reorder by drag (HTML5, beside the cards' dnd-kit handle): the row
+  // drags, its label input selects text (`onPointerDownCapture` below).
+  const pathDnd = useReorder(vpsPathsRows.map((p) => String(p.id)),
+    (ordered) => onReorderPaths(ordered.map(Number)), { axis: 'y' });
+  const pathsMovable = vpsPathsRows.length > 1;
+  const preview = usePathPreview(v.id, pathInput.path);
   // Full 4-axis health (ssh / agent / claude / codex) — replaces the old
   // single "agent ok/missing/error" badge which couldn't say WHY a VPS was
   // unusable. Each broken chip carries its OWN fix button right next to it
@@ -1094,7 +1165,12 @@ function SortableVpsCard({
           <div className="dv-empty">no paths registered for this VPS</div>
         )}
         {vpsPathsRows.map((p) => (
-          <div key={p.id} className="dv-path-row">
+          <div key={p.id} className={`dv-path-row${pathsMovable ? ' is-movable' : ''}`}
+            {...(pathsMovable ? pathDnd.itemProps(String(p.id)) : {})}
+            onPointerDownCapture={pathsMovable ? (e) => {
+              e.currentTarget.draggable = !(e.target as Element).closest('input, button');
+            } : undefined}
+          >
             <span className="dv-path-glyph">▤</span>
             <input
               className="dv-path-label"
@@ -1121,20 +1197,30 @@ function SortableVpsCard({
             onKeyDown={(e) => { if (e.key === 'Enter') onAddPath(); }}
             onPointerDown={(e) => e.stopPropagation()}
           />
-          <input
+          <PathInput
             className="dv-add-path-input"
-            placeholder="/srv/foo"
+            ariaLabel="path to add"
+            vpsId={v.id}
+            known={NO_KNOWN_PATHS}
+            placeholder="/srv/foo  (type / to browse)"
             value={pathInput.path}
-            onChange={(e) => onSetPathInput('path', e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') onAddPath(); }}
+            onChange={(value) => onSetPathInput('path', value)}
+            onSubmit={onAddPath}
+            disabled={!!pathInput.busy}
+            error={pathInput.error}
             onPointerDown={(e) => e.stopPropagation()}
           />
           <button
             className="dv-add-btn"
             onClick={onAddPath}
-            disabled={!pathInput.path.trim()}
-          >add</button>
+            disabled={!pathInput.path.trim() || !!pathInput.busy}
+          >{pathInput.busy ? '…' : 'add'}</button>
         </div>
+        {(pathInput.error || preview) && (
+          <div className={`dv-add-status${pathInput.error || preview?.err ? ' is-error' : ''}`} role="status">
+            {pathInput.error ? `⚠ ${pathInput.error}` : preview?.text}
+          </div>
+        )}
       </div>
       )}
     </section>

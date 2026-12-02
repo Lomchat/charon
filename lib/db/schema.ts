@@ -197,6 +197,9 @@ export const vpsPaths = sqliteTable('vps_paths', {
   vpsId: text('vps_id').notNull().references(() => vps.id, { onDelete: 'cascade' }),
   path: text('path').notNull(),
   label: text('label'),
+  // Order inside a VPS (drag-and-drop in DataModal), then label. 0 for every
+  // pre-existing row: they keep their alphabetical order until one is dragged.
+  position: integer('position').notNull().default(0),
   createdAt: integer('created_at').notNull().default(sql`(unixepoch())`)
 }, (t) => [
   // Sidebar groupings: GET /api/vps-paths filtered by vpsId.

@@ -519,6 +519,8 @@ export const api = {
     send<VpsPath[]>('GET', '/api/vps-paths'),
   createVpsPath: (data: CreateVpsPathBody) =>
     send<VpsPath>('POST', '/api/vps-paths', data),
+  reorderVpsPaths: (vpsId: string, ids: number[]) =>
+    send<VpsPath[]>('POST', '/api/vps-paths/reorder', { vpsId, ids }),
   updateVpsPath: (id: number, data: UpdateVpsPathBody) =>
     send<VpsPath>('PATCH', `/api/vps-paths/${id}`, data),
   deleteVpsPath: (id: number) =>

@@ -1,0 +1,1 @@
+ALTER TABLE `vps_paths` ADD `position` integer DEFAULT 0 NOT NULL;

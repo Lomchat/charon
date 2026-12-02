@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '@/lib/api';
@@ -12,7 +12,8 @@ import type { Vps, VpsPath } from '@/lib/db/schema';
  * component for every place that asks for a folder — the new-session wizard's
  * path step and the explorer's "open a folder" — so they complete, drill down
  * and answer the keyboard the same way. The caller owns the value and decides
- * what a chosen or submitted path means (existence checks, errors).
+ * what a chosen or submitted path means (existence checks, errors). The input
+ * alone, with its suggestions, is `PathInput` (the VPS modal's "add a path").
  */
 
 export type KnownPath = { label: string; path: string };
@@ -21,13 +22,20 @@ function basename(p: string): string {
   return p.split('/').filter(Boolean).pop() || '(root)';
 }
 
-/** The VPS's known folders (its saved paths, plus its default), by label. */
+/** A VPS's saved paths in their order: the dragged one (`position`), then
+ *  by label — the only order while none was ever dragged. */
+export function compareVpsPaths(a: VpsPath, b: VpsPath): number {
+  return (a.position ?? 0) - (b.position ?? 0)
+    || (a.label || basename(a.path)).localeCompare(b.label || basename(b.path));
+}
+
+/** The VPS's known folders (its saved paths, plus its default), in order. */
 export function knownPathsFor(vps: Vps | null, vpsPaths: VpsPath[]): KnownPath[] {
   if (!vps) return [];
   const rows = vpsPaths
     .filter((p) => p.vpsId === vps.id)
-    .map((p) => ({ label: p.label || basename(p.path), path: p.path }))
-    .sort((a, b) => a.label.localeCompare(b.label));
+    .sort(compareVpsPaths)
+    .map((p) => ({ label: p.label || basename(p.path), path: p.path }));
   const dp = (vps as any).defaultPath as string | null | undefined;
   if (dp && !rows.some((r) => r.path === dp)) rows.unshift({ label: 'default', path: dp });
   return rows;
@@ -66,13 +74,111 @@ export default function PathChooser({
   busy = false, submitLabel = 'Use ›', placeholder = '/custom/path…  (type / to browse the server)',
   status, statusError = false, note = null, error = null,
 }: Props) {
+  const rowRef = useRef<HTMLDivElement | null>(null);  // input + button: the suggestions' anchor
+  const inputHandle = useRef<PathInputHandle | null>(null);
+
+  return (
+    <>
+      <div className="wiz-label">{label}</div>
+      <div className="wiz-pick-list">
+        {leading}
+        {known.map((p) => (
+          // A <div>, not a <button>: the row hosts the nested ⧉
+          // copy-to-input button (nested <button> is invalid HTML).
+          <div key={p.path} className="wiz-pick" role="button" tabIndex={0}
+            onClick={() => onChoose(p.path)}
+            onKeyDown={(e) => { if (e.key === 'Enter') onChoose(p.path); }}
+          >
+            <span className="wiz-pick-glyph">▤</span>
+            <span className="wiz-pick-main">
+              <span className="wiz-pick-name">{p.label}</span>
+              <span className="wiz-pick-sub mono">{p.path}</span>
+            </span>
+            <button type="button" className="wiz-pick-copy"
+              title="copy this path into the input (edit before use)"
+              onClick={(e) => { e.stopPropagation(); inputHandle.current?.fill(p.path.endsWith('/') ? p.path : p.path + '/'); }}
+            >⧉</button>
+            <span className="wiz-pick-go">›</span>
+          </div>
+        ))}
+      </div>
+      <div className="wiz-custom" ref={rowRef}>
+        <PathInput
+          vpsId={vpsId}
+          known={known}
+          value={value}
+          onChange={onChange}
+          onSubmit={onSubmit}
+          anchor={rowRef}
+          handle={inputHandle}
+          placeholder={placeholder}
+          disabled={busy}
+          eager
+          note={note}
+          error={error}
+        />
+        <button className="wiz-btn primary" onClick={onSubmit} disabled={busy}>
+          {busy ? '…' : submitLabel}
+        </button>
+      </div>
+      <div className={`wiz-status${statusError ? ' is-error' : ''}`} role="status">{status}</div>
+    </>
+  );
+}
+
+export type PathInputHandle = {
+  /** Put a path in the input and keep typing deeper into it. */
+  fill: (path: string) => void;
+};
+
+type PathInputProps = {
+  vpsId: string;
+  /** Saved folders, suggested (★) above the real directories. */
+  known: KnownPath[];
+  value: string;
+  onChange: (value: string) => void;
+  /** Enter with no suggestion highlighted. */
+  onSubmit: () => void;
+  /** What the suggestions float under, as wide as it (default: the input). */
+  anchor?: RefObject<HTMLElement | null>;
+  handle?: RefObject<PathInputHandle | null>;
+  className?: string;
+  placeholder?: string;
+  disabled?: boolean;
+  /** The only path input on screen: focused on open (fine pointers) and `/`
+   *  listed at once. Otherwise `/` is listed on the first focus. */
+  eager?: boolean;
+  /** A verdict shown on top of the suggestions, which cover what is under. */
+  note?: { err: boolean; text: string } | null;
+  /** A new error shuts the suggestions so it can be read (an arrow key
+   *  reopens them). */
+  error?: string | null;
+  onPointerDown?: (e: React.PointerEvent<HTMLInputElement>) => void;
+  ariaLabel?: string;
+};
+
+function prefetch(vpsId: string, dir: string, cache: Map<string, string[]>, inflight: Set<string>) {
+  const key = `${vpsId}:${dir}`;
+  if (cache.has(key) || inflight.has(key)) return;
+  inflight.add(key);
+  api.listVpsDirs(vpsId, dir)
+    .then((r) => { if (r.ok) cache.set(key, r.dirs ?? []); })
+    .catch(() => {})
+    .finally(() => inflight.delete(key));
+}
+
+/** A path input that completes against the VPS: known paths when nothing
+ *  like a path is typed, else the real subdirectories of the typed dir. */
+export function PathInput({
+  vpsId, known, value, onChange, onSubmit, anchor, handle, className, placeholder,
+  disabled = false, eager = false, note = null, error = null, onPointerDown, ariaLabel,
+}: PathInputProps) {
   const [sug, setSug] = useState<Suggestion[]>([]);
   const [sugOpen, setSugOpen] = useState(false);
   const [sugIdx, setSugIdx] = useState(-1);
   const [sugLoading, setSugLoading] = useState(false); // ssh listing in flight (or debounce-pending)
   const [sugNote, setSugNote] = useState<string | null>(null); // "no match" / failure hint
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const rowRef = useRef<HTMLDivElement | null>(null);  // input + button: the suggestions' anchor
   const sugListRef = useRef<HTMLDivElement | null>(null);
   const dirCacheRef = useRef(new Map<string, string[]>());  // `${vpsId}:${dir}` → subdirs
   const prefetchingRef = useRef(new Set<string>());
@@ -127,16 +233,18 @@ export default function PathChooser({
     return () => clearTimeout(t);
   }, [value, vpsId, known]);
 
-  // Warm-up: pre-list '/' in the background. This opens the per-VPS
-  // persistent SSH master server-side (the expensive part) so the first real
-  // keystroke listing returns fast, and pre-caches the root dir.
+  // Pre-list a dir in the background — by the time it is reached, the
+  // drill-down composes straight from cache.
+  const prefetchDir = (p: string) => prefetch(vpsId, p, dirCacheRef.current, prefetchingRef.current);
+
+  // Warm-up: pre-list '/'. This opens the per-VPS persistent SSH master
+  // server-side (the expensive part) so the first real keystroke listing
+  // returns fast, and pre-caches the root dir. Eager inputs do it on mount;
+  // the others on their first focus (a modal listing several VPSes must not
+  // reach every one of them on open).
   useEffect(() => {
-    const key = `${vpsId}:/`;
-    if (dirCacheRef.current.has(key)) return;
-    api.listVpsDirs(vpsId, '/')
-      .then((r) => { if (r.ok) dirCacheRef.current.set(key, r.dirs ?? []); })
-      .catch(() => {});
-  }, [vpsId]);
+    if (eager) prefetch(vpsId, '/', dirCacheRef.current, prefetchingRef.current);
+  }, [vpsId, eager]);
 
   // Keyboard-usable the moment it opens: with nothing focused Enter did
   // nothing at all. The dropdown stays SHUT: the known paths are already
@@ -144,26 +252,14 @@ export default function PathChooser({
   // a glitch. Coarse pointers are skipped (a phone keyboard would hide the
   // list).
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (!eager || typeof window === 'undefined') return;
     if (window.matchMedia?.('(pointer: coarse)').matches) return;
     const id = requestAnimationFrame(() => {
       inputRef.current?.focus();
       setSugOpen(false);   // batched with the focus handler's auto-open
     });
     return () => cancelAnimationFrame(id);
-  }, []);
-
-  // Pre-list a suggested dir while the user hovers/highlights it — by the
-  // time they click, the drill-down composes straight from cache.
-  function prefetchDir(p: string) {
-    const key = `${vpsId}:${p}`;
-    if (dirCacheRef.current.has(key) || prefetchingRef.current.has(key)) return;
-    prefetchingRef.current.add(key);
-    api.listVpsDirs(vpsId, p)
-      .then((r) => { if (r.ok) dirCacheRef.current.set(key, r.dirs ?? []); })
-      .catch(() => {})
-      .finally(() => prefetchingRef.current.delete(key));
-  }
+  }, [eager]);
 
   // Keep the highlighted suggestion visible while arrowing through the list
   // (+ prefetch it so Enter drills down instantly).
@@ -194,6 +290,7 @@ export default function PathChooser({
     setSugOpen(true);
     focusAtEnd(p);
   }
+  useImperativeHandle(handle, () => ({ fill }));
 
   useEffect(() => { if (error) setSugOpen(false); }, [error]);
   const sugShown = sugOpen && (sug.length > 0 || sugLoading || !!sugNote);
@@ -226,48 +323,22 @@ export default function PathChooser({
 
   return (
     <>
-      <div className="wiz-label">{label}</div>
-      <div className="wiz-pick-list">
-        {leading}
-        {known.map((p) => (
-          // A <div>, not a <button>: the row hosts the nested ⧉
-          // copy-to-input button (nested <button> is invalid HTML).
-          <div key={p.path} className="wiz-pick" role="button" tabIndex={0}
-            onClick={() => onChoose(p.path)}
-            onKeyDown={(e) => { if (e.key === 'Enter') onChoose(p.path); }}
-          >
-            <span className="wiz-pick-glyph">▤</span>
-            <span className="wiz-pick-main">
-              <span className="wiz-pick-name">{p.label}</span>
-              <span className="wiz-pick-sub mono">{p.path}</span>
-            </span>
-            <button type="button" className="wiz-pick-copy"
-              title="copy this path into the input (edit before use)"
-              onClick={(e) => { e.stopPropagation(); fill(p.path.endsWith('/') ? p.path : p.path + '/'); }}
-            >⧉</button>
-            <span className="wiz-pick-go">›</span>
-          </div>
-        ))}
-      </div>
-      <div className="wiz-custom" ref={rowRef}>
-        <input
-          ref={inputRef}
-          placeholder={placeholder}
-          value={value}
-          disabled={busy}
-          onChange={(e) => { onChange(e.target.value); setSugOpen(true); }}
-          onFocus={() => setSugOpen(true)}
-          onBlur={() => setTimeout(() => setSugOpen(false), 120)}
-          onKeyDown={onKeyDown}
-          autoCapitalize="off" autoCorrect="off" spellCheck={false}
-        />
-        <button className="wiz-btn primary" onClick={onSubmit} disabled={busy}>
-          {busy ? '…' : submitLabel}
-        </button>
-      </div>
-      <div className={`wiz-status${statusError ? ' is-error' : ''}`} role="status">{status}</div>
+      <input
+        ref={inputRef}
+        className={className}
+        placeholder={placeholder}
+        aria-label={ariaLabel}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => { onChange(e.target.value); setSugOpen(true); }}
+        onFocus={() => { setSugOpen(true); prefetchDir('/'); }}
+        onBlur={() => setTimeout(() => setSugOpen(false), 120)}
+        onKeyDown={onKeyDown}
+        onPointerDown={onPointerDown}
+        autoCapitalize="off" autoCorrect="off" spellCheck={false}
+      />
       {sugShown && (
-        <FloatingSuggestions anchor={rowRef}>
+        <FloatingSuggestions anchor={anchor ?? inputRef}>
           {note && <div className={`wiz-sug-status${note.err ? ' is-error' : ''}`}>{note.text}</div>}
           <div className="wiz-sug-items" ref={sugListRef}>
             {sug.map((s, i) => (
