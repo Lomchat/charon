@@ -33,6 +33,7 @@ from .fsnav import (
     fs_delete as _fs_delete,
     fs_search as _fs_search,
 )
+from .fsusage import fs_usage as _fs_usage
 from .lsp import (
     lsp_status as _lsp_status,
     lsp_open as _lsp_open,
@@ -2500,7 +2501,7 @@ class Server:
         "lsp_status", "lsp_open", "lsp_close", "lsp_diagnostics", "lsp_request",
         "lsp_apply_edit", "lsp_stop",
         "fs_list", "fs_read", "fs_stat", "fs_write", "fs_mkdir", "fs_rename", "fs_symlink", "fs_delete",
-        "fs_search", "fs_search_cancel",
+        "fs_search", "fs_search_cancel", "fs_usage",
         "claude_memory", "claude_memory_forget", "claude_memory_search",
         "history_index", "history_preview",
         "history_edit_read", "history_edit_apply", "history_edit_finish",
@@ -2737,6 +2738,13 @@ class Server:
                 _fs_list, str(params.get("root") or ""), str(params.get("path") or ""),
                 bool(params.get("with_git")), int(params.get("offset") or 0),
                 int(limit) if isinstance(limit, (int, float)) and limit > 0 else None,
+            )
+
+        if method == "fs_usage":
+            # A bounded walk (fsusage.py): seconds of IO, off the event loop,
+            # two at a time per agent.
+            return await asyncio.to_thread(
+                _fs_usage, str(params.get("root") or ""), str(params.get("path") or ""),
             )
 
         if method == "fs_read":

@@ -237,6 +237,63 @@ export type FsListResponse = {
   nextOffset?: number;
 };
 
+/**
+ * One node of a disk-usage tree (agent `fs_usage`, fsusage.py, §14.136).
+ * Short keys: an answer carries thousands. No `n` = the remainder of a
+ * folder's children (`r` entries folded together).
+ */
+export type FsUsageNode = {
+  n?: string;
+  /** Apparent bytes. */
+  s: number;
+  /** Allocated bytes (on disk). */
+  a: number;
+  /** Files under it (a file: absent = 1). */
+  f?: number;
+  /** 1 = folder. */
+  d?: 1;
+  /** 1 = symlink (never followed). */
+  l?: 1;
+  /** 1 = folder of another filesystem (a mount). */
+  x?: 1;
+  /** Children, largest first; a remainder node last. */
+  c?: FsUsageNode[];
+  /** 1 = a folder whose children were cut: scan it to open it. */
+  m?: 1;
+  /** Entries folded into this remainder. */
+  r?: number;
+};
+
+export type FsUsageResponse = {
+  ok: boolean;
+  error?: string;
+  /** Agent too old to measure (no `fs_usage`). */
+  unsupported?: boolean;
+  /** The folder measured, relative to the root ('' = the root). */
+  path?: string;
+  size?: number;
+  alloc?: number;
+  files?: number;
+  dirs?: number;
+  tree?: FsUsageNode;
+  /** Largest files, `p` relative to the folder measured. */
+  topFiles?: { p: string; s: number }[];
+  /** By extension, largest first; `e: null` = the rest (`r` extensions). */
+  exts?: { e: string | null; s: number; n: number; r?: number }[];
+  /** A bound cut the walk: sizes are lower bounds. */
+  partial?: boolean;
+  partialReason?: 'time' | 'entries' | 'error';
+  /** The node cap cut nodes of 1 MiB or more; every node above
+   *  `completeAbove` bytes is still in `tree`. */
+  capped?: boolean;
+  completeAbove?: number;
+  /** Worker processes the walk used (0 = the agent alone). */
+  workers?: number;
+  errors?: number;
+  skippedMounts?: number;
+  elapsedMs?: number;
+};
+
 export type FsReadResponse = FsLinkInfo & {
   ok: boolean;
   error?: string;

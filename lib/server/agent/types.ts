@@ -598,6 +598,9 @@ export type AgentMethodName =
   // cancel method stops a search a newer one replaced.
   | 'fs_search'
   | 'fs_search_cancel'
+  // Disk usage of one folder (agent >= 0.165.0, fsusage.py): total, largest
+  // branches, files and extensions, one bounded walk. cf. CLAUDE.md §14.136.
+  | 'fs_usage'
   // Source control for the hub's git panel (agent >= 0.24.0, git.py). Scoped
   // to the repo containing a cwd, NOT to a session. No ssh fallback exists on
   // purpose - duplicating the porcelain-v2 parser hub-side is the real cost,

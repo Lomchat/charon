@@ -163,6 +163,10 @@ METHODS = {
     # hit, because a silently truncated search reads as an empty one.
     "fs_search",
     "fs_search_cancel",
+    # Disk usage of one folder (agent >= 0.165.0, fsusage.py): its total, its
+    # largest branches, files and extensions in one bounded walk - the
+    # explorer's size line and its disk-usage map.
+    "fs_usage",
     # Source control for the hub's git panel (agent >= 0.24.0, git.py). Scoped
     # to the repo containing a path, not to a session - the hub polls
     # git_status while a session is on screen, so it rides the persistent pipe

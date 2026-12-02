@@ -7,6 +7,7 @@ import {
   workspaceRepoDirs, workspaceRepos,
 } from './gitStore';
 import HistoryModal from './HistoryModal';
+import DiskUsageModal, { DiskUsageLine } from './DiskUsageModal';
 import {
   IconArrowClockwise, IconArrowsCollapse, IconBoxArrowUpRight, IconClockHistory, IconCrosshair,
   IconDownload, IconEye, IconEyeSlash, IconGithub, IconUpload,
@@ -289,6 +290,8 @@ export default function TreeTab({ vpsId, cwd, sessionId = null, onInsertPath, on
   }, [selectionScope]);
   // File history — the repo that owns the file is resolved from the workspace.
   const [history, setHistory] = useState<{ path: string; repo: string | null } | null>(null);
+  // Disk usage map of a folder (relative path, '' = the root), §14.136.
+  const [usagePath, setUsagePath] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   // Row being dragged, for the dimmed styling only — the payload itself rides
   // in the dataTransfer, so nothing here is load-bearing for the drop.
@@ -1263,6 +1266,17 @@ export default function TreeTab({ vpsId, cwd, sessionId = null, onInsertPath, on
                 ? `${menu.rows.length} items selected`
                 : menu.row ? menu.row.name : (cwd.split('/').filter(Boolean).pop() ?? cwd)}</span>
             </div>
+            {/* Its size, under the name: a folder's starts a walk now, so the
+                map one click away usually opens on its answer. */}
+            {menu.rows.length <= 1 && (
+              <DiskUsageLine
+                vpsId={vpsId}
+                root={cwd}
+                path={menu.row?.path ?? ''}
+                file={menu.row && !menu.row.dir ? menu.row.entry : null}
+                onOpen={() => { setUsagePath(menu.row?.path ?? ''); setMenu(null); }}
+              />
+            )}
             {/* The instruction-file bridge is exceptional and intentionally
                 first: it appears only on the one row it can act on, in its own
                 section rather than buried among ordinary rename/delete ops. */}
@@ -1720,6 +1734,15 @@ export default function TreeTab({ vpsId, cwd, sessionId = null, onInsertPath, on
         />
       )}
 
+      {usagePath !== null && (
+        <DiskUsageModal
+          vpsId={vpsId}
+          root={cwd}
+          path={usagePath}
+          onClose={() => setUsagePath(null)}
+          onOpenFile={(rel) => { setUsagePath(null); openFile(rel, true); }}
+        />
+      )}
       {history && (
         <HistoryModal
           vpsId={vpsId!}

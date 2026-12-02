@@ -20,7 +20,7 @@ import type {
   GitBranchesResponse, GitCheckoutBody, GitCheckoutResponse,
   GitLogResponse, GitShowResponse, FileActivityResponse,
   LspStatusResponse, LspOpenResponse, LspDiagnosticsResponse, LspRequestResponse,
-  GitOpResponse, GitMessageResponse, FsListResponse, FsReadResponse, FsStatResponse, FsLivePreviewBody, FsLivePreviewResponse,
+  GitOpResponse, GitMessageResponse, FsListResponse, FsUsageResponse, FsReadResponse, FsStatResponse, FsLivePreviewBody, FsLivePreviewResponse,
   ClaudeMemoryResponse, ClaudeMemoryForgetBody, ClaudeMemoryForgetResponse,
   ClaudeMemorySearchResponse, MemorySearchScope,
   FsRangeResponse, FsSqliteBody, FsSqliteResponse, FsArchiveBody, FsArchiveResponse, FsConvertBody, FsConvertResponse,
@@ -348,6 +348,9 @@ export const api = {
   // call — the tree expands lazily.
   listFsTree: (id: string, root: string, path: string, withGit: boolean, page?: { offset: number; limit: number }) =>
     send<FsListResponse>('GET', `/api/vps/${id}/fs/list?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}${withGit ? '&git=1' : ''}${page ? `&offset=${page.offset}&limit=${page.limit}` : ''}`, undefined, { timeoutMs: 20_000 }),
+  // Disk usage of one folder (§14.136): a bounded walk on the agent.
+  fsUsage: (id: string, root: string, path: string) =>
+    send<FsUsageResponse>('GET', `/api/vps/${id}/fs/usage?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`, undefined, { timeoutMs: 160_000 }),
   writeFsFile: (id: string, body: FsWriteBody) =>
     send<FsWriteResponse>('POST', `/api/vps/${id}/fs/write`, body, { timeoutMs: 60_000 }),
   fsOp: (id: string, body: FsOpBody) =>

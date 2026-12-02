@@ -70,6 +70,8 @@ def main(argv: list[str] | None = None) -> int:
     # ── Shell holder mode (>= 0.10.0) ──
     # A detached per-shell process owning the PTY + bash so the shell
     # survives agent restarts. Spawned BY the agent, never by hand.
+    p.add_argument("--usage-worker", action="store_true",
+                   help="internal: walk disk-usage batches read from stdin (fsusage.py)")
     p.add_argument("--runtime", metavar="GENERATION", default=None,
                    help="internal: run as the detached session runtime of a generation")
     p.add_argument("--shell-holder", metavar="SHELL_ID", default=None,
@@ -79,6 +81,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--cols", type=int, default=120, help="holder: initial cols")
     p.add_argument("--rows", type=int, default=32, help="holder: initial rows")
     args = p.parse_args(argv)
+
+    if args.usage_worker:
+        from .fsusage import worker_main
+        return worker_main()
 
     state_dir = _default_state_dir()
     socket_path = args.socket or _default_socket(state_dir)
