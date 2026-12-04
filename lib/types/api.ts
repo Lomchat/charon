@@ -1597,7 +1597,7 @@ export type AgentSessionDetailResponse = {
   // tool_result/user_question/exit_plan_request/thinking) + all the
   // edit_snapshot and event entries in the same ID range (cf. backend
   // loadMessageWindow). Sorted asc by id.
-  messages: Array<AgentSessionMessage & { peerReplyTo?: string }>;
+  messages: AgentSessionMessage[];
   // True if there are CHAT messages even older than `oldestChatId`.
   // Used by the client to decide whether to enable scroll-up loadMore.
   hasMore: boolean;
@@ -1720,7 +1720,7 @@ export type AgentSessionToolCallsResponse = {
 // loadMore response (GET ...?before=<id>): LEAN — exactly these fields; the
 // session-wide envelope belongs to the window GET.
 export type AgentSessionMessageWindow = {
-  messages: Array<AgentSessionMessage & { peerReplyTo?: string }>;
+  messages: AgentSessionMessage[];
   hasMore: boolean;
   oldestChatId: number | null;
   /** `?around=` / `?after=` pages only: more rows toward the live end, and

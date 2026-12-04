@@ -1079,6 +1079,16 @@ class Server:
             "conversation_id": row.get("conversation_id"),
             "expects_reply": False,
         })
+        # The target's transcript marks what left: its latest answer is the
+        # reply, the only one of its messages the source receives (§14.93).
+        if isinstance(target_id, str):
+            self._emit({
+                "event": "peer_reply_sent",
+                "session_id": target_id,
+                "reply_to": message_id,
+                "message_id": row["reply_id"],
+                "to": row.get("source_handle"),
+            })
         await self._save_state_now()
         self._schedule_peer_reply_injection(message_id)
 
@@ -1291,7 +1301,14 @@ class Server:
                 metrics = session._throughput_metrics = TurnThroughput()
             metrics.observe(payload, time.monotonic())
         if event_name == "stop":
-            # A shared turn's finish is its opener's (the hub notifies it).
+            # A shared turn's finish is its opener's (the hub notifies it), and
+            # so is every later turn of a request it held: the work it waits
+            # on is that opener's too (§14.93).
+            peer_row = self.peer_messages.get(peer_request_id) if peer_request_id else None
+            if peer_row is not None and peer_shared:
+                peer_row["shared_turn"] = True
+            elif peer_row is not None and peer_row.get("shared_turn"):
+                peer_shared = True
             payload["peer_request_id"] = None if peer_shared else (peer_request_id or None)
         is_shell = event_name.startswith("shell_")
         # TRANSIENT shell events are broadcast live (+ fanned to watchers) but
@@ -2158,6 +2175,8 @@ class Server:
             "message_id": message_id,
             "conversation_id": conversation_id,
             "expects_reply": expects_reply,
+            # Read inside a turn someone else opened: it opens none (§14.93).
+            **({"mid_turn": True} if row.get("delivered_mid_turn") else {}),
         })
         self._emit_peer_status(row)
         self._arm_peer_timeout(message_id)

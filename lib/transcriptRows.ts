@@ -96,6 +96,7 @@ export const FRAME_SNAPSHOT_CLASS: Record<KnownFrameType, SnapshotClass> = {
   side_answer: 'durable',
   external_message: 'durable',
   peer_message_status: 'durable',
+  peer_reply_sent: 'durable',        // `peer_reply_to` (the column, written before the publish)
   plan_update: 'durable',
   bg_task: 'durable',
   edit_snapshot: 'durable',

@@ -61,6 +61,8 @@ export const publicMessageColumns = {
   turnUsageJson: sessionMessages.turnUsageJson,
   // Set once the history editor changed this row (§14.133): "edited".
   editedAt: sessionMessages.editedAt,
+  // The peer request this row was sent to as its reply (§14.93).
+  peerReplyTo: sessionMessages.peerReplyTo,
   createdAt: sessionMessages.createdAt,
 };
 
@@ -98,7 +100,7 @@ function latestSnapshotMetadata(sessionId: string): AgentSessionMessage[] {
           truncated: r.truncated === 1, content: null, contentStripped: true,
         }),
         model: null, assistantFinal: null, seq: null, tsMs: r.tsMs, cliUuid: null, turnUsageJson: null,
-        editedAt: null, createdAt: r.createdAt,
+        editedAt: null, peerReplyTo: null, createdAt: r.createdAt,
       } as AgentSessionMessage);
     }
   }
@@ -115,7 +117,7 @@ function sortMessages(rows: AgentSessionMessage[]): AgentSessionMessage[] {
 // index (idx_…_session_chrono_id), so a `?before=` page walked down from the
 // session's NEWEST row to the cursor (cost grew with page depth) and the
 // window query scanned the whole session — or, under production statistics,
-// split into MULTI-INDEX OR + TEMP B-TREE. Same rule as peerReplyContext.ts.
+// split into MULTI-INDEX OR + TEMP B-TREE.
 function beforeKey(key: Key): SQL {
   return and(
     lte(orderTs, key.ts),

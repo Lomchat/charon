@@ -108,7 +108,7 @@ import { canCompactSession } from './sessionInsightState';
 import { useSessionContext } from './useSessionContext';
 import HeaderContextGauge from './HeaderContextGauge';
 import { ContextWindowContext, useSessionCacheReading } from './PromptCacheMarks';
-import { peerAssistantReplies, peerRowIds, peerSessionTarget } from './peerMessageLinks';
+import { peerRequestTurns, peerRowIds, peerSessionTarget } from './peerMessageLinks';
 import { attentionForRow } from '@/lib/sessionAttention';
 import { usePeerMessageNavigation } from './usePeerMessageNavigation';
 import { outcome } from './outcome';
@@ -249,7 +249,7 @@ function rowFor(rows: readonly { msg: Msg; attached?: Msg }[], id: string): stri
   return rows.find((e) => e.msg.id === id)?.msg.id ?? rows.find((e) => e.attached?.id === id)?.msg.id ?? null;
 }
 
-const NO_REPLIES: ReadonlyMap<string, string> = new Map();
+const NO_TURNS: ReadonlyMap<string, string> = new Map();
 
 /** Pair tool_use ↔ tool_result for inline rendering: a result whose call is
  *  in the list rides on it (`attached`), the others stand alone. */
@@ -791,7 +791,7 @@ export default function SessionView({
   const chatBodyRef = useRef<HTMLDivElement | null>(null);
   // The transcript's mounted window (chatWindow.ts): its navigation.
   const chatWindowRef = useRef<ChatWindowController | null>(null);
-  const peerReplies = useMemo(() => peerAssistantReplies(messages), [messages]);
+  const peerTurns = useMemo(() => peerRequestTurns(messages), [messages]);
   // A target row may be loaded but not mounted (the window): found by data,
   // then mounted before the DOM lookup.
   const revealRow = useCallback((key: string) => chatWindowRef.current?.scrollToKey(key) ?? false, []);
@@ -1168,8 +1168,8 @@ export default function SessionView({
   const shownRows = detachedRenderable ?? visibleRenderable;
   // What this session traded with other sessions folds by default (§14.93).
   const foldByDefault = useMemo(() => peerRowIds(shownRows.map(({ msg }) => msg),
-    detachedRenderable ? NO_REPLIES : peerReplies.replyToById),
-  [shownRows, detachedRenderable, peerReplies]);
+    detachedRenderable ? NO_TURNS : peerTurns),
+  [shownRows, detachedRenderable, peerTurns]);
   // The conversation map beside the scrollbar: your messages and the final
   // answers (ChatMap.tsx). The live transcript only.
   const mapRows = useMemo((): ChatMapRow[] => (detachedRenderable ? [] : visibleRenderable.flatMap(({ msg }) => {
@@ -1703,7 +1703,7 @@ export default function SessionView({
                   scrollerRef={chatBodyRef} windowRef={chatWindowRef} followNewest={false} onResize={onChatResize}
                   siblings={siblings} onOpenPeerSession={onOpenSession}
                   onPeerRequestHover={hoverRequest} onPeerRequestJump={jumpToRequest}
-                  peerReplyToById={NO_REPLIES} foldByDefault={foldByDefault}
+                  foldByDefault={foldByDefault}
                   onForkFrom={openForkFrom}
                   renderable={detachedRenderable}
                   liveRow={null}
@@ -1741,13 +1741,13 @@ export default function SessionView({
                 {liveMessage?.id === '__streaming' && (
                   <Message m={{ ...liveMessage, model: effectiveModel }} streaming kind={sessionKind}
                     substitutedFor={substitute ? model : null}
-                    peerReplyTo={peerReplies.streamingReplyTo} onPeerRequestHover={hoverRequest} onPeerRequestJump={jumpToRequest} />
+                    onPeerRequestHover={hoverRequest} onPeerRequestJump={jumpToRequest} />
                 )}
                 <MessageHistory key="live"
                   scrollerRef={chatBodyRef} windowRef={chatWindowRef} onResize={onChatResize}
                   siblings={siblings} onOpenPeerSession={onOpenSession}
                   onPeerRequestHover={hoverRequest} onPeerRequestJump={jumpToRequest}
-                  peerReplyToById={peerReplies.replyToById} foldByDefault={foldByDefault}
+                  foldByDefault={foldByDefault}
                   onForkFrom={openForkFrom}
                   renderable={visibleRenderable}
                   liveRow={liveMessage?.id === '__streaming' ? null : liveMessage}
@@ -2062,7 +2062,7 @@ export default function SessionView({
 const MessageHistory = memo(function MessageHistory({
   renderable, kind, vpsId, cwd, onReauth, authMsgId, continuableMsgId, schedulableMsgId, onContinue, onScheduleResume, onCancelScheduledResume, turnInFlight,
   limitMsgId, currentAccount, onContinueWithAccount, finishMsgId, finishCue,
-  siblings, onOpenPeerSession, onPeerRequestHover, onPeerRequestJump, peerReplyToById, foldByDefault, onForkFrom,
+  siblings, onOpenPeerSession, onPeerRequestHover, onPeerRequestJump, foldByDefault, onForkFrom,
   liveRow, substitute, selectedModel, scrollerRef, windowRef, followNewest = true, onResize,
 }: {
   /** False for a window around a search hit: pages loaded toward the live
@@ -2111,7 +2111,6 @@ const MessageHistory = memo(function MessageHistory({
   onOpenPeerSession?: (sessionId: string) => void;
   onPeerRequestHover: (messageId: string | null) => void;
   onPeerRequestJump: (messageId: string) => void;
-  peerReplyToById: ReadonlyMap<string, string>;
   /** Rows traded with another session: folded until opened (§14.93). */
   foldByDefault: ReadonlySet<string>;
   /** A persisted user row's fork button (stable). */
@@ -2145,7 +2144,6 @@ const MessageHistory = memo(function MessageHistory({
       orphaned={msg.role === 'tool_use' && !attached && !turnInFlight}
       peerSessionId={peerSessionTarget(msg, siblings)} onOpenPeerSession={onOpenPeerSession}
       onPeerRequestHover={onPeerRequestHover} onPeerRequestJump={onPeerRequestJump}
-      peerReplyTo={peerReplyToById.get(msg.id)}
       foldsByDefault={foldByDefault.has(msg.id)}
       finishCue={msg.id === finishMsgId ? finishCue : null}
       onForkFrom={msg.role === 'user' && /^m\d+$/.test(msg.id) ? onForkFrom : undefined}

@@ -1,0 +1,1 @@
+ALTER TABLE `session_messages` ADD `peer_reply_to` text;

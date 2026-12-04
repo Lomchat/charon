@@ -638,7 +638,7 @@ describe('compaction keeps every rendering', () => {
     try {
       h.exec("DELETE FROM sqlite_stat1 WHERE tbl = 'session_messages'");
       const ins = h.prepare("INSERT INTO sqlite_stat1 (tbl, idx, stat) VALUES ('session_messages', ?, ?)");
-      // Production values (read-only copy of its sqlite_stat1, as in peerReplyContext.test.ts).
+      // Production values (a read-only copy of its sqlite_stat1).
       for (const [idx, stat] of [
         ['idx_session_messages_session_chrono_id', '347576 11986 1 1'],
         ['idx_session_messages_snapshot_lookup', '347576 11986 2159 96 53 1'],

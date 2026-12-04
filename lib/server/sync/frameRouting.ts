@@ -151,6 +151,7 @@ export const FRAME_CLASS: Record<KnownFrameType, FrameClass> = {
   side_answer: FOCUSED,
   external_message: FOCUSED,
   peer_message_status: FOCUSED,
+  peer_reply_sent: FOCUSED,
   user_echo: FOCUSED,
   blocking_error: FOCUSED,
   scheduled_resume: FOCUSED,

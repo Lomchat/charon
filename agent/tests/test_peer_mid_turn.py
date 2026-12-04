@@ -76,6 +76,46 @@ class PeerMidTurnTestCase(unittest.TestCase):
             self.assertIsNone(stop["peer_request_id"])
             self.assertFalse([k for p in wire for k in p if k.startswith("_peer")])
 
+    def test_a_request_held_behind_the_humans_work_never_owns_its_finish(self):
+        """Read mid-turn, held by a task that turn started: the later turns
+        stay the human's (the hub announces their finish), and the target's
+        transcript marks the one answer that left."""
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            server = Server(socket_path=base / "agent.sock", state_path=base / "state.json")
+            server.sessions["s"] = _Fake("s", "src", "thinking")
+            server.sessions["t"] = _Fake("t", "tgt", "thinking")
+            wire = []
+            server.subscribers["t"] = {_Sink(wire)}
+
+            async def run():
+                res = await server.dispatch(
+                    "peer_send", {"source_session_id": "s", "handle": "tgt", "message": "done?"}, None)
+                mid = res["message_id"]
+                server._emit({"event": "bg_task", "session_id": "t", "kind": "started", "task_id": "b1"})
+                server._emit({"event": "assistant_text", "session_id": "t", "delta": "not yet",
+                              "_peer_request_id": mid})
+                server._emit({"event": "stop", "session_id": "t", "subtype": "success",
+                              "_peer_request_id": mid, "_peer_shared": True})
+                await asyncio.sleep(0.05)
+                self.assertTrue(server.peer_messages[mid].get("held"))
+                # The task ends; its notification opens an untagged turn.
+                server._emit({"event": "bg_task", "session_id": "t", "kind": "finished",
+                              "task_id": "b1", "terminal": True})
+                server._emit({"event": "assistant_text", "session_id": "t", "delta": "all done"})
+                server._emit({"event": "stop", "session_id": "t", "subtype": "success"})
+                await asyncio.sleep(0.05)
+                return mid
+
+            mid = asyncio.run(run())
+            row = server.peer_messages[mid]
+            self.assertEqual((row["status"], row["reply"]), ("replied", "all done"))
+            inbound = next(p for p in wire if p.get("event") == "external_message")
+            self.assertIs(inbound["mid_turn"], True)
+            self.assertEqual([p["peer_request_id"] for p in wire if p.get("event") == "stop"], [None, None])
+            sent = [p for p in wire if p.get("event") == "peer_reply_sent"]
+            self.assertEqual([(p["reply_to"], p["message_id"]) for p in sent], [(mid, row["reply_id"])])
+
     def test_a_notice_is_delivered_and_nothing_goes_back(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

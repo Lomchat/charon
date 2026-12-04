@@ -2818,8 +2818,32 @@ export class SessionStream {
           ...(ev.conversation_id ? { conversationId: ev.conversation_id } : {}),
           ...(ev.reply_to ? { replyTo: ev.reply_to } : {}),
           ...(ev.expects_reply !== undefined ? { expectsReply: ev.expects_reply } : {}),
+          // Read inside a turn someone else opened: no turn of its own (§14.93).
+          ...(ev.mid_turn ? { midTurn: true } : {}),
         };
         this._broadcast(withRowId(payload, this._persist('event', payload)));
+        break;
+      }
+      case 'peer_reply_sent': {
+        // §14.93: the reply that left is this session's latest answer — the
+        // one row the requester received, hence the one `↑ reply to`.
+        // Idempotent: a replay resolves the same row (same event ts).
+        if (typeof ev.reply_to !== 'string' || !ev.reply_to) break;
+        try {
+          const row = db.select({ id: sessionMessages.id, peerReplyTo: sessionMessages.peerReplyTo })
+            .from(sessionMessages).where(and(
+              eq(sessionMessages.sessionId, this.id),
+              eq(sessionMessages.role, 'assistant'),
+              ...(this.currentEventTs == null ? [] : [sql`${sessionMessages.tsMs} <= ${this.currentEventTs}`]),
+            )).orderBy(desc(sessionMessages.tsMs), desc(sessionMessages.id)).limit(1).get();
+          if (!row || row.peerReplyTo === ev.reply_to) break;
+          db.update(sessionMessages).set({ peerReplyTo: ev.reply_to })
+            .where(eq(sessionMessages.id, row.id)).run();
+          this._broadcast({ type: 'peer_reply_sent', rowId: row.id, replyTo: ev.reply_to });
+        } catch (e: any) {
+          this._pinEvent(this.currentEventSeq);
+          this._log('warn', 'sdk_error', { msg: 'peer reply mark failed', err: e?.message ?? String(e) });
+        }
         break;
       }
       case 'peer_spawn_request': {
@@ -5203,7 +5227,7 @@ export class SessionStream {
   }
 
   /** The latest input that opened a turn: a typed `user` row or a peer's
-   *  `external_message`, up to the event being handled. */
+   *  `external_message` (not one read mid-turn), up to the event being handled. */
   private _lastTurnDriver(): { role: string; content: string } | undefined {
     return db.select({ role: sessionMessages.role, content: sessionMessages.content })
       .from(sessionMessages).where(and(
@@ -5211,6 +5235,8 @@ export class SessionStream {
         or(eq(sessionMessages.role, 'user'), and(
           eq(sessionMessages.role, 'event'),
           sql`CASE WHEN json_valid(${sessionMessages.content}) THEN json_extract(${sessionMessages.content}, '$.type') END = 'external_message'`,
+          // Read mid-turn, it opened no turn (§14.93).
+          sql`CASE WHEN json_valid(${sessionMessages.content}) THEN coalesce(json_extract(${sessionMessages.content}, '$.midTurn'), 0) END = 0`,
         )),
         ...(this.currentEventTs == null ? [] : [sql`${sessionMessages.tsMs} <= ${this.currentEventTs}`]),
       )).orderBy(desc(sessionMessages.tsMs), desc(sessionMessages.id)).limit(1).get();

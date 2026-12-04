@@ -36,7 +36,8 @@ export type PersistedMessage = {
   // Assistant rows: API-confirmed model that produced the message (nullable).
   model?: string | null;
   assistantFinal?: number | null;
-  peerReplyTo?: string;
+  // Assistant rows: the peer request this row was sent to as its reply.
+  peerReplyTo?: string | null;
   // Final assistant rows: the turn's prompt-cache ledger (JSON TurnLedger).
   turnUsageJson?: string | null;
   // Set once the history editor changed the row (§14.133).
@@ -198,6 +199,7 @@ export function rebuildStateFromMessages(
             messageId: typeof ev.messageId === 'string' ? ev.messageId : null,
             conversationId: typeof ev.conversationId === 'string' ? ev.conversationId : null,
             replyTo: typeof ev.replyTo === 'string' ? ev.replyTo : null,
+            ...(ev.midTurn === true ? { midTurn: true } : {}),
           });
         }
         if (ev.type === 'peer_message_status' && typeof ev.messageId === 'string') {

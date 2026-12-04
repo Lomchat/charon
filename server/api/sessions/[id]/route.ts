@@ -27,7 +27,6 @@ import type { TranscriptView } from '@/lib/transcriptRows';
 import { normalizeSessionHandle } from '@/lib/server/agent/sessionHandles';
 import { bgTaskHistoryIfWarm, runningBgTaskDetailsIfWarm } from '@/lib/server/hub/bgTaskState';
 import { isRuntimeOutdated, runtimeVersionsOf } from '@/lib/server/hub/sessionRuntimes';
-import { attachPeerAssistantReplies } from '@/lib/server/hub/peerReplyContext';
 import { attachAsyncQuestionState } from '@/lib/server/agent/asyncQuestions';
 import { timeSection } from '@/lib/server/perf/loopLag';
 import type { AgentSessionMessageWindow } from '@/lib/types/api';
@@ -248,7 +247,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   // before-cursor) — this is the looping endpoint and the bandwidth fix. The
   // client refills diff content lazily via the dedicated /edits endpoint.
   // cf. CLAUDE.md §14 gotcha 41.
-  messages = attachAsyncQuestionState(id, attachPeerAssistantReplies(id, stripEditSnapshotContent(messages)));
+  messages = attachAsyncQuestionState(id, stripEditSnapshotContent(messages));
   const windowMs = performance.now() - windowStarted;
   if (lean) {
     // `?before=` (scroll-up history) is LEAN: the client reads only the page

@@ -193,8 +193,10 @@ export type BridgeEvent =
       type: 'external_message'; origin: string; text: string; from?: string;
       fromProvider?: SessionProvider; sourceSessionId?: string;
       messageId?: string; conversationId?: string; replyTo?: string;
-      expectsReply?: boolean; rowId?: number;
+      expectsReply?: boolean; midTurn?: boolean; rowId?: number;
     }
+  // Row `rowId` (an assistant answer) was sent as the reply to `replyTo`.
+  | { type: 'peer_reply_sent'; rowId: number; replyTo: string }
   | {
       type: 'peer_message_status'; messageId: string; conversationId: string;
       targetSessionId?: string; target?: string; targetProvider?: SessionProvider;

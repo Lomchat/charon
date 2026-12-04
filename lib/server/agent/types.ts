@@ -432,7 +432,12 @@ export type AgentEvent = (
       event: 'external_message'; session_id: string; origin: string; text: string; from?: string;
       from_provider?: AgentKind; source_session_id?: string; message_id?: string;
       conversation_id?: string; reply_to?: string; expects_reply?: boolean;
+      // agent >= 0.167.0: read inside a turn someone else opened (§14.93).
+      mid_turn?: boolean;
     }
+  // agent >= 0.167.0, target side: request `reply_to` got its reply, the
+  // session's latest answer — that row gets `peer_reply_to` (§14.93).
+  | { event: 'peer_reply_sent'; session_id: string; reply_to: string; message_id?: string; to?: string }
   | {
       event: 'peer_message_status'; session_id: string; message_id: string;
       conversation_id: string; target_session_id?: string; target?: string;

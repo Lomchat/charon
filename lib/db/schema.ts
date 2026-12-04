@@ -452,6 +452,9 @@ export const sessionMessages = sqliteTable('session_messages', {
   // When the history editor last changed this row's text (unix ms, §14.133):
   // the bubble says "edited". Null = as the model wrote it.
   editedAt: integer('edited_at'),
+  // Assistant rows only: the peer request this row was SENT to as its reply
+  // (agent `peer_reply_sent`, §14.93) — the one `↑ reply to`. Null elsewhere.
+  peerReplyTo: text('peer_reply_to'),
   tsMs: integer('ts_ms'),
   createdAt: integer('created_at').notNull().default(sql`(unixepoch())`)
 }, (t) => [

@@ -139,7 +139,6 @@ type Props = {
   onOpenPeerSession?: (sessionId: string) => void;
   onPeerRequestHover?: (messageId: string | null) => void;
   onPeerRequestJump?: (messageId: string) => void;
-  peerReplyTo?: string | null;
   // A message traded with another session (§14.93): agent talk, not for the
   // reader, folded until opened.
   foldsByDefault?: boolean;
@@ -160,7 +159,7 @@ function finishCueClass(cue: Props['finishCue']): string {
 // The roles drawn by Message's own bubble below (the others have their own component).
 const TEXT_BUBBLE_ROLES = new Set(['user', 'assistant', 'external', 'peer_status']);
 
-function Message({ m, vpsId, cwd, streaming = false, attachedResult, kind = 'claude', onReauth, onContinue, substitutedFor, onScheduleResume, onCancelScheduledResume, onContinueWithAccount, currentAccount, orphaned = false, peerSessionId, onOpenPeerSession, onPeerRequestHover, onPeerRequestJump, peerReplyTo, foldsByDefault = false, finishCue, onForkFrom }: Props) {
+function Message({ m, vpsId, cwd, streaming = false, attachedResult, kind = 'claude', onReauth, onContinue, substitutedFor, onScheduleResume, onCancelScheduledResume, onContinueWithAccount, currentAccount, orphaned = false, peerSessionId, onOpenPeerSession, onPeerRequestHover, onPeerRequestJump, foldsByDefault = false, finishCue, onForkFrom }: Props) {
   const foldKey = TEXT_BUBBLE_ROLES.has(m.role) && !streaming ? m.id : null;
   const isFolded = useBubbleFold(foldKey, foldsByDefault);
   if (m.role === 'tool_use') return <ToolUseCard m={m} attachedResult={attachedResult} orphaned={orphaned} />;
@@ -200,9 +199,9 @@ function Message({ m, vpsId, cwd, streaming = false, attachedResult, kind = 'cla
   // Peer inputs keep the input bubble but identify their sender by handle.
   const isExternal = m.role === 'external';
   const isPeerStatus = m.role === 'peer_status';
-  // A reply (received, or this session's answer) points UP to its request;
+  // A reply (received, or the answer this session sent) points UP to its request;
   // a sent message that got one points DOWN to the reply.
-  const requestId = isExternal ? m.replyTo ?? null : isAssistant ? m.replyTo ?? peerReplyTo ?? null : null;
+  const requestId = isExternal || isAssistant ? m.replyTo ?? null : null;
   const replyId = isPeerStatus && m.peerStatus === 'replied' ? m.peerReplyId ?? null : null;
   const isPeerReply = isAssistant && !!requestId;
   const peerStatusLabel = m.peerStatus === 'accepted' ? 'accepted'

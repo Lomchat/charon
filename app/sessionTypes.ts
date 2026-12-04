@@ -50,7 +50,11 @@ export type Msg = {
   expectsReply?: boolean | null;
   messageId?: string | null;
   conversationId?: string | null;
+  /** external: the request this reply answers. assistant: the request this
+   *  row was SENT to as its reply (§14.93) — not the turn it belongs to. */
   replyTo?: string | null;
+  /** external: read inside a turn someone else opened — it opened none. */
+  midTurn?: boolean;
   peerStatus?: 'accepted' | 'processing' | 'replied' | 'delivered' | 'failed' | 'timed_out' | null;
   peerTarget?: string | null;
   peerTargetSessionId?: string | null;

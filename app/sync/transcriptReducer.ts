@@ -1048,7 +1048,18 @@ export function applyFrame(s: TranscriptState, ev: SessionFrame, ctx: Transcript
         from: x.from ?? null, fromProvider: x.fromProvider ?? null, sourceSessionId: x.sourceSessionId ?? null,
         origin: ev.origin, expectsReply: ev.expectsReply ?? null, messageId: x.messageId ?? null,
         conversationId: x.conversationId ?? null, replyTo: x.replyTo ?? null,
+        ...(ev.midTurn ? { midTurn: true } : {}),
       }) };
+      break;
+    }
+    case 'peer_reply_sent': {
+      // The answer that left for `replyTo` (§14.93); unloaded = its page brings it.
+      const id = rowKey(ev.rowId);
+      const at = st.messages.findIndex((m) => m.id === id);
+      if (at < 0 || st.messages[at].replyTo === ev.replyTo) break;
+      const messages = st.messages.slice();
+      messages[at] = { ...messages[at], replyTo: ev.replyTo };
+      st = { ...st, messages };
       break;
     }
     case 'peer_message_status': {
