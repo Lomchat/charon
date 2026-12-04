@@ -108,6 +108,11 @@ const BG_FINISH_GRACE_MS = 5_000;
 // The same, when the last work was a sub-session: its answer comes back as a
 // new turn, possibly after the agent's quiet settle (`_PEER_SETTLE_S`, 45 s).
 const SUB_SESSION_FINISH_GRACE_MS = 60_000;
+// A finish first learned from a replay (the agent finished while the hub was
+// reconnecting: daemon update, hub deploy, SSH blip) is still announced when
+// it is this recent; older ones only light the unread marker (no storm after
+// a long outage). `isNewFinish` keeps a handled one from announcing twice.
+const REPLAYED_FINISH_NOTIFY_MS = 10 * 60_000;
 /** Statuses of a sub-session at work: its ancestors' background work. */
 const SUB_SESSION_WORKING = new Set(['thinking', 'starting', 'background']);
 /** Deeper than any sub-session tree may grow (MAX_SUBSESSION_DEPTH). */
@@ -3172,8 +3177,8 @@ export class SessionStream {
         //
         // Passive in-app "finished, unread" marker (CLAUDE.md §14.47). Light
         // it on every genuinely-new finish, on screen or not: it stays lit
-        // until the user leaves it. Unlike the push below we do NOT require
-        // !isReplaying:
+        // until the user leaves it. Unlike the push below (a replayed one only
+        // while recent) we do NOT require !isReplaying:
         // a finish first learned about via replay (Charon was down when the
         // agent finished) is a real unread finish, and a silent DB flag has
         // no notification-storm concern. The seq dedup in `isNewFinish` + the
@@ -3191,12 +3196,12 @@ export class SessionStream {
         // Dedup the "finished" push. Without this, every agent re-subscribe
         // (Charon reboot / SSH reconnect) replays past `stop` events and
         // re-notifies the user for sessions that finished long ago.
-        // Rule: never push during replay; otherwise only push a stop whose
-        // seq is strictly greater than the last we notified, then advance
-        // the marker (persisted to DB so it survives restarts). We advance
-        // the marker even for replayed stops so a later replay can't
-        // re-notify them. Agents without seq (< 0.4.0) fall back to the
-        // isReplaying guard alone.
+        // Rule: only push a stop whose seq is strictly greater than the last
+        // we notified, then advance the marker (persisted to DB so it
+        // survives restarts); a replayed one also has to be recent
+        // (`_announcesFinishNow`). We advance the marker even for replayed
+        // stops so a later replay can't re-notify them. Agents without seq
+        // (< 0.4.0) fall back to the isReplaying guard alone.
         if (stopSeq != null && (this.lastStopNotifiedSeq == null || stopSeq > this.lastStopNotifiedSeq)) {
           this.lastStopNotifiedSeq = stopSeq;
           try {
@@ -3215,7 +3220,8 @@ export class SessionStream {
           } catch {}
         }
         // Announce the response even while tasks remain, with their count.
-        if (!this.isReplaying && isNewFinish && !this.fatalErrorNotified && !notFinish
+        // A replayed one only if the hub never handled it and it is recent.
+        if (this._announcesFinishNow() && isNewFinish && !this.fatalErrorNotified && !notFinish
           && (terminalError || !this.peerDrivenFinish)) {
           const terminalError = this.terminalErrorLatched;
           const providerLabel = providerDisplayName(this.kind);
@@ -3281,7 +3287,7 @@ export class SessionStream {
             } catch {}
             this._broadcast({ type: 'session_unread', unread: true });
           }
-          if (recorded && !this.isReplaying && !this.fatalErrorNotified) {
+          if (recorded && this._announcesFinishNow() && !this.fatalErrorNotified) {
             this.fatalErrorNotified = true;
             const title = `⚠ ${this.vpsName} · ${this._label()}`;
             this._maybePush({ event: 'session_error', title, body: ev.msg.slice(0, 300), tag: `stop-${this.id}` });
@@ -5719,6 +5725,15 @@ export class SessionStream {
         .where(eq(agentSessions.id, this.id)).get()?.parent;
       return !!parent && this._lastTurnDriver()?.role !== 'user';
     } catch { return false; }
+  }
+
+  /** A finish (or crash) the hub may announce: live, or replayed while recent
+   *  (REPLAYED_FINISH_NOTIFY_MS, by the agent's own timestamp). The caller's
+   *  dedup (`isNewFinish`, a newly recorded error row) says it was never
+   *  handled. */
+  private _announcesFinishNow(): boolean {
+    if (!this.isReplaying) return true;
+    return this.currentEventTs != null && Date.now() - this.currentEventTs <= REPLAYED_FINISH_NOTIFY_MS;
   }
 
   private _telegramPlain(...args: Parameters<typeof sendPlainToTelegram>): Promise<unknown> {

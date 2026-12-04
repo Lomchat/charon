@@ -309,13 +309,14 @@ describe('SessionStream: seq_epoch_reset', () => {
     s._onAgentEvent(end);
     expect(sessionRow().unreadStop).toBe(0);
     expect(frames.filter((f) => f.type === 'session_unread' || f.type === 'status')).toEqual([]);
-    // The new epoch's own stop (replayed: unread, no push).
+    // The new epoch's own stop (replayed, never handled, recent: unread + push).
     s._onAgentEvent(begin);
     s._onAgentEvent(newEv(2, { event: 'assistant_text', delta: 'New answer.' }));
     s._onAgentEvent(newEv(3, { event: 'stop', subtype: 'success' }));
     s._onAgentEvent(end);
     expect(sessionRow()).toMatchObject({ unreadStop: 1, lastStopNotifiedSeq: 3 });
-    expect(pushMocks.sendPushToAll).not.toHaveBeenCalled();
+    expect(pushMocks.sendPushToAll).toHaveBeenCalledTimes(1);
+    pushMocks.sendPushToAll.mockClear();
     // A live new-epoch stop pushes.
     db.update(schema.agentSessions).set({ unreadStop: 0 }).where(eq(schema.agentSessions.id, SID)).run();
     s._onAgentEvent(newEv(4, { event: 'status', status: 'thinking' }));

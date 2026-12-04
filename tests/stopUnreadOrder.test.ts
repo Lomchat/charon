@@ -137,16 +137,31 @@ describe('a live stop: status and unread before any push (G6)', () => {
     expect(contract()[1]).toBe('unread:true');
   });
 
-  it('a replayed stop sets no status (and pushes nothing)', async () => {
+  it('a replayed stop sets no status; it notifies only if recent and never handled', async () => {
+    // The agent finished while the hub reconnected (a daemon update): a
+    // recent, unhandled finish is announced once, after its unread marker.
     const s = mkStream('thinking');
     s._onAgentEvent({ event: 'replay_begin', session_id: SID, count: 1 });
-    s._onAgentEvent(ev({ event: 'stop', subtype: 'success' }));
+    const recent = ev({ event: 'stop', subtype: 'success' });
+    s._onAgentEvent(recent);
     s._onAgentEvent({ event: 'replay_end', session_id: SID });
     await vi.advanceTimersByTimeAsync(0);
-    expect(contract().filter((x) => x.startsWith('status:'))).toEqual([]);
-    expect(pushMocks.sendPushToAll).not.toHaveBeenCalled();
+    expect(contract()).toEqual(['stop', 'unread:true', 'push:session_finished', 'telegram:session_finished']);
     expect(s.status).toBe('thinking');
-    expect(row().status).toBe('thinking');
+    expect(row()).toMatchObject({ status: 'thinking', lastStopNotifiedSeq: recent.seq });
+    // Replayed again (the next reconnect): handled already, silent.
+    order.log = [];
+    s._onAgentEvent({ event: 'replay_begin', session_id: SID, count: 1 });
+    s._onAgentEvent(recent);
+    s._onAgentEvent({ event: 'replay_end', session_id: SID });
+    // An unhandled finish from long ago (a hub down for hours): unread only.
+    s._onAgentEvent({ event: 'replay_begin', session_id: SID, count: 1 });
+    s._onAgentEvent({ ...ev({ event: 'stop', subtype: 'success' }), ts: (Date.now() - 3_600_000) / 1000 });
+    s._onAgentEvent({ event: 'replay_end', session_id: SID });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(contract().filter((x) => x !== 'stop')).toEqual(['unread:true']);
+    expect(pushMocks.sendPushToAll).toHaveBeenCalledTimes(1);
+    expect(telegramMocks.sendPlainToTelegram).toHaveBeenCalledTimes(1);
   });
 
   it('the failed path is unchanged: failed, not active, then unread and the error push', async () => {
