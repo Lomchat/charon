@@ -75,6 +75,7 @@ const FRAME_ROW: Record<string, (role: string, type: string | null) => boolean> 
   provider_notice: (r, t) => r === 'event' && t === 'provider_notice',
   external_message: (r, t) => r === 'event' && t === 'external_message',
   peer_message_status: (r, t) => r === 'event' && t === 'peer_message_status',
+  peer_reply_sent: (r) => r === 'assistant',
   plan_update: (r, t) => r === 'event' && t === 'plan_update',
   blocking_error: (r) => r === 'error',
 };
@@ -158,6 +159,8 @@ const FIXTURES: { [K in AgentEvent['event']]: Scenario } = {
   rate_limit: { events: [{ event: 'rate_limit', status: 'allowed' }] },
   external_message: { events: [{ event: 'external_message', origin: 'charon_peer', text: 'hi', message_id: 'peer-msg-1', from: '@a', conversation_id: 'c1' }] },
   peer_message_status: { events: [{ event: 'peer_message_status', message_id: 'peer-msg-2', conversation_id: 'c1', status: 'replied', text: 'done' }] },
+  // Names the answer that left: the latest assistant row, already persisted.
+  peer_reply_sent: { events: [{ event: 'stop', subtype: 'success' }, { event: 'peer_reply_sent', reply_to: 'peer-msg-1', message_id: 'r1', to: 'a' }] },
   turn_error: { events: [{ event: 'turn_error', kind: 'billing_error' }] },
   error: { events: [{ event: 'error', msg: 'the SDK died', fatal: true }] },
   shell_status: { events: [{ event: 'shell_status', shell_id: 's1', status: 'busy', cols: 80, rows: 24, pid: 1, seq: null }] },
@@ -198,6 +201,7 @@ const WRITES: Partial<Record<string, string[]>> = {
   turn_end: ['event:bg_task', 'event:bg_task'],
   external_message: ['assistant', 'event:external_message'],
   peer_message_status: ['assistant', 'event:peer_message_status'],
+  peer_reply_sent: ['assistant'],
   error: ['error'],
 };
 
