@@ -74,7 +74,7 @@ from collections import deque
 from pathlib import Path
 from typing import Any
 
-from . import session_ops
+from . import rss_watch, session_ops
 from .child_ledger import ChildLedger, proc_stat
 from .protocol import ERR_INTERNAL, ERR_METHOD_NOT_FOUND, ERR_SESSION_NOT_FOUND, RpcError
 
@@ -155,7 +155,8 @@ class _Slot:
     """One hosted session. `released` silences a dropped object's late emits
     (a force-stopped run winding down in the background)."""
 
-    __slots__ = ("sid", "session", "released", "bg", "bg_owned", "last_input")
+    __slots__ = ("sid", "session", "released", "bg", "bg_owned", "last_input",
+                 "events", "bytes", "tool")
 
     def __init__(self, sid: str) -> None:
         self.sid = sid
@@ -168,9 +169,15 @@ class _Slot:
         self.bg: set[str] = set()
         self.bg_owned: set[str] = set()
         self.last_input = 0.0
+        # Since the last memory sample (§14.117): what this session sent.
+        self.events = 0
+        self.bytes = 0
+        self.tool: str | None = None
 
     def track(self, payload: dict[str, Any]) -> None:
         session_ops.track_bg_tasks(self.bg, self.bg_owned, payload)
+        if payload.get("event") == "tool_use" and isinstance(payload.get("name"), str):
+            self.tool = payload["name"]
 
     def blocker(self, *, recent: bool = True) -> str | None:
         """`session_ops.migration_blocker` plus what only the runtime saw.
@@ -238,7 +245,8 @@ class Runtime:
                 return
             if isinstance(payload, dict):
                 slot.track(payload)
-            self._send_numbered({"ev": payload})
+            slot.events += 1
+            slot.bytes += self._send_numbered({"ev": payload})
             name = payload.get("event") if isinstance(payload, dict) else None
             if name not in _NO_STATE_EVENTS and slot.session is not None:
                 self.push_state(slot.sid)
@@ -271,14 +279,15 @@ class Runtime:
         self._send_numbered({"st": snap})
 
     # ── Outgoing lines ───────────────────────────────────────────────────────
-    def _send_numbered(self, obj: dict[str, Any]) -> None:
+    def _send_numbered(self, obj: dict[str, Any]) -> int:
+        """Queue one numbered line; its size in bytes (0 if unencodable)."""
         self._n += 1
         obj["n"] = self._n
         try:
             line = encode(obj)
         except Exception:
             traceback.print_exc(file=sys.stderr)
-            return
+            return 0
         self._unacked.append((self._n, line))
         self._unacked_bytes += len(line)
         while self._unacked_bytes > UNACKED_MAX_BYTES and len(self._unacked) > 1:
@@ -290,6 +299,7 @@ class Runtime:
         if conn is not None and conn.attached and not conn.closed:
             conn.queue.append(line)
             conn.wake.set()
+        return len(line)
 
     def _respond(self, conn: _Conn, req_id: Any, *, result: Any = None,
                  error: tuple[int, str] | None = None) -> None:
@@ -590,6 +600,74 @@ class Runtime:
                       file=sys.stderr, flush=True)
                 self._stop.set()
 
+    # ── Memory (§14.117) ─────────────────────────────────────────────────────
+    def _in_turn(self) -> bool:
+        return any(getattr(slot.session, "status", None) in ("thinking", "starting")
+                   or getattr(slot.session, "compacting", False) is True
+                   for slot in self.slots.values())
+
+    def _activity(self) -> str:
+        """The sessions that sent something or were in a turn since the last
+        sample, biggest senders first; then the window starts again."""
+        rows = []
+        for sid, slot in self.slots.items():
+            status = getattr(slot.session, "status", None)
+            if slot.events or status in ("thinking", "starting"):
+                try:
+                    kind = slot.session.to_info().get("kind")
+                except Exception:
+                    kind = None
+                tool = f", last tool {slot.tool}" if slot.tool else ""
+                rows.append((slot.bytes, f"{sid} ({kind}, {status}, {slot.events} events, "
+                                         f"{rss_watch.fmt(slot.bytes)}{tool})"))
+        rows.sort(key=lambda r: r[0], reverse=True)
+        return "; ".join(text for _, text in rows[:8]) or "no session"
+
+    def _new_window(self) -> None:
+        for slot in self.slots.values():
+            slot.events = slot.bytes = 0
+            slot.tool = None
+
+    async def _memory(self) -> None:
+        first = rss_watch.sample()
+        if first is None:
+            return
+        last_rss = first[0]
+        last_trim = time.monotonic()
+        tag = f"[runtime {self.generation}]"
+        while not self._stop.is_set():
+            await asyncio.sleep(rss_watch.SAMPLE_S)
+            got = rss_watch.sample()
+            if got is None:
+                return
+            rss, peak = got
+            if peak - last_rss >= rss_watch.PEAK_LOG_BYTES:
+                print(f"{tag} memory peak {rss_watch.fmt(peak)} in {rss_watch.SAMPLE_S:.0f} s "
+                      f"(from {rss_watch.fmt(last_rss)}, now {rss_watch.fmt(rss)}); working: "
+                      f"{self._activity()}", file=sys.stderr, flush=True)
+            self._new_window()
+            last_rss = rss
+            since = time.monotonic() - last_trim
+            if not rss_watch.CAN_TRIM or rss < rss_watch.TRIM_FLOOR_BYTES \
+                    or since < rss_watch.TRIM_QUIET_EVERY_S:
+                continue
+            if since < rss_watch.TRIM_ANYWAY_EVERY_S and self._in_turn():
+                continue
+            last_trim = started = time.monotonic()
+            try:
+                await asyncio.to_thread(rss_watch.trim)
+            except Exception:
+                traceback.print_exc(file=sys.stderr)
+                continue
+            after = rss_watch.sample()
+            if after is None:
+                continue
+            last_rss = after[0]
+            if rss - after[0] >= rss_watch.TRIM_LOG_BYTES:
+                print(f"{tag} memory trimmed {rss_watch.fmt(rss)} → {rss_watch.fmt(after[0])} "
+                      f"in {(time.monotonic() - started) * 1000:.0f} ms",
+                      file=sys.stderr, flush=True)
+
     async def _socket_owned(self) -> bool:
         try:
             _, writer = await asyncio.wait_for(
@@ -643,12 +721,14 @@ class Runtime:
         except (OSError, ValueError):
             pass
         watchdog = asyncio.create_task(self._watchdog())
+        memory = asyncio.create_task(self._memory())
         print(f"[runtime {self.generation}] pid {os.getpid()} listening on {self.sock_path}",
               file=sys.stderr, flush=True)
         try:
             await self._stop.wait()
         finally:
             watchdog.cancel()
+            memory.cancel()
             server.close()
             try:
                 if os.stat(self.sock_path).st_ino == self._socket_ino:

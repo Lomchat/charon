@@ -1711,13 +1711,19 @@ class AgentSession:
     # ── Hooks ────────────────────────────────────────────────────────────────
     def _snapshot_file(self, file_path: str, phase: str, tool_use_id: str | None) -> None:
         try:
+            # Never the whole file: an edit of a huge one would load it all in
+            # the runtime (§14.117). A truncated snapshot's size is its bytes.
             with open(file_path, "r", errors="replace") as f:
-                content = f.read()
+                content = f.read(SNAPSHOT_MAX + 1)
             size = len(content)
             truncated = False
             if size > SNAPSHOT_MAX:
                 content = content[:SNAPSHOT_MAX]
                 truncated = True
+                try:
+                    size = os.path.getsize(file_path)
+                except OSError:
+                    pass
             self._emit(
                 "edit_snapshot",
                 phase=phase,
