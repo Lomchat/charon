@@ -4,10 +4,14 @@ import { emitGlobalTabsChanged, getOrCreateStream } from '@/lib/server/agent/ses
 import { pinTabForRef } from '@/lib/server/hub/tabs';
 import { cancelPendingScheduledResumes } from '@/lib/server/agent/scheduledResume';
 import { syncAfter } from '@/lib/server/sync/sessionSummaries';
+import { stopSession } from '@/lib/server/hub/retractInput';
 
 // POST /api/sessions/[id]/input
-// Body: { content, clientMessageId?, sendNow? } -> user_message; { type: 'interrupt' };
-// or { type: 'send_now', clientMessageId } (a waiting input, read now).
+// Body: { content, clientMessageId?, sendNow? } -> user_message; { type: 'interrupt',
+// retract? } (`retract`: the session's own stop button — before any output it
+// takes the composer's input back → `retracted`);
+// or { type: 'send_now', clientMessageId } (a waiting input, read now);
+// or { type: 'cancel', clientMessageId } (a held/waiting input, withdrawn).
 // `clientMessageId` (the browser's UUID for its optimistic bubble, ≤64 chars
 // of [A-Za-z0-9-]) is the agent's input idempotency key and rides the
 // `user_echo`: a POST retried with the same id after an ambiguous failure
@@ -25,8 +29,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const body = await req.json();
   try {
     if (body.type === 'interrupt') {
-      await stream.sendInterrupt(true);
-      return Response.json({ ok: true });
+      if (body.retract !== true) {
+        await stream.sendInterrupt(true);
+        return Response.json({ ok: true });
+      }
+      const res = await stopSession(stream);
+      return Response.json({ ok: true, ...res, sync: syncAfter([id]) });
     }
     if (body.type === 'send_now') {
       // A waiting input (sent mid-turn): the CLI reads it NOW.
@@ -35,6 +43,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       }
       const res = await stream.sendNow(body.clientMessageId);
       return Response.json(res, { status: res.ok ? 200 : 409 });
+    }
+    if (body.type === 'cancel') {
+      // An input no turn has read yet (held or waiting): withdrawn, row deleted.
+      if (typeof body.clientMessageId !== 'string' || !CLIENT_MESSAGE_ID_RE.test(body.clientMessageId)) {
+        return Response.json({ error: 'invalid clientMessageId' }, { status: 400 });
+      }
+      const res = await stream.cancelInput(body.clientMessageId);
+      return Response.json({ ...res, sync: syncAfter([id]) }, { status: res.ok ? 200 : 409 });
     }
     const content = String(body.content ?? '').trim();
     if (!content) return Response.json({ error: 'content required' }, { status: 400 });
@@ -67,7 +83,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     cancelPendingScheduledResumes(id);
     const { rowId } = await stream.sendUserMessage(
       content, normalized as Array<Record<string, unknown>> | undefined,
-      { clientMessageId, sendNow: body.sendNow === true },
+      { clientMessageId, sendNow: body.sendNow === true, composer: true },
     );
     // Talking to a session is the clearest possible signal that its tab has
     // stopped being a preview. Pin it so the next thing opened in this folder

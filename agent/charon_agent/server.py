@@ -2541,7 +2541,7 @@ class Server:
         "respond_permission",
         "respond_question", "respond_exit_plan", "resume_session",
         "sleep_session", "force_stop", "kill_session", "stop_bg_task",
-        "send_now", "migrate_session",
+        "send_now", "cancel_input", "migrate_session",
     })
     _SHELL_METHODS = frozenset({
         "shell_list", "shell_start", "shell_input", "shell_resize",

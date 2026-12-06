@@ -30,6 +30,7 @@ vi.mock('@/lib/server/hub/telegram', () => ({
 const VPS_ID = 'heldvps';
 const SID = 'a'.repeat(32);
 const RESTARTED = 'b'.repeat(32);
+const WITHDRAWN = 'f'.repeat(32);
 
 let db: any;
 let schema: any;
@@ -88,6 +89,24 @@ describe('inputs held by a compaction', () => {
     expect(s.heldInputs()).toEqual([]);
   });
 
+  it('withdrawn while held: never reaches the agent, its row is gone, the rest still go', async () => {
+    db.insert(schema.agentSessions).values({ id: WITHDRAWN, vpsId: VPS_ID, cwd: '/tmp', status: 'active' }).run();
+    const s = getOrCreateStream(WITHDRAWN);
+    s._onAgentEvent({ event: 'status', session_id: WITHDRAWN, status: 'thinking', seq: 1 });
+    s._onAgentEvent({ event: 'compacting', session_id: WITHDRAWN, active: true });
+    await s.sendUserMessage('keep', undefined, { clientMessageId: 'h-1' });
+    await s.sendUserMessage('drop', undefined, { clientMessageId: 'h-2' });
+    expect(s.heldInputs().map((h: any) => h.clientMessageId)).toEqual(['h-1', 'h-2']);
+
+    expect(await s.cancelInput('h-2')).toEqual({ ok: true, cancelled: true });
+    expect(userContents(WITHDRAWN)).toEqual(['keep']);
+    expect(JSON.parse(heldColumn(WITHDRAWN)).map((h: any) => h.clientMessageId)).toEqual(['h-1']);
+
+    s._onAgentEvent({ event: 'compaction', session_id: WITHDRAWN, trigger: 'manual', seq: 2 });
+    await vi.waitFor(() => expect(sentIds()).toEqual(['h-1']));
+    expect(agentCall.mock.calls.some(([m]) => m === 'cancel_input')).toBe(false);
+  });
+
   it('make the compaction\'s stop no finish (no unread marker): their turn comes next', async () => {
     db.insert(schema.agentSessions).values({ id: SID, vpsId: VPS_ID, cwd: '/tmp', status: 'active' }).run();
     const unread = () => db.select({ v: schema.agentSessions.unreadStop })
@@ -140,12 +159,12 @@ describe('inputs held by a compaction', () => {
       heldInputsJson: JSON.stringify([{ rowId: 7, clientMessageId: 'r-1', content: 'after the restart' }]),
     }).run();
     const s = getOrCreateStream(RESTARTED);
-    expect(s.heldInputs()).toEqual([{ rowId: 7 }]);
+    expect(s.heldInputs()).toEqual([{ rowId: 7, clientMessageId: 'r-1' }]);
 
     agentCall.mockImplementationOnce(async () => { throw new Error('agent offline'); });
     // The post-replay status of the reconnect: no compaction runs any more.
     s._onAgentEvent({ event: 'status', session_id: RESTARTED, status: 'active', compacting: false, seq: 3 });
-    await vi.waitFor(() => expect(s.heldInputs()).toEqual([{ rowId: 7, error: 'agent offline' }]));
+    await vi.waitFor(() => expect(s.heldInputs()).toEqual([{ rowId: 7, clientMessageId: 'r-1', error: 'agent offline' }]));
     expect(JSON.parse(heldColumn(RESTARTED))).toHaveLength(1);
 
     s._onAgentEvent({ event: 'status', session_id: RESTARTED, status: 'active', seq: 4 });

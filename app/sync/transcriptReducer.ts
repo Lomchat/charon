@@ -805,10 +805,12 @@ export function applyFrame(s: TranscriptState, ev: SessionFrame, ctx: Transcript
       break;
     case 'held_inputs':
       st = { ...st, held: Array.isArray(ev.inputs) ? ev.inputs : [] };
+      if (Array.isArray(ev.withdrawn) && ev.withdrawn.length) st = applyWithdrawnInputs(st, ev.withdrawn);
       break;
     case 'waiting_inputs':
       st = { ...st, waiting: Array.isArray(ev.inputs) ? ev.inputs : [] };
       if (Array.isArray(ev.taken) && ev.taken.length) st = applyTakenInputs(st, ev.taken);
+      if (Array.isArray(ev.withdrawn) && ev.withdrawn.length) st = applyWithdrawnInputs(st, ev.withdrawn);
       break;
     case 'runtime_outdated':
       st = { ...st, runtimeOutdated: ev.outdated === true, runtimeVersions: ev.outdated === true ? ev.versions ?? null : null };
@@ -1388,6 +1390,22 @@ export function applyTakenInputs(s: TranscriptState, taken: ReadonlyArray<{ rowI
   return messages === s.messages && rows === s.rows ? s : { ...s, messages, rows };
 }
 
+/** The user cancelled these rows before any turn read them (`withdrawn`):
+ *  deleted hub-side, so gone from the chat and the composer's sends too. */
+export function applyWithdrawnInputs(s: TranscriptState, rowIds: readonly number[]): TranscriptState {
+  const gone = new Set(rowIds);
+  const ids = new Set(rowIds.map(rowKey));
+  const messages = s.messages.some((m) => ids.has(m.id)) ? s.messages.filter((m) => !ids.has(m.id)) : s.messages;
+  const rows = s.rows.some((r) => gone.has(r.id)) ? s.rows.filter((r) => !gone.has(r.id)) : s.rows;
+  let sends = s.sends;
+  for (const [cmid, e] of s.sends) {
+    if (e.rowId == null || !gone.has(e.rowId)) continue;
+    if (sends === s.sends) sends = new Map(s.sends);
+    sends.delete(cmid);
+  }
+  return messages === s.messages && rows === s.rows && sends === s.sends ? s : { ...s, messages, rows, sends };
+}
+
 /** A message waiting beside the composer: its bubble id, and a `key` that
  *  survives the `u-<clientMessageId>` → `m<rowId>` rename at the POST's
  *  answer (its clientMessageId when known): the same message, not one read. */
@@ -1403,7 +1421,7 @@ export function pendingMessages(s: Pick<TranscriptState, 'held' | 'waiting' | 's
   const out: PendingMessage[] = [];
   const seen = new Set<string>();
   const add = (id: string, key: string) => { if (!seen.has(id)) { seen.add(id); out.push({ id, key }); } };
-  for (const h of s.held) add(rowKey(h.rowId), cmidOf.get(h.rowId) ?? rowKey(h.rowId));
+  for (const h of s.held) add(rowKey(h.rowId), h.clientMessageId ?? cmidOf.get(h.rowId) ?? rowKey(h.rowId));
   for (const w of s.waiting) add(rowKey(w.rowId), w.clientMessageId);
   for (const [cmid, e] of s.sends) if (e.busy && !e.failed) add(e.rowId != null ? rowKey(e.rowId) : optimisticUserId(cmid), cmid);
   return out;

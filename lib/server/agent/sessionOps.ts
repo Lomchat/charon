@@ -47,6 +47,7 @@ import {
   classifyTerminalClaudeError, type TerminalClaudeErrorKind,
 } from '@/lib/terminalClaudeError';
 import { classifySessionError, interruptedSessionError, type SessionErrorPayload } from '@/lib/sessionError';
+import { isRenderedRow } from '@/lib/transcriptRows';
 import { pickVpsRuntimeFields } from '@/lib/vpsRuntimeFields';
 import { normalizeResetAtMs, resolveResetAtMs } from '@/lib/rateLimitReset';
 import { purgeSessionBlobs } from '@/lib/server/hub/attachments';
@@ -402,9 +403,16 @@ function withRowId<T extends object>(frame: T, rowId: number | false | null | un
 }
 
 /** The agent's `send_input` answer (session_ops.input_answer): `tracked` =
- *  an `inputs_taken` will name the input; `send_now` = it can be pressed.
- *  A duplicate's or an older agent's says neither. */
-type InputAnswer = { tracked?: boolean; send_now?: boolean; duplicate?: boolean } | null | undefined;
+ *  an `inputs_taken` will name the input; `send_now` = it can be pressed;
+ *  `cancel` = `cancel_input` can withdraw it till read. A duplicate's or an
+ *  older agent's says none. */
+type InputAnswer = { tracked?: boolean; send_now?: boolean; cancel?: boolean; duplicate?: boolean } | null | undefined;
+
+/** A stop taking its input back (`SessionStream.retract`). */
+type RetractState = {
+  clientMessageId: string; rowId: number; content: string;
+  stopSeen: boolean; card: SessionErrorPayload | null; at: { seq: number; tsMs: number | null } | null;
+};
 
 /** Bound of `SessionStream.recentClientMessages`. */
 const RECENT_CLIENT_MESSAGES_MAX = 200;
@@ -1096,8 +1104,19 @@ export class SessionStream {
   // ms the compact route asked for a compaction whose `compacting` frame has
   // not come yet (0 = none): it holds sends too (`holdsInputs`).
   private compactRequestedAt = 0;
+  // The composer's last input: a stop before the turn it opened produced
+  // anything gives it back (§14.127, lib/server/hub/retractInput.ts).
+  private lastComposerInput: { clientMessageId: string; rowId: number; content: string } | null = null;
+  // A stop taking that input back: the turn's `Interrupted` card waits for
+  // the verdict (`card`, stamped `at` the stop), `stopSeen` = its stop came.
+  private retract: RetractState | null = null;
+  // Sends wait while the provider's own history drops a taken-back input.
+  private retractHold = false;
   private compactRequestTimer: ReturnType<typeof setTimeout> | null = null;
   private releasingHeld = false;
+  // The held input `_releaseHeld` is handing to the agent right now: a
+  // cancel waits for that delivery, then withdraws it from the provider.
+  private heldDelivery: { clientMessageId: string; done: Promise<unknown> } | null = null;
   private heldRetryTimer: ReturnType<typeof setTimeout> | null = null;
   // A held input reached the agent inside a running turn (the compaction's)
   // and no model output followed: that turn's `stop` is not a finish, the
@@ -3126,8 +3145,20 @@ export class SessionStream {
           );
         }
         const interruptedStop = interrupted && !terminalError;
+        const retract = this.isReplaying ? null : this.retract;
+        if (retract && !retract.stopSeen) {
+          retract.stopSeen = true;
+          // The stop's identity row: a replay of it finds this, never a card.
+          if (stopSeq != null) {
+            retract.at = { seq: stopSeq, tsMs: this.currentEventTs };
+            this._persist('event', { type: 'input_retract', rowId: retract.rowId });
+          }
+        }
         if (interruptedStop && !this.pendingBlockingErrorRecorded) {
-          this._recordBlockingError(null, { turnFailure: false, payload: interruptedSessionError(this.kind, interruptedBy) });
+          const payload = interruptedSessionError(this.kind, interruptedBy);
+          // A stop taking its input back: the card waits for the verdict.
+          if (retract) retract.card = payload;
+          else this._recordBlockingError(null, { turnFailure: false, payload });
         }
         this.pendingTerminalAssistantError = null;
         this.pendingAgentError = null;
@@ -3347,7 +3378,9 @@ export class SessionStream {
   async sendUserMessage(
     content: string,
     codexInputs?: Array<Record<string, unknown>>,
-    opts?: { persist?: boolean; broadcastUser?: boolean; clientMessageId?: string; rowId?: number; sendNow?: boolean },
+    opts?: { persist?: boolean; broadcastUser?: boolean; clientMessageId?: string; rowId?: number; sendNow?: boolean;
+      /** Typed in the composer: a stop before any output gives it back. */
+      composer?: boolean },
   ): Promise<{ rowId: number | null; held?: boolean }> {
     await (await loadEndpointOps()).applyPendingEndpoint(this.id);
     // A new turn is not the wrong-model one (§14.118).
@@ -3365,6 +3398,7 @@ export class SessionStream {
         const persisted = this._persist('user', content);
         if (persisted !== false) {
           rowId = persisted;
+          this.lastComposerInput = opts?.composer ? { clientMessageId, rowId: persisted, content } : null;
           this.recentClientMessages.set(clientMessageId, persisted);
           if (this.recentClientMessages.size > RECENT_CLIENT_MESSAGES_MAX) {
             this.recentClientMessages.delete(this.recentClientMessages.keys().next().value!);
@@ -3410,7 +3444,7 @@ export class SessionStream {
   }
 
   /** Persist (the list must survive a hub restart), then publish. */
-  private _publishWaiting(taken?: TakenInput[]): void {
+  private _publishWaiting(taken?: TakenInput[], withdrawn?: number[]): void {
     try {
       db.update(agentSessions)
         .set({ waitingInputsJson: this.waiting.length ? JSON.stringify(this.waiting) : null })
@@ -3418,7 +3452,10 @@ export class SessionStream {
     } catch (e) {
       console.error(`[session ${this.id}] waiting inputs not saved:`, e);
     }
-    this._broadcast({ type: 'waiting_inputs', inputs: this.waitingInputs(), ...(taken?.length ? { taken } : {}) });
+    this._broadcast({
+      type: 'waiting_inputs', inputs: this.waitingInputs(),
+      ...(taken?.length ? { taken } : {}), ...(withdrawn?.length ? { withdrawn } : {}),
+    });
   }
 
   private _addWaiting(clientMessageId: string, rowId: number): void {
@@ -3444,6 +3481,7 @@ export class SessionStream {
     if (answer?.tracked !== true) { this._takeWaiting([clientMessageId], Date.now()); return; }
     entry.tracked = true;
     if (answer.send_now === true && supportsSessionCapability(this.kind, 'sendNow')) entry.sendNow = true;
+    if (answer.cancel === true) entry.cancel = true;
     this._publishWaiting();
   }
 
@@ -3503,6 +3541,132 @@ export class SessionStream {
     if (res?.outcome === 'stopped') this.interruptManual = true;
     if (res?.outcome === 'nothing_waiting') this._takeWaiting([clientMessageId], Date.now());
     return { ok: res?.ok === true, ...(res?.outcome ? { outcome: res.outcome } : {}), ...(res?.error ? { error: res.error } : {}) };
+  }
+
+  /** Withdraw an input no turn has read (§14.125): HELD by a compaction ⇒
+   *  the hub drops it (any provider); WAITING at the provider ⇒ the agent
+   *  withdraws it (`cancel_input`, Claude) — or answers too late. Withdrawn
+   *  = its user row is DELETED and leaves every view (`withdrawn`). */
+  async cancelInput(clientMessageId: string): Promise<{ ok: boolean; cancelled?: boolean; reason?: string; error?: string }> {
+    // On its way to the agent: settle that delivery first.
+    const delivery = this.heldDelivery;
+    if (delivery?.clientMessageId === clientMessageId) await delivery.done.catch(() => {});
+    const held = this.held.find((h) => h.clientMessageId === clientMessageId);
+    if (held && this.heldDelivery?.clientMessageId !== clientMessageId) {
+      this.held.splice(this.held.indexOf(held), 1);
+      const rowId = held.rowId != null && this._deleteUserRow(held.rowId) ? held.rowId : null;
+      this._saveHeld(rowId != null ? [rowId] : undefined);
+      // The next one may go now (a failed head no longer blocks it).
+      this._scheduleRelease();
+      return { ok: true, cancelled: true };
+    }
+    const entry = this.waiting.find((w) => w.clientMessageId === clientMessageId);
+    if (!entry) return { ok: true, cancelled: false, reason: 'read' };
+    if (!entry.cancel) return { ok: false, error: 'this provider cannot withdraw a message it was given' };
+    const client = getAgentClientForVpsId(this.vpsId);
+    const res = await client.call('cancel_input', { session_id: this.id, client_message_id: clientMessageId }) as
+      { ok?: boolean; cancelled?: boolean; reason?: string; error?: string } | null;
+    if (res?.ok !== true) return { ok: false, error: res?.error ?? 'not withdrawn' };
+    if (res.cancelled !== true) {
+      // The provider has it: read now, like a `send_now` that found nothing.
+      this._takeWaiting([clientMessageId], Date.now());
+      return { ok: true, cancelled: false, reason: res.reason ?? 'read' };
+    }
+    // The agent's word wins over an `inputs_taken` guessed meanwhile: the
+    // row goes wherever it stands.
+    const at = this.waiting.findIndex((w) => w.clientMessageId === clientMessageId);
+    if (at >= 0) this.waiting.splice(at, 1);
+    if (!this.waiting.length) this._clearWaitingOrphan();
+    // A compaction's turn no longer owes it an answer (`stop`).
+    if (this.heldAwaitingIds.delete(clientMessageId) && !this.heldAwaitingIds.size) this.heldAwaitingTurn = false;
+    const gone = this._deleteUserRow(entry.rowId);
+    this._publishWaiting(undefined, gone ? [entry.rowId] : undefined);
+    return { ok: true, cancelled: true };
+  }
+
+  // ── A stop that gives the input back (§14.127, hub/retractInput.ts) ───────
+  /** The input a stop would give back: the composer's last one, the turn it
+   *  opened still silent — nothing rendered after its row, nothing streaming,
+   *  no other input waiting. */
+  retractCandidate(): { clientMessageId: string; rowId: number; content: string } | null {
+    const c = this.lastComposerInput;
+    if (!c || this.retract || this.status !== 'thinking' || this.compacting) return null;
+    if (this.waiting.length || this.held.length) return null;
+    if (this.currentAssistant || this.currentThinking || this.pendingTurnAssistantSeen || this.liveToolOutput.size) return null;
+    return this._quietSince(c.rowId) ? c : null;
+  }
+
+  /** The row is still there and nothing after it renders (side channels aside). */
+  private _quietSince(rowId: number): boolean {
+    try {
+      const rows = db.all(sql`
+        SELECT id, role, CASE WHEN role = 'event' THEN json_extract(content, '$.type') END AS type
+          FROM session_messages WHERE session_id = ${this.id} AND id >= ${rowId}
+         ORDER BY id LIMIT 500`) as Array<{ id: number; role: string; type: string | null }>;
+      if (rows[0]?.id !== rowId || rows[0].role !== 'user') return false;
+      return rows.slice(1).every((r) => r.role !== 'edit_snapshot' && !isRenderedRow(r.role, r.type, 'full'));
+    } catch {
+      return false;
+    }
+  }
+
+  beginRetract(c: { clientMessageId: string; rowId: number; content: string }): void {
+    this.retract = { ...c, stopSeen: false, card: null, at: null };
+  }
+
+  /** The stop of the turn being stopped was handled. */
+  retractStopSeen(): boolean {
+    return this.retract?.stopSeen === true;
+  }
+
+  /** After the stop: still silent ⇒ its row is deleted (every view drops it)
+   *  and its text returned; else the deferred card is written after all. */
+  settleRetract(): string | null {
+    const r = this.retract;
+    this.retract = null;
+    if (!r) return null;
+    if (r.stopSeen && this._quietSince(r.rowId) && this._deleteUserRow(r.rowId)) {
+      if (this.lastComposerInput?.rowId === r.rowId) this.lastComposerInput = null;
+      this._publishWaiting(undefined, [r.rowId]);
+      return r.content;
+    }
+    this._writeDeferredCard(r);
+    return null;
+  }
+
+  /** No verdict (the interrupt failed, its stop never came). */
+  abandonRetract(): void {
+    const r = this.retract;
+    this.retract = null;
+    if (r) this._writeDeferredCard(r);
+  }
+
+  private _writeDeferredCard(r: RetractState): void {
+    if (!r.card) return;
+    // Under the stop's own seq/ts: a replay of that stop finds it.
+    this.pendingBlockingErrorAt = r.at;
+    try { this._recordBlockingError(null, { turnFailure: false, payload: r.card }); }
+    finally { this.pendingBlockingErrorAt = null; }
+  }
+
+  /** Sends wait (held, §14.125) while the provider's history drops it. */
+  holdForRetract(on: boolean): void {
+    this.retractHold = on;
+    if (!on) this._scheduleRelease();
+  }
+
+  /** A withdrawn input's user row: deleted (FTS follows by trigger). */
+  private _deleteUserRow(rowId: number): boolean {
+    try {
+      const n = db.delete(sessionMessages)
+        .where(and(eq(sessionMessages.id, rowId), eq(sessionMessages.sessionId, this.id),
+          eq(sessionMessages.role, 'user'))).run().changes;
+      if (n) markSummaryDirty(this.id);
+      return n > 0;
+    } catch (e) {
+      console.error(`[session ${this.id}] withdrawn input ${rowId} not deleted:`, e);
+      return false;
+    }
   }
 
   /** `send_input` with its recoveries. `fresh`: a new turn's input (not a
@@ -3587,9 +3751,10 @@ export class SessionStream {
   }
 
   // ── Inputs held by a compaction (§14.125) ─────────────────────────────────
-  /** Sends wait: a compaction runs, or the hub just asked for one. */
+  /** Sends wait: a compaction runs, the hub just asked for one, or the
+   *  provider's history is dropping a taken-back input. */
   holdsInputs(): boolean {
-    return this.compacting || this.compactRequestedAt > 0;
+    return this.compacting || this.compactRequestedAt > 0 || this.retractHold;
   }
 
   /** The window GET's `heldInputs` (the `held_inputs` frame's list). */
@@ -3598,7 +3763,7 @@ export class SessionStream {
   }
 
   /** Persist (the queue must survive a hub restart), then publish. */
-  private _saveHeld(): void {
+  private _saveHeld(withdrawn?: number[]): void {
     try {
       db.update(agentSessions)
         .set({ heldInputsJson: this.held.length ? JSON.stringify(this.held) : null })
@@ -3606,7 +3771,7 @@ export class SessionStream {
     } catch (e) {
       console.error(`[session ${this.id}] held inputs not saved:`, e);
     }
-    this._broadcast({ type: 'held_inputs', inputs: publicHeldInputs(this.held) });
+    this._broadcast({ type: 'held_inputs', inputs: publicHeldInputs(this.held), ...(withdrawn?.length ? { withdrawn } : {}) });
   }
 
   /** The compact route, right before its RPC: sends are held from the
@@ -3661,9 +3826,12 @@ export class SessionStream {
         // listed before it leaves `held`, so it never flashes into the chat.
         if (next.rowId != null) this._addWaiting(next.clientMessageId, next.rowId);
         let answer: InputAnswer;
+        const delivery = this._deliverInput(next.content, next.codexInputs, next.clientMessageId, true);
+        this.heldDelivery = { clientMessageId: next.clientMessageId, done: delivery };
         try {
-          answer = await this._deliverInput(next.content, next.codexInputs, next.clientMessageId, true);
+          answer = await delivery;
         } catch (e) {
+          this.heldDelivery = null;
           this._dropWaiting(next.clientMessageId);
           next.error = String((e as { message?: unknown })?.message ?? e).slice(0, 300);
           next.attempts = (next.attempts ?? 0) + 1;
@@ -3683,9 +3851,11 @@ export class SessionStream {
         if (at >= 0) this.held.splice(at, 1);
         this._saveHeld();
         this._answerWaiting(next.clientMessageId, answer);
+        this.heldDelivery = null;
       }
     } finally {
       this.releasingHeld = false;
+      this.heldDelivery = null;
     }
   }
 

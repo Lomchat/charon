@@ -57,7 +57,7 @@ import type {
   PushSubscribeResponse,
   SessionAttachmentsResponse, UploadSessionAttachmentResponse,
   OkResponse, OkOrErrorResponse,
-  SendAgentInputBody, SendAgentInputResponse, ActionSyncStamp,
+  SendAgentInputBody, SendAgentInputResponse, ActionSyncStamp, CancelInputResponse, InterruptResponse,
   SessionWindowQuery, SessionProbeResponse, AgentSessionToolCallsResponse, CachedUsageBatchResponse,
   SubSessionUsage,
 } from '@/lib/types/api';
@@ -885,9 +885,15 @@ export const api = {
     `/api/sessions/${id}/attachments/${attId}${opts?.inline ? '?inline=1' : ''}`,
   interruptSession: (id: string) =>
     send<OkResponse>('POST', `/api/sessions/${id}/input`, { type: 'interrupt' }),
+  /** The session's own stop button: before any output, the input comes back
+   *  (`retracted`). Waits for the stopped turn's end. */
+  stopSessionTurn: (id: string) =>
+    send<InterruptResponse>('POST', `/api/sessions/${id}/input`, { type: 'interrupt', retract: true }, { timeoutMs: 60_000 }),
   /** A waiting input (sent mid-turn): the CLI reads it NOW. */
   sendSessionInputNow: (id: string, clientMessageId: string) =>
     send<{ ok: boolean; outcome?: string; error?: string }>('POST', `/api/sessions/${id}/input`, { type: 'send_now', clientMessageId }),
+  cancelSessionInput: (id: string, clientMessageId: string) =>
+    send<CancelInputResponse>('POST', `/api/sessions/${id}/input`, { type: 'cancel', clientMessageId }),
   forceStop: (id: string) =>
     send<OkResponse>('POST', `/api/sessions/${id}/force-stop`),
   // Kill one BACKGROUND task, not the session (§14.91). The bar clears on the
@@ -988,7 +994,9 @@ export const sessionApi = {
   restart: api.restartSession,
   sendInput: api.sendSessionInput,
   sendInputNow: api.sendSessionInputNow,
+  cancelInput: api.cancelSessionInput,
   interrupt: api.interruptSession,
+  stopTurn: api.stopSessionTurn,
   forceStop: api.forceStop,
   stopBackgroundTask: api.stopSessionBgTask,
   respondPermission: api.respondPermission,

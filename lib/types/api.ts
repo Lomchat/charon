@@ -1903,7 +1903,12 @@ export type SendAgentInputBody = {
 export type SendAgentInputResponse = { ok: true; rowId: number | null; clientMessageId: string } & ActionSyncStamp;
 // The /input endpoint also accepts `{ type: 'interrupt' }` — modelled as a
 // union to stay typed. `interruptSession` sends the 2nd branch.
-export type AgentInputBody = SendAgentInputBody | { type: 'interrupt' } | { type: 'send_now'; clientMessageId: string };
+export type AgentInputBody = SendAgentInputBody | { type: 'interrupt'; retract?: boolean }
+  | { type: 'send_now'; clientMessageId: string } | { type: 'cancel'; clientMessageId: string };
+/** `retracted`: the stop took the input back before any output (§14.127). */
+export type InterruptResponse = { ok: true; retracted?: { content: string } } & ActionSyncStamp;
+/** `cancelled:false` + `reason:'read'` = too late, a turn has it. */
+export type CancelInputResponse = { ok: boolean; cancelled?: boolean; reason?: string; error?: string } & ActionSyncStamp;
 
 export type RespondPermissionBody = {
   id: string;

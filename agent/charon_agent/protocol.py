@@ -235,6 +235,9 @@ METHODS = {
     # Read a waiting input NOW (Claude: interrupt `send_now` + its uuid): the
     # CLI stops the running step and takes it (agent >= 0.142.0).
     "send_now",
+    # Withdraw a waiting input no turn has read (Claude: `cancel_async_message`
+    # + its uuid; agent >= 0.170.0).
+    "cancel_input",
     "set_permission_mode",
     "set_model",
     "set_effort",

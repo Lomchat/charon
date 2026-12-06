@@ -54,11 +54,12 @@ def input_kwargs(session: Any, client_message_id: Any, send_now: Any = False,
 
 def input_answer(res: Any) -> dict[str, Any]:
     """What a session's `send_input` says of the input, for the hub:
-    `tracked` (an `inputs_taken` will name it once the provider reads it)
-    and `send_now` (it can be pressed). Nothing said = untracked."""
+    `tracked` (an `inputs_taken` will name it once the provider reads it),
+    `send_now` (it can be pressed) and `cancel` (`cancel_input` can withdraw
+    it till then). Nothing said = untracked."""
     if not isinstance(res, dict):
         return {}
-    return {k: True for k in ("tracked", "send_now") if res.get(k) is True}
+    return {k: True for k in ("tracked", "send_now", "cancel") if res.get(k) is True}
 
 
 PEER_HANDLE_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$")
@@ -244,6 +245,7 @@ OPS = frozenset({
     "stop_background_terminal",
     "stop_bg_task",
     "send_now",
+    "cancel_input",
 })
 
 
@@ -373,6 +375,15 @@ async def run(method: str, params: dict[str, Any], session: Any, host: Any) -> A
         fn = getattr(session, "send_now", None)
         if fn is None:
             raise RpcError(ERR_METHOD_NOT_FOUND, "send_now is not supported for this session kind")
+        return await fn(cmid)
+
+    if method == "cancel_input":
+        cmid = params.get("client_message_id")
+        if not isinstance(cmid, str) or not cmid:
+            raise RpcError(ERR_INVALID_PARAMS, "client_message_id must be a non-empty string")
+        fn = getattr(session, "cancel_input", None)
+        if fn is None:
+            raise RpcError(ERR_METHOD_NOT_FOUND, "cancel_input is not supported for this session kind")
         return await fn(cmid)
 
     if method == "set_permission_mode":

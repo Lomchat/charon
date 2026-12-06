@@ -3543,6 +3543,23 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
   background: color-mix(in srgb, var(--bg) 60%, transparent);
   color: var(--text-muted); font: 500 9.5px/15px var(--mono);
 }
+/* Withdraw: a quiet ×, red on hover; pressed, the row dims until it goes. */
+.pending-item .pi-cancel {
+  flex: none; display: inline-grid; place-items: center;
+  width: 22px; height: 22px; padding: 0;
+  border: 0; border-radius: var(--radius-sm);
+  background: none; color: var(--text-muted);
+  cursor: pointer;
+  transition: color 0.15s, background-color 0.15s;
+}
+.pending-item .pi-cancel svg { width: 11px; height: 11px; }
+.pending-item .pi-cancel:hover {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+.pending-item .pi-cancel:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pending-item.is-withdrawing { opacity: 0.55; }
+.pending-item.is-withdrawing .pi-cancel { cursor: default; }
 /* Pressed: the message is on its way — it flies off when the CLI reads it. */
 .pending-item.is-pressed .pi-now { cursor: default; opacity: 0.75; }
 .pending-item.is-pressed .pi-now svg { animation: piFly 0.9s infinite ease-in-out; }

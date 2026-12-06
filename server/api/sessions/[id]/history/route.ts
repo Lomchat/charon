@@ -4,15 +4,15 @@ import { accountProfileId, accountProfileNumber } from '@/lib/accountProfiles';
 import { db, agentSessions, sessionMessages } from '@/lib/db';
 import { requireApiSession } from '@/lib/server/session';
 import { getAgentClientForVpsId } from '@/lib/server/agent/AgentClientPool';
-import { AgentRpcError } from '@/lib/server/agent/types';
 import { invalidateSessionRowCaches } from '@/lib/server/agent/sessionRowCache';
 import { allocateSessionHandle } from '@/lib/server/agent/sessionHandles';
 import {
   emitGlobalSessionListChanged, emitGlobalSettingsChanged, emitGlobalTranscriptReset,
-  nextSessionPosition, parseProviderConfig, peekStream, resumeSession, setSessionStatusLocal,
+  nextSessionPosition, peekStream, resumeSession,
 } from '@/lib/server/agent/sessionOps';
 import { copySessionNotificationSettings } from '@/lib/server/hub/sessionNotifications';
-import { applyHistoryChangesToRows, historyEditConfig, type HistoryChange } from '@/lib/server/hub/historyEdit';
+import { applyHistoryChangesToRows, type HistoryChange } from '@/lib/server/hub/historyEdit';
+import { agentFailure, historyAgentParams, rewriteNativeHistory } from '@/lib/server/hub/nativeHistoryRewrite';
 import { forgetFirstUserMessage, syncAfter } from '@/lib/server/sync/sessionSummaries';
 import { markSummaryDirty } from '@/lib/server/sync/syncBus';
 import { PROVIDERS, asSessionProvider, supportsSessionCapability } from '@/lib/sessionCapabilities';
@@ -27,8 +27,6 @@ import { PROVIDERS, asSessionProvider, supportsSessionCapability } from '@/lib/s
 
 type SessionRow = typeof agentSessions.$inferSelect;
 
-const LIVE = new Set(['active', 'failed']);
-const BUSY = new Set(['thinking', 'starting', 'background']);
 const APPLY_TIMEOUT_MS = 10 * 60_000;
 const MAX_TEXT = 2_000_000;
 const MAX_TOTAL_TEXT = 6_000_000;
@@ -50,20 +48,11 @@ function editable(id: string): { session: SessionRow } | Response {
   return { session };
 }
 
-function agentParams(session: SessionRow): Record<string, unknown> {
-  return {
-    session_id: session.id,
-    kind: session.kind,
-    native_id: session.nativeSessionId,
-    config: historyEditConfig(parseProviderConfig(session.providerConfig)),
-  };
-}
+const agentParams = historyAgentParams;
 
 function agentError(e: unknown): Response {
-  const msg = String((e as Error)?.message || e);
-  return /-32601|no such method|unknown method/i.test(msg)
-    ? refuse('This VPS agent is too old to edit histories. Update the agent first.', 501)
-    : refuse(msg, 502);
+  const f = agentFailure(e);
+  return refuse(f.error, f.status);
 }
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -101,17 +90,6 @@ function parseBody(raw: any): Body | string {
   return { version: raw.version, edits, deletes, asNew: raw?.asNew === true, name };
 }
 
-/** Poll the live status until the resume settles. */
-async function settled(sessionId: string, ms = 60_000): Promise<string> {
-  const until = Date.now() + ms;
-  while (Date.now() < until) {
-    const status = peekStream(sessionId)?.status;
-    if (status && status !== 'starting') return status;
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  return 'starting';
-}
-
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireApiSession();
   if (auth instanceof Response) return auth;
@@ -129,53 +107,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 }
 
 async function saveInPlace(session: SessionRow, body: Body): Promise<Response> {
-  const id = session.id;
-  const client = getAgentClientForVpsId(session.vpsId);
-  const status = peekStream(id)?.status ?? session.status;
-  if (BUSY.has(status)) return refuse('wait for the turn (and its background work) to end', 409);
-  const wasRunning = LIVE.has(status);
-  if (wasRunning) {
-    // The CLI holds its history in memory: it must let go of the file first.
-    try {
-      await client.call('sleep_session', { session_id: id });
-    } catch (e) {
-      if (!(e instanceof AgentRpcError && (e.code === -32000 || e.code === -32001))) return agentError(e);
-    }
-    setSessionStatusLocal(id, 'sleeping');
-  }
-  const base = agentParams(session);
-  const backToWork = async () => { if (wasRunning) await resumeSession(id).catch(() => {}); };
-  let applied: { ok?: boolean; error?: string; reason?: string; changes?: HistoryChange[] };
-  try {
-    applied = await client.call('history_edit_apply', {
-      ...base, version: body.version, edits: body.edits, deletes: body.deletes,
-    }, { timeoutMs: APPLY_TIMEOUT_MS }) as typeof applied;
-  } catch (e) {
-    await backToWork();
-    return agentError(e);
-  }
-  if (!applied?.ok) {
-    await backToWork();
-    return refuse(applied?.error || 'the history could not be saved', applied?.reason === 'stale' ? 409 : 400);
-  }
-  // A running session proves the new file loads BEFORE Charon's rows follow;
-  // one that will not come back gets its old history back.
-  if (wasRunning) {
-    let outcome = 'error';
-    try {
-      await resumeSession(id);
-      outcome = await settled(id);
-    } catch { outcome = 'error'; }
-    if (outcome === 'error' || outcome === 'sleeping') {
-      await client.call('history_edit_finish', { ...base, restore: true }).catch(() => {});
-      await resumeSession(id).catch(() => {});
-      return refuse('the session did not start with the edited history: it was put back as it was', 502);
-    }
-  }
-  const rows = applyHistoryChangesToRows(id, applied.changes ?? []);
-  await client.call('history_edit_finish', { ...base, restore: false }).catch(() => {});
-  afterRowsChanged(id);
-  return Response.json({ ok: true, ...rows, sync: syncAfter([id]) });
+  const res = await rewriteNativeHistory(session, body);
+  if (!res.ok) return refuse(res.error, res.status);
+  const rows = applyHistoryChangesToRows(session.id, res.changes);
+  afterRowsChanged(session.id);
+  return Response.json({ ok: true, ...rows, sync: syncAfter([session.id]) });
 }
 
 function afterRowsChanged(id: string): void {

@@ -22,10 +22,12 @@ export type WaitingEntry = {
   tracked?: boolean;
   /** It can be read now (Claude, a CLI with `interrupt_send_now_v1`). */
   sendNow?: boolean;
+  /** It can be withdrawn till read (Claude: `cancel_async_message`). */
+  cancel?: boolean;
 };
 
 /** What a browser sees of one (frame `waiting_inputs`, window GET `waitingInputs`). */
-export type WaitingInput = { rowId: number; clientMessageId: string; since?: number; sendNow?: boolean };
+export type WaitingInput = { rowId: number; clientMessageId: string; since?: number; sendNow?: boolean; cancel?: boolean };
 
 /** A row the provider read, and its new chat position (`ts_ms`). */
 export type TakenInput = { rowId: number; tsMs: number };
@@ -47,6 +49,7 @@ export function parseWaitingInputs(raw: unknown): WaitingEntry[] {
       since: typeof w.since === 'number' ? w.since : 0,
       ...(w.tracked === true ? { tracked: true } : {}),
       ...(w.sendNow === true ? { sendNow: true } : {}),
+      ...(w.cancel === true ? { cancel: true } : {}),
     });
   }
   return out;
@@ -57,5 +60,6 @@ export function publicWaitingInputs(list: readonly WaitingEntry[]): WaitingInput
     rowId: w.rowId, clientMessageId: w.clientMessageId,
     ...(w.since ? { since: w.since } : {}),
     ...(w.sendNow ? { sendNow: true } : {}),
+    ...(w.cancel ? { cancel: true } : {}),
   }));
 }

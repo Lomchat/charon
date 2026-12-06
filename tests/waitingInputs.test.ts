@@ -30,6 +30,7 @@ vi.mock('@/lib/server/hub/telegram', () => ({
 const VPS_ID = 'waitvps';
 const SID = 'c'.repeat(32);
 const RESTARTED = 'd'.repeat(32);
+const WITHDRAWN = 'e'.repeat(32);
 
 let db: any;
 let schema: any;
@@ -92,6 +93,38 @@ describe('inputs the provider has not read yet', () => {
     agentCall.mockImplementation(async () => ({ ok: true }));
     ev({ event: 'status', status: 'thinking', seq: 6 });
     await s.sendUserMessage('untracked', undefined, { clientMessageId: 'w-2' });
+    expect(s.waitingInputs()).toEqual([]);
+  });
+
+  it('can be withdrawn till read: the row is deleted, a too-late cancel reads it', async () => {
+    db.insert(schema.agentSessions).values({ id: WITHDRAWN, vpsId: VPS_ID, cwd: '/tmp', status: 'active' }).run();
+    const s = getOrCreateStream(WITHDRAWN);
+    const frames: any[] = [];
+    const orig = s._broadcast.bind(s);
+    s._broadcast = (f: any) => { frames.push(f); return orig(f); };
+    const ev = (e: Record<string, unknown>) => s._onAgentEvent({ session_id: WITHDRAWN, ...e });
+    ev({ event: 'status', status: 'thinking', seq: 1 });
+    agentCall.mockImplementation(async (method: string) => (method === 'send_input'
+      ? { ok: true, tracked: true, cancel: true } : { ok: true, cancelled: true }));
+
+    const sent = await s.sendUserMessage('never mind', undefined, { clientMessageId: 'c-1' });
+    expect(s.waitingInputs()).toEqual([expect.objectContaining({ clientMessageId: 'c-1', cancel: true })]);
+    expect(await s.cancelInput('c-1')).toEqual({ ok: true, cancelled: true });
+    expect(agentCall).toHaveBeenCalledWith('cancel_input', { session_id: WITHDRAWN, client_message_id: 'c-1' });
+    expect(row(sent.rowId)).toBeUndefined();
+    expect(waitingColumn(WITHDRAWN)).toBeNull();
+    expect(frames.at(-1)).toMatchObject({ type: 'waiting_inputs', inputs: [], withdrawn: [sent.rowId] });
+    // Nothing waits any more: the turn's stop is a finish again.
+    ev({ event: 'stop', subtype: 'success', peer_request_id: null, inputs: [], seq: 2 });
+    expect(unread(WITHDRAWN)).toBe(1);
+
+    // The provider already has it: kept, and read now.
+    ev({ event: 'status', status: 'thinking', seq: 3 });
+    agentCall.mockImplementation(async (method: string) => (method === 'send_input'
+      ? { ok: true, tracked: true, cancel: true } : { ok: true, cancelled: false, reason: 'read' }));
+    const late = await s.sendUserMessage('too late', undefined, { clientMessageId: 'c-2' });
+    expect(await s.cancelInput('c-2')).toMatchObject({ ok: true, cancelled: false });
+    expect(row(late.rowId)).toBeDefined();
     expect(s.waitingInputs()).toEqual([]);
   });
 

@@ -36,7 +36,9 @@ export const RENDERED_EVENT_TYPES = ['thinking', 'compaction', 'scheduled_fire',
 /** `event` row types the rebuild reads WITHOUT rendering a message of their
  *  own (registries, resolutions, turn boundaries) or ignores on purpose. */
 export const STATE_EVENT_TYPES = ['bg_task', 'interaction_resolved', 'turn_usage', 'endpoint_usage',
-  'tool_activity'] as const;
+  'tool_activity',
+  // A stop that gave its input back (§14.127): its replay identity, no card.
+  'input_retract'] as const;
 
 const NON_SLOT_ROLES: ReadonlySet<string> = new Set<string>([
   'edit_snapshot', 'event', ...TECHNICAL_ROLES, ...RENDER_NULL_ROLES,

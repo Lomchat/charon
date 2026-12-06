@@ -20,8 +20,9 @@ export type HeldInput = {
   attempts?: number;
 };
 
-/** What a browser sees of one (frame `held_inputs`, window GET `heldInputs`). */
-export type HeldInputState = { rowId: number; error?: string | null };
+/** What a browser sees of one (frame `held_inputs`, window GET `heldInputs`);
+ *  `clientMessageId` names it to a cancel (absent from older hubs' frames). */
+export type HeldInputState = { rowId: number; clientMessageId?: string; error?: string | null };
 
 export function parseHeldInputs(raw: unknown): HeldInput[] {
   let v: unknown = raw;
@@ -48,6 +49,8 @@ export function parseHeldInputs(raw: unknown): HeldInput[] {
 
 export function publicHeldInputs(list: readonly HeldInput[]): HeldInputState[] {
   const out: HeldInputState[] = [];
-  for (const h of list) if (h.rowId != null) out.push({ rowId: h.rowId, ...(h.error ? { error: h.error } : {}) });
+  for (const h of list) {
+    if (h.rowId != null) out.push({ rowId: h.rowId, clientMessageId: h.clientMessageId, ...(h.error ? { error: h.error } : {}) });
+  }
   return out;
 }

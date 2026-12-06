@@ -377,9 +377,9 @@ export default function SessionView({
     effectiveModel, liveUsage, tokenUsage, responseSpeed,
     toolCalls, toolCallCount, edits, editsMissing, loadEditContents, bgTasks, bgOlderEnded,
     permQueue, questionQueue, exitPlanQueue,
-    prefillInput, error, isLoadingHistory, isSyncing, historyReady,
+    prefillInput, restoredInput, clearRestoredInput, error, isLoadingHistory, isSyncing, historyReady,
     hasMore, isLoadingMore, view: transcriptView, windowInFlight, requestWindow,
-    send: streamSend, sendNow, interrupt, forceStop, setMode, setModel, setEffort, setUltracode, setFastMode, setServiceTier,
+    send: streamSend, sendNow, cancelInput, interrupt, forceStop, setMode, setModel, setEffort, setUltracode, setFastMode, setServiceTier,
     doSleep, doResume, doRestart,
     respondPermission, respondQuestion, respondExitPlan,
     clearPrefillInput, loadMoreHistory, trimHistory, setHistoryHold, clearError,
@@ -870,6 +870,8 @@ export default function SessionView({
         error: h?.error ?? null,
         since: w?.since,
         sendNowId: w?.sendNow ? w.clientMessageId : null,
+        // Held: the hub drops it (any provider); waiting: if the agent can.
+        cancelId: h ? h.clientMessageId ?? null : w?.cancel ? w.clientMessageId : null,
       });
     }
     // Send order: their place in the transcript they were appended to.
@@ -1839,7 +1841,7 @@ export default function SessionView({
           scrollerRef={chatBodyRef} windowRef={chatWindowRef} enabled={!detached} />
 
         <PendingInputs items={pendingItems} turnRunning={status === 'thinking'}
-          compacting={liveCompacting} onSendNow={sendNow} />
+          compacting={liveCompacting} onSendNow={sendNow} onCancel={cancelInput} />
 
         {/* Opens and closes by height (§14.132): the chat above follows. */}
         <HeightPresence show={status === 'thinking'} className="thinking-slot">
@@ -1976,6 +1978,8 @@ export default function SessionView({
             onSend={sendFromComposer}
             prefillInput={prefillInput}
             clearPrefillInput={clearPrefillInput}
+            restoredInput={restoredInput}
+            clearRestoredInput={clearRestoredInput}
             pending={pendingUploads}
             onUploadFiles={uploadAttachments}
             onDismissPending={dismissPendingUpload}
@@ -2234,7 +2238,7 @@ const ParentChip = memo(function ParentChip({ parentId, onOpen, beforeHandle }: 
 });
 
 const ChatInputBar = memo(function ChatInputBar({
-  sessionId, kind, permissionMode, onSetMode, onSend, prefillInput, clearPrefillInput,
+  sessionId, kind, permissionMode, onSetMode, onSend, prefillInput, clearPrefillInput, restoredInput, clearRestoredInput,
   pending, onUploadFiles, onDismissPending, insertRequest, clearInsertRequest, siblings, compacting = false,
   onAside, slashKey, onSlashAction, compact = false, textareaRef, onEmptyKey, onNowEmpty,
 }: {
@@ -2263,6 +2267,9 @@ const ChatInputBar = memo(function ChatInputBar({
   onSend: (content: string, codexInputs?: Array<Record<string, unknown>>, now?: boolean) => Promise<void>;
   prefillInput: string | null;
   clearPrefillInput: () => void;
+  /** A stopped input given back (§14.127): put before what is typed. */
+  restoredInput: string | null;
+  clearRestoredInput: () => void;
   pending: PendingUpload[];
   onUploadFiles: (files: File[], onEach?: (att: SessionAttachment) => void) => Promise<void>;
   onDismissPending: (key: string) => void;
@@ -2345,6 +2352,28 @@ const ChatInputBar = memo(function ChatInputBar({
       clearPrefillInput();
     }
   }, [prefillInput, clearPrefillInput, setInput, compact]);
+
+  // A stopped input given back (§14.127): before what is typed, a blank line
+  // between, the caret at its end. Same drain as prefillInput.
+  useEffect(() => {
+    if (restoredInput === null) return;
+    if (!compact) revealComposer();
+    const typed = inputRef.current;
+    const next = typed.trim() ? `${restoredInput}\n\n${typed}` : restoredInput;
+    setInput(next);
+    inputRef.current = next;
+    caretRef.current = restoredInput.length;
+    clearRestoredInput();
+    // Touch: the keyboard stays closed until the composer is tapped. (No
+    // cleanup: the clear above re-runs this effect before the frame.)
+    if (window.matchMedia?.('(pointer: coarse)').matches) return;
+    requestAnimationFrame(() => {
+      const ta = taRef.current;
+      if (!ta) return;
+      ta.focus();
+      ta.setSelectionRange(restoredInput.length, restoredInput.length);
+    });
+  }, [restoredInput, clearRestoredInput, setInput, compact]);
 
   // Focus on desktop session entry/remount, after pane transitions. Touch
   // devices keep the keyboard closed until the user taps the composer.

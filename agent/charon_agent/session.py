@@ -937,7 +937,8 @@ class AgentSession:
             "client_message_id": client_message_id,
             "composed": composed is True,
         })
-        return {"tracked": tracked, "send_now": tracked and self._can_send_now()}
+        return {"tracked": tracked, "send_now": tracked and self._can_send_now(),
+                "cancel": tracked}
 
     def _can_send_now(self) -> bool:
         return "interrupt_send_now_v1" in self._cli_capabilities
@@ -971,6 +972,44 @@ class AgentSession:
             return {"ok": False, "error": f"{type(e).__name__}: {e}"}
         outcome = res.get("send_now") if isinstance(res, dict) else None
         return {"ok": True, **({"outcome": outcome} if isinstance(outcome, str) else {})}
+
+    async def cancel_input(self, client_message_id: str) -> dict[str, Any]:
+        """Withdraw an input no turn has read yet (§14.125). Not written yet
+        (the input loop waits, e.g. behind a peer turn) ⇒ dropped from our
+        queue; written mid-turn ⇒ the CLI's `cancel_async_message` drops it
+        from its command queue. → `cancelled`: True = no turn will read it;
+        False + `reason: "read"` = too late, a turn has it."""
+        # `asyncio.Queue` keeps its items in a deque; nothing joins this queue.
+        pending = getattr(self._stdin_queue, "_queue", None)
+        if pending is not None:
+            for item in list(pending):
+                if isinstance(item, dict) and item.get("type") == "user_message" \
+                        and item.get("client_message_id") == client_message_id:
+                    try:
+                        pending.remove(item)
+                    except ValueError:
+                        break
+                    self._send_now_wanted.discard(client_message_id)
+                    return {"ok": True, "cancelled": True}
+        uuid_ = next((u for u, c in self._waiting.items() if c == client_message_id), None)
+        if uuid_ is None:
+            return {"ok": True, "cancelled": False, "reason": "read"}
+        send = getattr(getattr(self._client, "_query", None), "_send_control_request", None)
+        if send is None:
+            return {"ok": False, "error": "session not running"}
+        try:
+            res = await asyncio.wait_for(
+                send({"subtype": "cancel_async_message", "message_uuid": uuid_}), timeout=15.0)
+        except Exception as e:
+            return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+        if not (isinstance(res, dict) and res.get("cancelled") is True):
+            return {"ok": True, "cancelled": False, "reason": "read"}
+        self._waiting.pop(uuid_, None)
+        # No `inputs_taken` may ever name it.
+        who = self._prompt_uuids.get(uuid_)
+        if who is not None:
+            who["taken"] = True
+        return {"ok": True, "cancelled": True}
 
     def _inputs_taken(self, uuids: Any) -> None:
         """The CLI read these inputs: tell the hub, once each, by its ids

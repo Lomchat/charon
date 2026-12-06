@@ -159,6 +159,9 @@ export type SessionStreamState = {
   questionQueue: PendingQuestion[];
   exitPlanQueue: PendingExitPlan[];
   prefillInput: string | null;
+  /** A stopped input given back: the composer puts it before its text. */
+  restoredInput: string | null;
+  clearRestoredInput(): void;
   error: { msg: string } | null;
   // true as long as no snapshot (cache or network) was applied.
   isLoadingHistory: boolean;
@@ -181,6 +184,7 @@ export type SessionStreamActions = {
   send(content: string, codexInputs?: Array<Record<string, unknown>>, now?: boolean): Promise<void>;
   /** A waiting input (its clientMessageId): the CLI reads it now. */
   sendNow(clientMessageId: string): Promise<void>;
+  cancelInput(clientMessageId: string): Promise<boolean>;
   interrupt(): Promise<void>;
   forceStop(): Promise<void>;
   setMode(mode: SessionMode): Promise<void>;
@@ -746,9 +750,15 @@ export function useSessionStream(
     }
   }, [sessionId, publish, overlays, watchOverlays, settle, resetResponseSpeed]);
 
+  // The stop button: before any output the input comes back to the composer
+  // (`restoredInput`, put before what is typed there).
+  const [restoredInput, setRestoredInput] = useState<string | null>(null);
+  const clearRestoredInput = useCallback(() => setRestoredInput(null), []);
   const interrupt = useCallback(async () => {
-    try { await sessionApi.interrupt(sessionId); }
-    catch (e) { setError({ msg: errorText(e) }); }
+    try {
+      const res = await sessionApi.stopTurn(sessionId);
+      if (res.retracted) setRestoredInput(res.retracted.content);
+    } catch (e) { setError({ msg: errorText(e) }); }
   }, [sessionId]);
 
   // A waiting input (sent mid-turn): the CLI reads it NOW.
@@ -757,6 +767,17 @@ export function useSessionStream(
       const res = await sessionApi.sendInputNow(sessionId, clientMessageId);
       if (!res.ok && res.error) setError({ msg: res.error });
     } catch (e) { setError({ msg: errorText(e) }); }
+  }, [sessionId]);
+
+  // A held or waiting input no turn has read: withdrawn (its row is deleted;
+  // the `withdrawn` frame takes it out of every view).
+  // → true once withdrawn; false: too late (a turn has it) or failed.
+  const cancelInput = useCallback(async (clientMessageId: string): Promise<boolean> => {
+    try {
+      const res = await sessionApi.cancelInput(sessionId, clientMessageId);
+      if (!res.ok && res.error) setError({ msg: res.error });
+      return res.ok && res.cancelled === true;
+    } catch (e) { setError({ msg: errorText(e) }); return false; }
   }, [sessionId]);
 
   const forceStop = useCallback(async () => {
@@ -896,19 +917,19 @@ export function useSessionStream(
     liveUsage: state.liveUsage, tokenUsage: state.tokenUsage, responseSpeed,
     toolCalls: state.toolCalls, toolCallCount, edits: state.edits, editsMissing, loadEditContents, files: state.files, bgTasks, bgOlderEnded: state.bgOlderEnded,
     permQueue: state.queues.permissions, questionQueue: state.queues.questions, exitPlanQueue: state.queues.exitPlans,
-    prefillInput, error,
+    prefillInput, restoredInput, clearRestoredInput, error,
     isLoadingHistory: !state.loaded && !loadFailed,
     isSyncing, historyReady,
     hasMore: state.hasMore, isLoadingMore, view, windowInFlight,
-    send, sendNow, interrupt, forceStop, setMode, setModel, setEffort, setUltracode, setFastMode, setServiceTier,
+    send, sendNow, cancelInput, interrupt, forceStop, setMode, setModel, setEffort, setUltracode, setFastMode, setServiceTier,
     doSleep, doResume, doRestart, doDelete,
     respondPermission, respondQuestion, respondExitPlan,
     clearPrefillInput, refetchHistory, requestWindow, loadMoreHistory, trimHistory, setHistoryHold, clearError,
   }), [
     state, status, permissionMode, modelPair.model, modelPair.fallbackModel, effort, responseSpeed,
-    toolCallCount, bgTasks, pending, editsMissing, loadEditContents, prefillInput, error, loadFailed, isSyncing, historyReady, isLoadingMore, view,
+    toolCallCount, bgTasks, pending, editsMissing, loadEditContents, prefillInput, restoredInput, clearRestoredInput, error, loadFailed, isSyncing, historyReady, isLoadingMore, view,
     windowInFlight,
-    send, sendNow, interrupt, forceStop, setMode, setModel, setEffort, setUltracode, setFastMode, setServiceTier,
+    send, sendNow, cancelInput, interrupt, forceStop, setMode, setModel, setEffort, setUltracode, setFastMode, setServiceTier,
     doSleep, doResume, doRestart, doDelete,
     respondPermission, respondQuestion, respondExitPlan,
     clearPrefillInput, refetchHistory, requestWindow, loadMoreHistory, trimHistory, setHistoryHold, clearError,

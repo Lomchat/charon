@@ -41,12 +41,13 @@ export type BridgeEvent =
   | { type: 'compacting'; active: boolean }
   // The inputs a compaction holds, in send order (§14.125): the WHOLE list
   // on every change. Durable (`held_inputs`), mirrored by `heldInputs`.
-  | { type: 'held_inputs'; inputs: import('@/lib/heldInputs').HeldInputState[] }
+  // `withdrawn` = rows the user cancelled: deleted, gone from the chat too.
+  | { type: 'held_inputs'; inputs: import('@/lib/heldInputs').HeldInputState[]; withdrawn?: number[] }
   // The user rows the provider has not read yet (sent mid-turn, §14.125):
   // the WHOLE list on every change, + `taken` = rows just read and their new
-  // `ts_ms` (moved to that point). Durable (`waiting_inputs`), mirrored by
-  // the window GET's `waitingInputs`.
-  | { type: 'waiting_inputs'; inputs: WaitingInput[]; taken?: import('@/lib/waitingInputs').TakenInput[] }
+  // `ts_ms` (moved to that point), `withdrawn` = rows cancelled (deleted).
+  // Durable (`waiting_inputs`), mirrored by the window GET's `waitingInputs`.
+  | { type: 'waiting_inputs'; inputs: WaitingInput[]; taken?: import('@/lib/waitingInputs').TakenInput[]; withdrawn?: number[] }
   // The session still runs the agent code of before an update (§14.117):
   // the header says so until the agent moves it. Hub memory, mirrored by
   // the window GET's `liveRuntimeOutdated`.
