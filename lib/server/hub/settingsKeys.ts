@@ -51,6 +51,9 @@ export const SETTINGS_WRITE_ALLOWLIST = [
   'codex.default_service_tier',
   // 'false' = no recap under each finished turn (§14.122); default on.
   'claude.auto_recap',
+  // Auto-compact window in tokens, fleet-wide, read at every start: '400000'
+  // or '' (= 1M, the default). The CLI caps it at the model's own window.
+  'claude.auto_compact_window',
   // Fleet default for the Claude settings scope (§14.100). A VPS and a session
   // may each override it; validated below through the shared parser so 'none'
   // and an unknown token can't be confused.

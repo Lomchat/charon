@@ -110,6 +110,7 @@ export async function POST(req: Request) {
       continue;
     }
     if ((k === 'claude.default_fast_mode' && val !== 'true' && val !== '')
+        || (k === 'claude.auto_compact_window' && val !== '' && val !== '400000')
         || (k === 'codex.default_service_tier' && val !== '' && !isServiceTierId(val))) {
       rejected.push(k);
       continue;

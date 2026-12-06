@@ -686,6 +686,13 @@ class AgentSession:
             # The CLI's fast mode, opted in through the same inline settings;
             # the CLI says at each init whether it can serve it.
             "fastMode": raw_cfg.get("fastMode") is True,
+            # The hub's fleet auto-compact window (`claude.auto_compact_window`),
+            # sent at every start: the CLI's `autoCompactWindow` setting, which
+            # it caps at the model's own window. Read at construction.
+            "autoCompactWindow": raw_cfg["autoCompactWindow"]
+            if isinstance(raw_cfg.get("autoCompactWindow"), int)
+            and not isinstance(raw_cfg.get("autoCompactWindow"), bool)
+            and 100_000 <= raw_cfg["autoCompactWindow"] <= 10_000_000 else None,
             # Nobody watches it (routine, sub-session, §14.119): the hub says
             # so at each start/resume.
             "unattended": raw_cfg.get("unattended") is True,
@@ -2208,16 +2215,29 @@ class AgentSession:
                     "TaskUpdatedMessage": "updated",
                     "TaskNotificationMessage": "finished",
                 }[ev_type]
+                _data = getattr(ev, "data", None)
+                # A sub-agent that ended a PASS, not its run (CLI ≥ 2.1.333): it
+                # waits for agents it started, or for its own background work.
+                # Its summary is no result, and its next started/notification
+                # (or an `updated` killed) ends the wait. So: still running.
+                waiting = kind == "finished" and isinstance(_data, dict) and (
+                    _data.get("waiting_on_agents") is True
+                    or _data.get("summary_ends_in_waiting_note") is True)
+                if waiting:
+                    kind = "updated"
                 payload: dict[str, Any] = {"kind": kind}
                 for key in ("task_id", "description", "tool_use_id",
                             "task_type", "status", "output_file", "summary"):
                     v = getattr(ev, key, None)
                     if v is not None:
                         payload[key] = v
+                if waiting:
+                    payload["status"] = "running"
+                    payload["waiting"] = True
+                    payload.pop("summary", None)
                 # workflow_name lives only in the raw SystemMessage `data` (not a
                 # typed field) — surface it so the UI can badge a Workflow run
                 # distinctly from a plain background bash task.
-                _data = getattr(ev, "data", None)
                 if isinstance(_data, dict) and _data.get("workflow_name"):
                     payload["workflow_name"] = _data["workflow_name"]
                 # A command a SUB-AGENT runs in its own foreground (§14.91): the
@@ -2231,6 +2251,14 @@ class AgentSession:
                 summary = payload.get("summary")
                 if isinstance(summary, str) and _BG_TIME_LIMIT_RE.search(summary):
                     payload["stop_cause"] = "time_limit"
+                elif kind == "finished" and isinstance(_data, dict):
+                    # How a sub-agent's run ended, when the CLI says (≥ 2.1.333).
+                    if isinstance(_data.get("turn_limit"), dict):
+                        payload["stop_cause"] = "turn_limit"
+                    elif isinstance(_data.get("failure"), dict):
+                        payload["stop_cause"] = "api_error"
+                    elif isinstance(_data.get("no_report_note"), str) and _data["no_report_note"]:
+                        payload["stop_cause"] = "no_report"
                 if payload.get("task_id"):
                     # Stamp the SDK's own verdict on terminal-ness. A kill emits
                     # BOTH vocabularies (updated:killed AND finished:stopped),
@@ -2975,6 +3003,10 @@ class AgentSession:
                 # The SDK must opt in (`sdk_opt_in_required` otherwise); the
                 # CLI still refuses per model/account and says so at init.
                 inline_settings["fastMode"] = True
+            if self.session_config.get("autoCompactWindow"):
+                # Pinned by the hub: the CLI's own "auto" window moves with
+                # its rollouts (toward 400K on 1M models).
+                inline_settings["autoCompactWindow"] = self.session_config["autoCompactWindow"]
             if inline_settings:
                 options_kwargs["settings"] = json.dumps(inline_settings)
             if self.effort:

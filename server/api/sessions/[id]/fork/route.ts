@@ -1,7 +1,7 @@
 import { accountProfileId, accountProfileNumber } from '@/lib/accountProfiles';
 import { requireAccountProfile, readProfileStatus } from '@/lib/server/agent/accountProfiles';
 import { isGlobalAccountId } from '@/lib/server/accounts/store';
-import { asc, desc, eq, and, inArray, isNotNull, lt, lte } from 'drizzle-orm';
+import { asc, desc, eq, and, gt, inArray, isNotNull, lt, lte } from 'drizzle-orm';
 import { sql } from 'drizzle-orm';
 import { db, agentSessions, sessionMessages, vps as vpsTable } from '@/lib/db';
 import { requireApiSession } from '@/lib/server/session';
@@ -472,6 +472,66 @@ async function forkCodexNative(source: SourceSession, name: string, lastTurnId?:
   }
 }
 
+/** agy forks a WHOLE conversation natively (`session/fork`, no cut point): a
+ *  short-lived agy on the box makes the copy, the source is never woken. A cut
+ *  with history after it, an agent without the RPC or an agy without the
+ *  capability ⇒ the handoff. */
+async function forkAgyNative(a: ForkArgs) {
+  const { source, name, cutoffId, replacementPrompt } = a;
+  const handoff = () => forkViaHandoff(source, name, 'antigravity', cutoffId, replacementPrompt);
+  if (!source.nativeSessionId) return handoff();
+  if (cutoffId != null && db.select({ id: sessionMessages.id }).from(sessionMessages)
+    .where(and(eq(sessionMessages.sessionId, source.id), gt(sessionMessages.id, cutoffId),
+      inArray(sessionMessages.role, [...FORK_MODEL_ROLES]))).limit(1).get()) return handoff();
+  let forked: { ok?: boolean; session_id?: string; reason?: string; error?: string };
+  try {
+    forked = await getAgentClientForVpsId(source.vpsId).call<typeof forked>('antigravity_fork', {
+      session_id: source.nativeSessionId, cwd: source.cwd,
+      account_profile: accountProfileId(source.providerConfig),
+    }, { timeoutMs: 180_000 });
+  } catch (e) {
+    if ((e as { code?: number })?.code === -32601
+      || /-32601|no such method|unknown method/i.test(String((e as Error)?.message))) return handoff();
+    return Response.json({ error: String((e as Error)?.message || e) }, { status: 400 });
+  }
+  if (forked?.ok !== true || !forked.session_id) {
+    if (forked?.reason === 'unsupported') return handoff();
+    return Response.json({ error: forked?.error || 'Antigravity fork failed' }, { status: 400 });
+  }
+  try {
+    const newId = randomBytes(8).toString('hex');
+    const handle = allocateSessionHandle(source.vpsId, { id: newId, name, cwd: source.cwd });
+    db.insert(agentSessions).values({
+      id: newId, nativeSessionId: forked.session_id,
+      vpsId: source.vpsId, cwd: source.cwd, name, handle, kind: 'antigravity',
+      status: 'sleeping', permissionMode: source.permissionMode,
+      model: source.model, effort: source.effort, providerConfig: source.providerConfig,
+      position: nextSessionPosition(source.vpsId),
+    }).run();
+    const copied = copyVisibleTranscript(source.id, newId, cutoffId);
+    insertForkMarker(source, newId, 'antigravity', cutoffId);
+    inheritNotifications(source.id, newId);
+    let started = false;
+    let startError: unknown = null;
+    try {
+      await resumeSession(newId); started = true;
+    } catch (e) { startError = e; }
+    if (replacementPrompt?.trim()) {
+      try {
+        await sendReplacement(newId, replacementPrompt);
+        started = true;
+      } catch (e: any) {
+        await deleteSession(newId);
+        throw new Error(String(e?.message || startError || e));
+      }
+    }
+    emitGlobalSessionListChanged(newId);
+    return forkResponse(newId, source.id, { copied, started });
+  } catch (e: any) {
+    return Response.json({ error: String(e?.message || e) }, { status: 400 });
+  }
+}
+
 /** Fork BEFORE the first message: nothing to inherit, so a fresh session with
  *  the branch's settings (and its prompt, if any). */
 async function forkFresh(source: SourceSession, name: string, targetKind: SessionProvider,
@@ -648,9 +708,10 @@ const FORK_TRANSPORTS: Record<
     antigravity: (a) => forkViaHandoff(a.source, a.name, 'antigravity', a.cutoffId, a.replacementPrompt),
     cursor: (a) => forkViaHandoff(a.source, a.name, 'cursor', a.cutoffId, a.replacementPrompt),
   },
-  // agy has no fork primitive, so every pair is the handoff, like Cursor.
+  // agy forks only a whole conversation natively; a cut and every other
+  // provider take the handoff.
   antigravity: {
-    antigravity: (a) => forkViaHandoff(a.source, a.name, 'antigravity', a.cutoffId, a.replacementPrompt),
+    antigravity: (a) => forkAgyNative(a),
     claude: (a) => forkViaHandoff(a.source, a.name, 'claude', a.cutoffId, a.replacementPrompt),
     codex: (a) => forkViaHandoff(a.source, a.name, 'codex', a.cutoffId, a.replacementPrompt),
     cursor: (a) => forkViaHandoff(a.source, a.name, 'cursor', a.cutoffId, a.replacementPrompt),

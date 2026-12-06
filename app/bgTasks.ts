@@ -17,6 +17,7 @@
 // they're consumed.
 
 import type {
+  BgStopCause,
   SessionBackgroundTask,
   SessionBackgroundTaskAgent,
   SessionBackgroundTaskStatus,
@@ -43,9 +44,17 @@ export type BgTaskEventLike = {
   terminal?: boolean;
   /** A command a SUB-AGENT runs itself (agent >= 0.98.3; see bgWorkItems). */
   ownedBySubagent?: boolean;
-  /** The CLI stopped it itself (agent >= 0.134.0): its background time limit. */
-  stopCause?: 'time_limit';
+  /** The CLI stopped it itself (agent >= 0.134.0): its background time limit;
+   *  how a sub-agent's run ended (agent >= 0.169.0). */
+  stopCause?: BgStopCause;
+  /** On `updated`: a sub-agent between passes, waiting for its own agents. */
+  waiting?: boolean;
 };
+
+const STOP_CAUSES: ReadonlySet<string> = new Set<BgStopCause>(['time_limit', 'turn_limit', 'api_error', 'no_report']);
+export function isBgStopCause(v: unknown): v is BgStopCause {
+  return typeof v === 'string' && STOP_CAUSES.has(v);
+}
 
 // Transient bg_task_progress payload (broadcast-only; never persisted).
 export type BgTaskProgressEventLike = {
@@ -194,6 +203,12 @@ export function applyBgTaskEvent(
       t.command = cand.command;
       if (!t.description && cand.description) t.description = cand.description;
     }
+  }
+  // Between two passes a sub-agent waits for its own agents (CLI ≥ 2.1.333):
+  // its next started or notification, or a terminal update, ends the wait.
+  if (ev.kind !== 'updated' || ev.waiting === true || isTerminalBgStatus(ev.status) || ev.terminal === true) {
+    if (ev.kind === 'updated' && ev.waiting === true) t.waiting = true;
+    else delete t.waiting;
   }
   if (ev.kind === 'finished') {
     t.status = normStatus(ev.status, 'completed');

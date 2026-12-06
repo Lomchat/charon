@@ -10,6 +10,7 @@ RPCs:
     antigravity_list_models      {account_profile?}            → {ok, models, default_model}
     antigravity_list_sessions    {account_profile?}            → {ok, sessions}
     antigravity_session_messages {session_id, cwd, account_profile?} → {ok, messages}
+    antigravity_fork             {session_id, cwd, account_profile} → {ok, session_id}
 """
 from __future__ import annotations
 
@@ -42,6 +43,7 @@ class _Peer:
         self.cwd = cwd
         self.updates: list[dict[str, Any]] = []
         self.client: Optional[AcpClient] = None
+        self.capabilities: dict[str, Any] = {}
 
     async def _refuse(self, method: str, params: Any) -> Any:
         # Nothing here runs a tool: any gate is refused rather than left open.
@@ -57,7 +59,9 @@ class _Peer:
         self.client = AcpClient(rt.acp_argv(self.home), env=rt.process_env(self.home), cwd=self.cwd,
                                 on_request=self._refuse, on_notification=self._note)
         await self.client.start()
-        await self.client.request("initialize", rt.INITIALIZE_PARAMS, timeout=60.0)
+        init = await self.client.request("initialize", rt.INITIALIZE_PARAMS, timeout=60.0)
+        caps = init.get("agentCapabilities") if isinstance(init, dict) else None
+        self.capabilities = caps if isinstance(caps, dict) else {}
         await self.client.request("authenticate", {"methodId": "oauth-personal"}, timeout=60.0)
         return self.client
 
@@ -186,3 +190,43 @@ async def session_messages(params: dict[str, Any]) -> dict[str, Any]:
             messages.append({"role": role, "content": text})
     return {"ok": True, "messages": [{"role": m["role"], "content": m["content"].strip()}
                                      for m in messages if m["content"].strip()]}
+
+
+async def fork_session(params: dict[str, Any]) -> dict[str, Any]:
+    """A NEW conversation holding a whole one (`session/fork`, agy ≥ 1.5.23,
+    `sessionCapabilities.fork`): made by a short-lived agy that never loads
+    the source, so a live source keeps running untouched. agy has no cut
+    point: a fork from a message is the hub's handoff. `unsupported` ⇒ this
+    agy cannot fork (the hub hands the history over instead)."""
+    p = params or {}
+    native = p.get("session_id")
+    if not isinstance(native, str) or not native:
+        return {"ok": False, "reason": "error", "error": "session_id required"}
+    account = p.get("account_profile")
+    if not isinstance(account, str) or not account:
+        return {"ok": False, "reason": "error", "error": "account_profile required"}
+    ok, why = rt.availability()
+    if not ok:
+        return _unavailable("unavailable", why)
+    home = rt.account_home(account)  # never another login (§14.115)
+    if home is None:
+        return _unavailable("logged_out", "this Antigravity account is not signed in on this VPS")
+    cwd = p.get("cwd") if isinstance(p.get("cwd"), str) and Path(p["cwd"]).is_dir() else str(home)
+    peer = _Peer(home, cwd)
+    try:
+        async with peer as client:
+            session_caps = peer.capabilities.get("sessionCapabilities")
+            if not isinstance(session_caps, dict) or "fork" not in session_caps:
+                return _unavailable("unsupported", "this Antigravity CLI cannot fork a conversation")
+            result = await client.request(
+                "session/fork", {"sessionId": native, "cwd": cwd, "mcpServers": []}, timeout=120.0) or {}
+    except AcpError as e:
+        if e.code == -32002:
+            return {"ok": False, "reason": "not_found", "error": "Antigravity no longer has this conversation"}
+        return _failure(e)
+    except Exception as e:
+        return _failure(e)
+    forked = result.get("sessionId") if isinstance(result, dict) else None
+    if not isinstance(forked, str) or not forked:
+        return {"ok": False, "reason": "error", "error": "session/fork returned no session id"}
+    return {"ok": True, "session_id": forked}

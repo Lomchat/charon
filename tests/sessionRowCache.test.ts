@@ -789,6 +789,26 @@ describe('background work vs a sub-agent\'s steps', () => {
   });
 });
 
+describe('a sub-agent waiting for its own agents (CLI ≥ 2.1.333)', () => {
+  it('stays running between passes and ends at its real end', () => {
+    const map = new Map<string, any>();
+    const ev = (e: Record<string, unknown>) => bgTasks.applyBgTaskEvent(map, { taskId: 'a', ...e } as any, 1);
+    ev({ kind: 'started', toolUseId: 'tu1', taskType: 'local_agent' });
+    // The agent's mapping of a `completed` notification marked waiting_on_agents.
+    const pass = { kind: 'updated', status: 'running', terminal: false, waiting: true };
+    ev(pass);
+    expect(bg.isBgTaskDone(pass)).toBe(false);
+    expect(map.get('a')).toMatchObject({ status: 'running', waiting: true });
+    ev({ kind: 'updated', status: 'running', terminal: false });   // a patch keeps the wait
+    expect(map.get('a').waiting).toBe(true);
+    ev({ kind: 'started', toolUseId: 'tu1' });                     // same launcher: the wait is over
+    expect(map.get('a').status).toBe('running');
+    expect(map.get('a').waiting).toBeUndefined();
+    ev({ kind: 'finished', status: 'completed', summary: 'report', stopCause: 'turn_limit' });
+    expect(map.get('a')).toMatchObject({ status: 'completed', summary: 'report', stopCause: 'turn_limit' });
+  });
+});
+
 describe('the bg registry: strict and tolerant readers', () => {
   // Load sessionOps up front: a warm completion imports it dynamically, and a
   // test importing it while that first import is still evaluating could get

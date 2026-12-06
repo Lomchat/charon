@@ -543,6 +543,15 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                         <Toggle checked={s['claude.auto_recap'] !== 'false'} size="sm"
                           onChange={(v) => set('claude.auto_recap', v ? '' : 'false')} label="Recap after each turn" />
                       </SetRow>
+                      <SetRow label="Compact at" hint="From each session's next start">
+                        <Segmented label="Auto-compact window"
+                          value={s['claude.auto_compact_window'] === '400000' ? '400k' : '1m'}
+                          onChange={(v) => set('claude.auto_compact_window', v === '400k' ? '400000' : '')}
+                          options={[
+                            { id: '400k', label: '400K', title: 'Compact before 400K tokens' },
+                            { id: '1m', label: '1M', title: 'Compact before 1M tokens' },
+                          ]} />
+                      </SetRow>
                       {/* §14.100 — the bottom of the chain, so no "inherit"
                           option here: this IS what a VPS and a session inherit.
                           A VPS overrides it from its card in the data modal. */}

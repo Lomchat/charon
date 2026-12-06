@@ -1,11 +1,12 @@
 """Antigravity quota windows: 5-hour and weekly, for Gemini and for the pool
 the Claude and GPT models share.
 
-agy serves them to no ACP client (google-antigravity/antigravity-cli#1968);
-its interactive TUI hands them to a `statusLine` command. So a probe runs a
-hidden `agy` TUI in a pseudo-terminal, in a private HOME holding a COPY of the
-account's token, with a status-line hook that saves the payload, and stops it
-as soon as a payload carries `quota`. agy makes its own request, as it does
+agy serves them to no ACP client (google-antigravity/antigravity-cli#1968).
+agy ≥ 1.5.22 has its own read-only command, `agy usage --json` (the request
+`/usage` makes): run in a private HOME holding a COPY of the account's token,
+since it reads `~/.gemini`, never GEMINI_HOME. An older agy: a hidden TUI in a
+pseudo-terminal, whose `statusLine` hook saves the payload, stopped as soon as
+a payload carries `quota`. Either way agy makes its own request, as it does
 for the human at a terminal.
 
 ⚠ Never Google's internal endpoints directly (`cloudcode-pa…:retrieveUserQuota*`):
@@ -27,11 +28,13 @@ import sys
 import termios
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from . import antigravity_runtime as rt
 
 PROBE_TIMEOUT_S = 45.0
+USAGE_TIMEOUT_S = 25.0
+USAGE_MIN_VERSION = (1, 5, 22)
 _HOOK = '''import json, os, sys
 try:
     data = json.loads(sys.stdin.read())
@@ -85,12 +88,96 @@ def _env(probe: Path) -> dict[str, str]:
     return env
 
 
+def _version_tuple(v: Any) -> tuple[int, ...]:
+    try:
+        return tuple(int(x) for x in str(v).split(".")[:3])
+    except ValueError:
+        return ()
+
+
+def usage_buckets(doc: Any) -> dict[str, Any]:
+    """`agy usage --json` → {bucket id: {remaining_fraction, reset_time}}, the
+    ids the status line uses (`gemini-5h`, `3p-weekly`…). An untouched bucket
+    keeps its `1970-…` reset: the hub reads it as no clock running."""
+    command = doc.get("command") if isinstance(doc, dict) else None
+    data = command.get("data") if isinstance(command, dict) else None
+    groups = data.get("groups") if isinstance(data, dict) else None
+    buckets: dict[str, Any] = {}
+    for group in groups if isinstance(groups, list) else []:
+        for b in (group.get("buckets") if isinstance(group, dict) else None) or []:
+            if isinstance(b, dict) and isinstance(b.get("id"), str) and b["id"] \
+                    and isinstance(b.get("remaining_fraction"), (int, float)):
+                reset = b.get("reset_time")
+                buckets[b["id"]] = {"remaining_fraction": float(b["remaining_fraction"]),
+                                    "reset_time": reset if isinstance(reset, str) else None}
+    return buckets
+
+
+def _json_doc(text: str) -> Any:
+    try:
+        return json.loads(text)
+    except ValueError:
+        pass
+    for line in reversed(text.splitlines()):   # a notice may precede the document
+        if line.strip().startswith("{"):
+            try:
+                return json.loads(line)
+            except ValueError:
+                continue
+    return None
+
+
+async def _run_usage(binary: Path, probe: Path) -> Optional[dict[str, Any]]:
+    """`agy usage --json` (agy ≥ 1.5.22): the CLI's own quota command, the
+    request `/usage` makes. It ignores GEMINI_HOME and reads the token under
+    `$HOME/.gemini`: the probe's private HOME. None ⇒ this CLI has no such
+    command (the TUI answers instead). Its output never reaches an error."""
+    proc = await asyncio.create_subprocess_exec(
+        str(binary), "usage", "--json",
+        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE, cwd=str(probe), env=_env(probe),
+        start_new_session=True,
+    )
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout=USAGE_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        await proc.wait()
+        return {"ok": False, "reason": "no_quota", "error": "agy usage timed out"}
+    finally:
+        _prune_logs(probe)
+    said = (out + err).decode("utf-8", "replace")
+    if proc.returncode != 0:
+        low = said.lower()
+        if "unexpected argument" in low or "unknown command" in low:
+            return None
+        if "sign in" in low:
+            return {"ok": False, "reason": "logged_out", "error": "agy usage: not signed in"}
+        return {"ok": False, "reason": "no_quota", "error": f"agy usage exited {proc.returncode}"}
+    buckets = usage_buckets(_json_doc(out.decode("utf-8", "replace")))
+    if not buckets:
+        return {"ok": False, "reason": "no_quota", "error": "agy usage reported no quota"}
+    return {"ok": True, "buckets": buckets, "checked_at": int(time.time() * 1000)}
+
+
 async def _run_probe(account_id: str) -> dict[str, Any]:
     binary = rt.require_binary()
     home = rt.account_home(account_id)
     if home is None:
         return {"ok": False, "reason": "logged_out", "error": "no Antigravity login for this account on this VPS"}
     probe, hook, out = _prepare(account_id, home)
+    if _version_tuple(rt.installed_version()) >= USAGE_MIN_VERSION:
+        result = await _run_usage(binary, probe)
+        if result is not None:
+            return result
+    return await _run_tui(probe, hook, out, binary)
+
+
+async def _run_tui(probe: Path, hook: Path, out: Path, binary: Path) -> dict[str, Any]:
+    """agy < 1.5.22: a hidden TUI hands its quota to a `statusLine` hook."""
     command = f"{shlex.quote(sys.executable)} -I {shlex.quote(str(hook))} {shlex.quote(str(out))}"
     settings = json.dumps({"statusLine": {"type": "command", "command": command}})
     master, slave = os.openpty()

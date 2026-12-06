@@ -320,6 +320,11 @@ export const backgroundWorkText = {
   earlier: (n: number) => `${n} earlier`, showEarlier: 'show', olderNotKept: (n: number) => `${n} older, not kept`,
   ranges: { auto: 'Auto', '1h': '1 h', '6h': '6 h', all: 'All' },
   lostHint: 'The session restarted while this ran: its outcome is unknown.',
+  waitsForAgents: 'Waiting for its own agents.',
+  stopCauseHint: {
+    time_limit: 'Background time limit.', turn_limit: 'Stopped at its turn limit.',
+    api_error: 'Ended on an API error.', no_report: 'Ended without a report.',
+  } as Record<import('@/lib/types/api').BgStopCause, string>,
   noPerAgentStop: 'no per-agent stop', nothing: 'Nothing in the background right now.',
   stopped: 'stopped', lost: 'lost', untimed: 'no times yet',
   // Charon sub-sessions (§14.91)

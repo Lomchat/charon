@@ -440,6 +440,8 @@ function TaskDetail({ item, nowMs, provider, sessionId, vpsId, cwd, killing, onS
     <Facts item={item} nowMs={nowMs} />
     {item.st === 'timelimit' && <p className="bgf-note warn">{text.timeLimitHint}</p>}
     {item.st === 'lost' && <p className="bgf-note">{text.lostHint}</p>}
+    {running && t?.waiting && <p className="bgf-note">{text.waitsForAgents}</p>}
+    {!running && t?.stopCause && t.stopCause !== 'time_limit' && <p className="bgf-note warn">{text.stopCauseHint[t.stopCause]}</p>}
     {kstate && kstate !== 'pending' && <div className="tm-error">Could not stop it: {kstate}</div>}
     {t?.command && t.command !== item.title && <pre className="tm-code bgf-cmdline">{t.command}</pre>}
     {term && <dl className="bgf-proc">

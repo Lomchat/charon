@@ -187,6 +187,31 @@ def _command_output(text: str) -> str:
     return body
 
 
+def auto_review_reason(params: dict[str, Any]) -> Optional[str]:
+    """Why agy asks (≥ 1.5.25, accept-edits/auto modes): `_meta.antigravity.
+    autoReview` on the request, e.g. `{decision: "escalated", mode, trigger?}`.
+    The card's reason, as Claude's carries the CLI's."""
+    meta = params.get("_meta")
+    review = ((meta.get("antigravity") or {}) if isinstance(meta, dict) else {}).get("autoReview")
+    if not isinstance(review, dict):
+        call = params.get("toolCall")
+        meta = call.get("_meta") if isinstance(call, dict) else None
+        review = ((meta.get("antigravity") or {}) if isinstance(meta, dict) else {}).get("autoReview")
+    if not isinstance(review, dict) or review.get("decision") != "escalated":
+        return None
+    trigger = review.get("trigger") or review.get("triggers")
+    if isinstance(trigger, list):
+        trigger = next((t for t in trigger if t), None)
+    words: list[str] = []
+    if isinstance(trigger, str):
+        words.append(trigger)
+    elif isinstance(trigger, dict):
+        words.extend(str(trigger[k]) for k in ("reason", "description", "message", "rule", "kind", "type")
+                     if isinstance(trigger.get(k), str) and trigger[k])
+    detail = ": " + " · ".join(dict.fromkeys(words)) if words else ""
+    return f"Escalated by auto-review{detail}"[:500]
+
+
 def _child_of(tool_call_id: str) -> Optional[str]:
     """`<child conversation id>:call_…` → the child id; None for our own tools."""
     head, sep, _ = tool_call_id.partition(":")
@@ -1266,9 +1291,14 @@ class AntigravitySession:
         fut = asyncio.get_running_loop().create_future()
         self._gates[gate_id] = {"future": fut, "kind": "permission"}
         title = call.get("title")
+        extra: dict[str, Any] = {}
+        if isinstance(title, str) and title:
+            extra["description"] = title[:500]
+        reason = auto_review_reason(params)
+        if reason:
+            extra["reason"] = reason
         self._emit("permission_request", id=gate_id, tool=name, input=inp,
-                   expires_at=int(time.time() + GATE_TIMEOUT_S) + 1,
-                   **({"description": str(title)[:500]} if isinstance(title, str) and title else {}))
+                   expires_at=int(time.time() + GATE_TIMEOUT_S) + 1, **extra)
         try:
             answer = await asyncio.wait_for(fut, timeout=GATE_TIMEOUT_S)
         except asyncio.TimeoutError:

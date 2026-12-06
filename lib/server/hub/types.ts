@@ -3,6 +3,7 @@
 import type { ClaudeEffort, ClaudeMode, SessionProvider } from '@/lib/sessionCapabilities';
 import type { SessionErrorPayload } from '@/lib/sessionError';
 import type { PeerPending } from '@/lib/peerPending';
+import type { BgStopCause } from '@/lib/types/api';
 import type { PermissionPrompt, PermissionSuggestion } from '@/lib/permissionSuggestions';
 /** A user row its provider has not read yet (`waiting_inputs`, lib/waitingInputs.ts). */
 export type WaitingInput = import('@/lib/waitingInputs').WaitingInput;
@@ -102,8 +103,11 @@ export type BridgeEvent =
       // word-list normaliser when present (§14.91).
       terminal?: boolean;
       // agent >= 0.134.0: why the CLI itself stopped it. 'time_limit' = an
-      // unattended session's background command hit its `timeout`.
-      stopCause?: 'time_limit';
+      // unattended session's background command hit its `timeout`; the others
+      // say how a sub-agent's run ended (agent >= 0.169.0).
+      stopCause?: BgStopCause;
+      // A sub-agent between passes, waiting for its own agents (agent >= 0.169.0).
+      waiting?: boolean;
       rowId?: number;
     }
   // bg_task_progress = transient (broadcast-only, focused conn) per-task

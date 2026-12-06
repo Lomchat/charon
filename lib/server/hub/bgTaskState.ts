@@ -347,6 +347,7 @@ function bgTaskDetails(reg: BgRegistry, nowS: number): BgTask[] {
       lastToolName: null,
       agents: null,
       ...(detail?.ownedBySubagent ? { ownedBySubagent: true } : {}),
+      ...(detail?.waiting ? { waiting: true } : {}),
     });
   }
   return bgTasksToArray(active);

@@ -1558,8 +1558,13 @@ export type SessionBackgroundTask = {
   ownedBySubagent?: boolean;
   // The CLI stopped it itself: 'time_limit' = an unattended (SDK) session's
   // background command reached its `timeout` (30 min default, 2 h max).
-  stopCause?: 'time_limit' | null;
+  // A sub-agent's run: 'turn_limit', 'api_error', 'no_report' (no report owed came).
+  stopCause?: BgStopCause | null;
+  // A sub-agent between passes: it waits for agents it started. Running.
+  waiting?: boolean;
 };
+
+export type BgStopCause = 'time_limit' | 'turn_limit' | 'api_error' | 'no_report';
 
 export type AgentSessionDetailResponse = {
   // The transcript view this window was cut for (`?view=`, CLAUDE.md §14.25):

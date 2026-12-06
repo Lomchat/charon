@@ -7,6 +7,7 @@ import type {
   SessionEffort, SessionMode as ProviderSessionMode, SessionProvider,
 } from '@/lib/sessionCapabilities';
 import type { WireScheduledTask, WireScheduleTz } from '@/lib/scheduledTasks';
+import type { BgStopCause } from '@/lib/types/api';
 import type { WireSessionGoal } from '@/lib/sessionGoal';
 
 // Agent-type discriminator (multi-agent support). 'claude' = Claude Agent SDK
@@ -291,7 +292,12 @@ export type AgentEvent = (
       terminal?: boolean;
       // agent >= 0.134.0: the CLI stopped it itself; 'time_limit' = an
       // unattended session's background command reached its `timeout`.
-      stop_cause?: 'time_limit';
+      // agent >= 0.169.0: how a sub-agent's run ended (turn limit, API
+      // error, no report).
+      stop_cause?: BgStopCause;
+      // agent >= 0.169.0, on `updated`: a sub-agent that ended a pass but
+      // waits for agents it started (or its own background work).
+      waiting?: boolean;
     }
   // bg_task_progress (agent >= 0.13.1): high-frequency progress for a running
   // background task. TRANSIENT (broadcast-only, no seq, not replayed — like
@@ -561,9 +567,11 @@ export type AgentMethodName =
   | 'antigravity_list_models'
   | 'antigravity_list_sessions'
   | 'antigravity_session_messages'
-  // The 5h/weekly quota windows, read through a hidden agy TUI's status line
-  // (agy serves them to no ACP client).
+  // The 5h/weekly quota windows: `agy usage --json`, else a hidden agy TUI's
+  // status line (agy serves them to no ACP client).
   | 'antigravity_quota'
+  // A whole conversation forked natively (`session/fork`) by a short-lived agy.
+  | 'antigravity_fork'
   // Subdirs of a path — hub path autocomplete (agent >= 0.17.0, fsnav.py).
   // The fs route falls back to a one-shot ssh ls on older agents. NB: no
   // semicolon CHARACTER anywhere in comments inside this union —

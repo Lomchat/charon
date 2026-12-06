@@ -223,5 +223,30 @@ class CompactingStatusTest(unittest.TestCase):
         self.assertIn("compacting", [e.get("event") for e in events])
 
 
+class WaitingSubAgentTest(unittest.TestCase):
+    """CLI ≥ 2.1.333: a sub-agent that ends a PASS while its own agents work
+    sends a `completed` notification flagged `waiting_on_agents`. Read as a
+    finish, the run looked done while it still worked."""
+
+    def test_waiting_notification_stays_running(self):
+        from charon_agent.session import AgentSession
+        session = AgentSession("sid", cwd="/tmp", name=None, permission_mode="normal",
+                               claude_session_id=None, on_state_change=lambda: None,
+                               emit=lambda _: None)
+        TaskNotificationMessage = type("TaskNotificationMessage", (), {})
+
+        def note(**data):
+            ev = TaskNotificationMessage()
+            ev.task_id, ev.status, ev.summary, ev.data = "t1", "completed", "Waiting on agents", data
+            return [e for e in session._translate(ev) if e["event"] == "bg_task"][0]
+
+        waiting = note(waiting_on_agents=True)
+        self.assertEqual((waiting["kind"], waiting["status"], waiting.get("waiting")), ("updated", "running", True))
+        self.assertNotIn("summary", waiting)
+        self.assertIsNot(waiting.get("terminal"), True)
+        done = note(turn_limit={"turns": 50, "note": "limit"})
+        self.assertEqual((done["kind"], done.get("stop_cause")), ("finished", "turn_limit"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

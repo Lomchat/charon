@@ -71,7 +71,7 @@ import { createLiveFold, foldLiveFrame, type LiveActivity, type LiveFold } from 
 import { ultracodeOf, fastModeOf, serviceTierOf, isServiceTierId } from '@/lib/providerConfigFlags';
 import { dueScheduledTask, fireKey, matchFiredTask, type ScheduledTask } from '@/lib/scheduledTasks';
 import { readCodexBgState } from '@/lib/server/hub/codexBgState';
-import { codexTerminalProcessId, type BgTask } from '@/app/bgTasks';
+import { codexTerminalProcessId, isBgStopCause, type BgTask } from '@/app/bgTasks';
 import { allocateSessionHandle } from './sessionHandles';
 import {
   assistantRowAtSeq, eventRowAtSeq, loadLegacyReplaySets, rowAtSeq, sessionHasLegacyToolRows,
@@ -282,6 +282,16 @@ export function withRememberedRules<T extends object | null>(
  *  Claude then waits out rate and usage limits itself. */
 export function withUnattended<T extends object | null>(config: T, unattended: boolean): T | (NonNullable<T> & { unattended: true }) {
   return unattended ? { ...(config ?? {}), unattended: true } as NonNullable<T> & { unattended: true } : config;
+}
+
+/** Claude's auto-compact window (`claude.auto_compact_window`): a FLEET
+ *  setting sent with every start, never persisted per session, so a change
+ *  reaches each session at its next start (§14.35). Default 1M: the CLI's own
+ *  "auto" window moves with its rollouts; it caps ours at the model's window. */
+export function withClaudeFleetConfig<T extends object | null>(kind: string, config: T): T | (NonNullable<T> & { autoCompactWindow: number }) {
+  if (kind !== 'claude') return config;
+  const window = getSetting('claude.auto_compact_window') === '400000' ? 400_000 : 1_000_000;
+  return { ...(config ?? {}), autoCompactWindow: window } as NonNullable<T> & { autoCompactWindow: number };
 }
 
 /** Resolve the safety reviewer once, when a Codex session is created.
@@ -2526,7 +2536,8 @@ export class SessionStream {
           // the row so a rebuild-from-history gets the same answer the live
           // path did — the whole point of §14.91's "one oracle".
           ...(ev.terminal !== undefined ? { terminal: ev.terminal } : {}),
-          ...(ev.stop_cause === 'time_limit' ? { stopCause: 'time_limit' as const } : {}),
+          ...(isBgStopCause(ev.stop_cause) ? { stopCause: ev.stop_cause } : {}),
+          ...(ev.waiting === true ? { waiting: true } : {}),
         };
         this._broadcast(withRowId(payload, this._persist('event', payload)));
         // …and keep the running-task registry current: it decides whether the
@@ -6193,7 +6204,7 @@ export async function startNewSession(opts: {
       model: cfg.model,
       fallback_model: cfg.fallbackModel,
       effort: effortPersist,
-      session_config: withUnattended(runtimeConnection(providerConfig), opts.unattended === true),
+      session_config: withClaudeFleetConfig(kind, withUnattended(runtimeConnection(providerConfig), opts.unattended === true)),
       // Compatibility with an older agent that only reads this key.
       codex_config: kind === 'codex' ? runtimeConnection(providerConfig) : null,
       // Stable Charon peer address. Claude also mirrors it to native --name.
@@ -6312,7 +6323,7 @@ export async function resumeSession(sessionId: string): Promise<SessionStream> {
         session_id: sessionId,
         handle: row.handle,
         cli_name: row.handle,
-        session_config: withUnattended(withRememberedRules(kind, runtimeConnection(parseProviderConfig(row.providerConfig)), row.alwaysAllowTools), row.unattended === 1),
+        session_config: withClaudeFleetConfig(kind, withUnattended(withRememberedRules(kind, runtimeConnection(parseProviderConfig(row.providerConfig)), row.alwaysAllowTools), row.unattended === 1)),
         model: row.model, fallback_model: row.fallbackModel, effort: row.effort,
         ...rethreadParams,
       });
@@ -6349,7 +6360,7 @@ export async function resumeSession(sessionId: string): Promise<SessionStream> {
           model: row.model ?? null,
           fallback_model: row.fallbackModel ?? null,
           effort: row.effort ?? null,
-          session_config: withUnattended(withRememberedRules(kind, runtimeConnection(parseProviderConfig(row.providerConfig)), row.alwaysAllowTools), row.unattended === 1),
+          session_config: withClaudeFleetConfig(kind, withUnattended(withRememberedRules(kind, runtimeConnection(parseProviderConfig(row.providerConfig)), row.alwaysAllowTools), row.unattended === 1)),
           codex_config: kind === 'codex' ? runtimeConnection(parseProviderConfig(row.providerConfig)) : null,
           // Reassert both provider-neutral identity and Claude's native name.
           handle: row.handle,

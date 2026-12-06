@@ -644,8 +644,9 @@ export function pollAccountUsage(id: string, opts: { force?: boolean; steady?: b
 }
 
 /** agy's quota buckets → the gauges. Read on ONE box that has the CLI: the
- *  agent runs a hidden agy TUI and keeps its status line (antigravity_quota.py);
- *  never Google's internal endpoints, which can get the account flagged. */
+ *  agent runs `agy usage --json` (an older agy: a hidden TUI's status line,
+ *  antigravity_quota.py); never Google's internal endpoints, which can get the
+ *  account flagged. */
 async function agyUsage(row: AccountRow): Promise<AccountUsage> {
   const fetchedAt = Date.now();
   type Reading = { ok: boolean; error?: string; plan?: string; email?: string;
