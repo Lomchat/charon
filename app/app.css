@@ -3370,6 +3370,7 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
 .bubble .content.md a:hover { text-decoration-color: var(--accent); }
 /* A `code` path that opens in the explorer reads as the link it is. */
 .bubble .content.md a.file-path-link code { color: inherit; }
+.bubble .content.md img { max-width: 100%; height: auto; }
 /* Math (MathFormula.tsx): KaTeX, or its TeX source as code until it loads. A
    display scrolls sideways rather than widening the bubble. */
 .md .md-math-display {

@@ -26,6 +26,7 @@ import { rehypeTrimBlockEdges } from './rehypeTrimBlockEdges';
 import { hasMathDelimiters, MATH_REMARK_PLUGINS, mathCodeKind } from './markdownMath';
 import MathFormula from './MathFormula';
 import { openFileInGroup } from './fileTabs';
+import { api } from '@/lib/api';
 import type { PeerPending } from '@/lib/peerPending';
 import { splitQuotedLines } from './chatQuote';
 import { FoldEdge, FoldLine, foldRootProps, foldText, textLines, useBubbleFold } from './bubbleFold';
@@ -410,7 +411,7 @@ export const MessageMarkdown = memo(function MessageMarkdown({ content, vpsId, c
     [vpsId, cwd, math],
   );
   const urlTransform = useCallback<NonNullable<React.ComponentProps<typeof ReactMarkdown>['urlTransform']>>(
-    (url, key) => key === 'href' && messageFileTarget(url, vpsId, cwd) ? url : defaultUrlTransform(url),
+    (url, key) => (key === 'href' || key === 'src') && messageFileTarget(url, vpsId, cwd) ? url : defaultUrlTransform(url),
     [vpsId, cwd],
   );
   const components = useMemo(() => ({
@@ -418,6 +419,14 @@ export const MessageMarkdown = memo(function MessageMarkdown({ content, vpsId, c
     a: ({ node: _node, ...props }: React.ComponentProps<'a'> & { node?: unknown }) => (
       <MessageLink {...props} vpsId={vpsId} cwd={cwd} />
     ),
+    // `![](/root/shot.png)` names a file ON THE VPS: the hub origin has no
+    // such URL, so it is read through the cookie-authed file route, like the
+    // Markdown file view does (inline MIME = the route's extension allow-list).
+    img: ({ node: _node, src, ...props }: React.ComponentProps<'img'> & { node?: unknown }) => {
+      const file = typeof src === 'string' ? messageFileTarget(src, vpsId, cwd) : null;
+      const url = file ? api.fsFileUrl(file.vpsId, file.root, file.path, { inline: true }) : src;
+      return <MarkdownImage {...props} src={url} loading="lazy" />;
+    },
   }), [vpsId, cwd]);
   // react-markdown's sync `Markdown` is a plain function (no hooks): its tree
   // can be computed here and kept.
