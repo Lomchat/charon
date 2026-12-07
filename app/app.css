@@ -4818,13 +4818,6 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
 .tp-empty-hint { display: inline-block; margin-top: 8px; opacity: 0.75; font-size: 11px; }
 
 /* ── Memory tab: Claude's auto-memory of the project (MemoryTab.tsx) ─────── */
-/* Its dot means NEW (writes not seen yet), not a count: the attention colour
-   with a halo, where the other tabs' dots are the accent. */
-.tp-tabs button.t-memory .badge,
-.tp-tabs button.t-memory:not(.on) .badge {
-  background: var(--attention-strong);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--attention) 35%, transparent);
-}
 .mem-tab { display: flex; flex-direction: column; gap: 12px; }
 .mem-head { display: flex; flex-direction: column; gap: 4px; }
 .mem-title { display: flex; align-items: center; gap: 8px; }
@@ -4961,8 +4954,7 @@ button.mem-by:hover { color: var(--accent-strong); text-decoration: underline; }
 .mem-panes button:hover { color: var(--accent-strong); }
 .mem-panes button.on { color: var(--text-strong); border-bottom-color: var(--accent); }
 .mem-pane-dot {
-  width: 6px; height: 6px; border-radius: 50%; background: var(--attention-strong);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--attention) 35%, transparent);
+  width: 5px; height: 5px; border-radius: 50%; background: var(--accent-strong);
 }
 
 /* Search: a field over the notes, a scope switch, hits with their lines. */
