@@ -946,8 +946,11 @@ export default function Desk({ vpsList, folders, vpsPaths = [], initialSummaries
   const siblings = useMemo<DrawerSibling[]>(() => {
     if (!shown) return [];
     return all
-      .filter((s) => s.vpsId === shown.vpsId && s.id !== shown.id && s.handle)
-      .map((s) => ({ id: s.id, name: s.name ?? null, handle: s.handle as string, status: String(s.liveStatus ?? s.status) }));
+      .filter((s) => s.vpsId === shown.vpsId && s.id !== shown.id && s.handle && s.addressable)
+      .map((s) => ({
+        id: s.id, name: s.name ?? null, handle: s.handle as string, status: String(s.liveStatus ?? s.status),
+        cwd: s.cwd, subSession: !!s.parentSessionId,
+      }));
   }, [all, shown]);
 
 

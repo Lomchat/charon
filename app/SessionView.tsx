@@ -119,6 +119,7 @@ import type { TranscriptView } from '@/lib/transcriptRows';
 import { clearSearchHighlight, highlightTerms } from './searchHighlight';
 import { rebuildStateFromMessages, type PersistedMessage } from './sessionRebuild';
 import type { AgentSessionMessageWindow, SessionSearchHit } from '@/lib/types/api';
+import { mentionMenu, type MentionSibling } from './mentionMenu';
 
 // Renders one active session. Stream state lives in useSessionStream;
 // global navigation, modals and polling stay in HubPanel.
@@ -143,8 +144,8 @@ type Props = {
    * durable DB identities and therefore always confirmed. */
   handleConfirmed?: boolean;
   /** Other sessions on the SAME machine — the ones this one can address.
-   *  Feeds the `@` menu in the composer. */
-  siblings?: Array<{ id: string; name: string | null; handle: string; confirmed?: boolean; status: string }>;
+   *  Feeds the `@` menu in the composer and resolves peer-row links. */
+  siblings?: MentionSibling[];
   selectedVps: Vps | null;
   // Opens the Claude sign-in modal for this session's VPS — handed down to
   // <Message> so a provider authentication-error bubble carries its own fix
@@ -1986,6 +1987,7 @@ export default function SessionView({
             insertRequest={insertRequest}
             clearInsertRequest={clearInsertRequest}
             siblings={siblings}
+            cwd={selected.cwd ?? null}
             compacting={liveCompacting}
             onAside={ASIDE_STATUSES.has(status ?? '') && supportsSessionCapability(sessionKind, 'sideQuestion') ? askAside : undefined}
             slashKey={`${sessionKind}|${vpsId}|${selected.cwd ?? ''}`}
@@ -2239,7 +2241,7 @@ const ParentChip = memo(function ParentChip({ parentId, onOpen, beforeHandle }: 
 
 const ChatInputBar = memo(function ChatInputBar({
   sessionId, kind, permissionMode, onSetMode, onSend, prefillInput, clearPrefillInput, restoredInput, clearRestoredInput,
-  pending, onUploadFiles, onDismissPending, insertRequest, clearInsertRequest, siblings, compacting = false,
+  pending, onUploadFiles, onDismissPending, insertRequest, clearInsertRequest, siblings, cwd, compacting = false,
   onAside, slashKey, onSlashAction, compact = false, textareaRef, onEmptyKey, onNowEmpty,
 }: {
   /** Ctrl/⌘+⇧+↵ in an empty box: send the oldest waiting message now
@@ -2280,7 +2282,9 @@ const ChatInputBar = memo(function ChatInputBar({
   clearInsertRequest: () => void;
   /** Other sessions on the same machine, for the `@` menu. `confirmed:false`
    *  = the handle is predicted, not yet what the CLI answers to. */
-  siblings?: Array<{ id: string; name: string | null; handle: string; confirmed?: boolean; status: string }>;
+  siblings?: MentionSibling[];
+  /** This session's folder: the `@` menu lists sessions in it first. */
+  cwd: string | null;
   /** The provider is summarising the conversation: the box stays open, what
    *  it sends waits for the end (§14.125) — the placeholder says so. */
   compacting?: boolean;
@@ -2459,17 +2463,18 @@ const ChatInputBar = memo(function ChatInputBar({
   // ones this session can actually reach, since cross-session messaging is
   // filesystem-scoped — and picking one inserts its handle, so "tell @api to
   // regenerate the types" names a real, resolvable target instead of a guess.
+  // Sub-sessions stay out; this folder's sessions come first (mentionMenu.ts).
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
   const [mentionIdx, setMentionIdx] = useState(0);
 
-  const mentionMatches = useMemo(() => {
-    if (!mention || !siblings?.length) return [];
-    const q = mention.query.toLowerCase();
-    return siblings
-      .filter((x) => !q || x.handle.toLowerCase().includes(q)
-        || (x.name ?? '').toLowerCase().includes(q))
-      .slice(0, 8);
-  }, [mention, siblings]);
+  const mentionMatches = useMemo(
+    () => (mention ? mentionMenu(siblings, cwd, mention.query) : []),
+    [mention, siblings, cwd],
+  );
+  const mentionListRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    mentionListRef.current?.querySelector('.ci-mention.on')?.scrollIntoView({ block: 'nearest' });
+  }, [mentionIdx, mention]);
 
   // ── `/` command menu ────────────────────────────────────────────────────
   // At the very START of the message, like the CLI: the provider's commands
@@ -2794,23 +2799,27 @@ const ChatInputBar = memo(function ChatInputBar({
         </div>
       )}
       {mention && mentionMatches.length > 0 && (
-        <div className="ci-mentions" role="listbox" aria-label="sessions on this machine">
+        <div className="ci-mentions" role="listbox" aria-label="sessions on this machine" ref={mentionListRef}>
           {mentionMatches.map((x, i) => (
-            <button
-              key={x.id}
-              type="button"
-              role="option"
-              aria-selected={i === mentionIdx}
-              className={`ci-mention${i === mentionIdx ? ' on' : ''}`}
-              // mousedown, not click: click fires after blur, and the blur has
-              // already torn the menu down.
-              onMouseDown={(e) => { e.preventDefault(); applyMention(x.handle); }}
-              onMouseEnter={() => setMentionIdx(i)}
-            >
-              <span className={`cim-handle${x.confirmed === false ? ' unconfirmed' : ''}`}>@{x.handle}{x.confirmed === false ? '?' : ''}</span>
-              {x.name && x.name !== x.handle && <span className="cim-name">{x.name}</span>}
-              <span className={`cim-state ${x.status}`}>{x.status}</span>
-            </button>
+            <Fragment key={x.id}>
+              {x.group !== mentionMatches[i - 1]?.group && (
+                <div className="cis-group" role="presentation">{x.group}</div>
+              )}
+              <button
+                type="button"
+                role="option"
+                aria-selected={i === mentionIdx}
+                className={`ci-mention${i === mentionIdx ? ' on' : ''}`}
+                // mousedown, not click: click fires after blur, and the blur has
+                // already torn the menu down.
+                onMouseDown={(e) => { e.preventDefault(); applyMention(x.handle); }}
+                onMouseEnter={() => setMentionIdx(i)}
+              >
+                <span className={`cim-handle${x.confirmed === false ? ' unconfirmed' : ''}`}>@{x.handle}{x.confirmed === false ? '?' : ''}</span>
+                {x.name && x.name !== x.handle && <span className="cim-name">{x.name}</span>}
+                <span className={`cim-state ${x.status}`}>{x.status}</span>
+              </button>
+            </Fragment>
           ))}
         </div>
       )}

@@ -10016,7 +10016,7 @@ html:not([data-file-icons='mono']) .tt-row:not(.ignored) > .tt-ico.fi { opacity:
    dropdown would open off-screen. */
 .ci-mentions {
   position: absolute; bottom: calc(100% + 6px); left: 8px; right: 8px;
-  max-height: 220px; overflow-y: auto; z-index: 30;
+  max-height: min(300px, 40dvh); overflow-y: auto; z-index: 30;
   display: flex; flex-direction: column;
   background: var(--bg-inset);
   border: 1px solid color-mix(in srgb, var(--text-muted) 45%, transparent); border-radius: var(--radius-lg);
@@ -10025,7 +10025,7 @@ html:not([data-file-icons='mono']) .tt-row:not(.ignored) > .tt-ico.fi { opacity:
 .ci-mention {
   display: flex; align-items: baseline; gap: 8px;
   padding: 7px 10px; background: none; border: 0; cursor: pointer;
-  text-align: left; font: inherit; color: inherit;
+  text-align: left; font: inherit; color: inherit; scroll-margin-top: 26px;
 }
 .ci-mention.on { background: color-mix(in srgb, var(--violet) 14%, transparent); }
 .ci-mention .cim-handle { color: var(--violet); font-size: 12px; flex: none; }
@@ -10038,7 +10038,7 @@ html:not([data-file-icons='mono']) .tt-row:not(.ignored) > .tt-ico.fi { opacity:
 /* The `/` menu (lib/slashCommands.ts): the `@` menu's shell, a taller list,
    two lines a row — the command and its arguments, then what it does. */
 .ci-mentions.ci-slash { max-height: min(340px, 45dvh); }
-.ci-slash .ci-mention { flex-direction: column; align-items: stretch; gap: 2px; scroll-margin-top: 26px; }
+.ci-slash .ci-mention { flex-direction: column; align-items: stretch; gap: 2px; }
 .ci-slash .cis-line, .ci-slash-hint { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .ci-slash .cis-name, .ci-slash-hint .cis-name { color: var(--violet); font: 12px/1.35 var(--mono); flex: none; }
 .ci-slash .cis-hint, .ci-slash-hint .cis-hint {
@@ -10088,8 +10088,9 @@ html:not([data-file-icons='mono']) .tt-row:not(.ignored) > .tt-ico.fi { opacity:
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .ci-slash .cis-loading { padding: 7px 10px; font-size: 11px; color: var(--text-muted); }
-/* Commands, then Skills: a title over each group (not selectable). */
-.ci-slash .cis-group {
+/* A title over each group (not selectable): Commands, then Skills in the `/`
+   menu; this folder, then the others in the `@` menu. */
+.ci-mentions .cis-group {
   position: sticky; top: 0; z-index: 1; padding: 6px 10px 4px;
   background: var(--bg-inset); color: var(--text-faint);
   font: 9.5px/1.2 var(--display); letter-spacing: .16em; text-transform: uppercase;

@@ -2498,6 +2498,8 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
                   handle: sessionHandles.get(s.id)?.handle ?? s.id.slice(0, 6),
                   confirmed: sessionHandles.get(s.id)?.confirmed ?? false,
                   status: (s.liveStatus ?? s.status) as string,
+                  cwd: s.cwd,
+                  subSession: !!s.parentSessionId,
                 }))}
               selectedVps={shown ? selectedVps : vpsList.find((v) => v.id === row.vpsId) ?? null}
               profileNumber={accountProfileNumber(row)}

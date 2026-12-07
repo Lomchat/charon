@@ -1,9 +1,10 @@
 'use client';
 import { createContext, useContext, type RefObject } from 'react';
 import type { AgentKind } from '@/lib/types/api';
+import type { MentionSibling } from '../../mentionMenu';
 
 /** A session the `@` menu offers — SessionView's own `siblings` element shape. */
-export type DrawerSibling = { id: string; name: string | null; handle: string; confirmed?: boolean; status: string };
+export type DrawerSibling = MentionSibling;
 
 /** What the board lends the drawer. Built ONCE in Desk.tsx: every function is
  *  identity-stable (useStableCallback), the object is useMemo'd with no changing
