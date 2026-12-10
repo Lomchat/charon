@@ -4,6 +4,7 @@
 import { attentionForRow, rowStatus } from '@/lib/sessionAttention';
 import { colorToHex } from '@/lib/rowColors';
 import { isWorkingStatus } from '@/app/sessionUnread';
+import { isDozing } from '@/lib/autoSleep';
 import type { SessionSummary } from '@/lib/sessionSummary';
 import type { Vps, VpsFolder } from '@/lib/types/api';
 
@@ -12,7 +13,7 @@ export type DeskSession = Pick<SessionSummary,
   'id' | 'vpsId' | 'cwd' | 'name' | 'handle' | 'kind' | 'status' | 'liveStatus'
   | 'unreadStop' | 'pendingPermissions' | 'pendingBlocking' | 'pendingAsync'
   | 'color' | 'lastSeenSeq' | 'position' | 'createdAt' | 'model'>
-  & Partial<Pick<SessionSummary, 'runningBgTasks' | 'promptCache' | 'accountProfile' | 'parentSessionId'>>;
+  & Partial<Pick<SessionSummary, 'runningBgTasks' | 'promptCache' | 'accountProfile' | 'parentSessionId' | 'autoSleptAt'>>;
 
 export type DeskVps = Pick<Vps, 'id' | 'name' | 'folderId' | 'agentStatus'>;
 export type DeskFolder = Pick<VpsFolder, 'id' | 'name'>;
@@ -64,7 +65,9 @@ export function moodOf(s: DeskSession): Mood {
   if (attention === 'error') return 'error';
   if (attention === 'unread') return 'done';
   const status = rowStatus(s);
-  if (status === 'sleeping') return 'sleep';
+  // On standby (put to sleep by the hub, §14.137) reads "ready" in the
+  // sidebar: here too it is idle, not asleep, and stays on the board.
+  if (status === 'sleeping') return isDozing(s) ? 'idle' : 'sleep';
   if (status === 'error' || status === 'failed' || status === 'killed') return 'error';
   if (status === 'background') return 'bg';
   if (isWorkingStatus(status)) return 'work';
