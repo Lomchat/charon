@@ -791,8 +791,17 @@
   background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent-strong);
 }
 .session-ctx-menu button:disabled { opacity: 0.4; cursor: not-allowed; }
-/* A checkable item ("Never auto-sleep"): the mark's slot is kept when off. */
-.ctx-check { display: inline-block; width: 14px; color: var(--accent-strong); }
+/* A checkable item ("Never auto-sleep"): an empty box when off, ticked when on. */
+.ctx-check {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 12px; height: 12px; margin-right: 8px; vertical-align: middle;
+  box-sizing: border-box; border: 1.5px solid var(--text-muted); border-radius: var(--radius-sm);
+}
+.ctx-check.on { background: var(--accent); border-color: var(--accent); }
+.ctx-check.on::after {
+  content: ''; width: 3px; height: 6px; margin-top: -2px;
+  border: solid var(--bg); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
 .ctx-account { padding: 10px 14px; width: 300px; max-width: 100%; box-sizing: border-box; border-bottom: 1px solid var(--border); }
 .ctx-account-status { font-size: 13px; font-weight: 600; color: var(--text); }
 .ctx-account dl { margin: 8px 0 0; font-size: 12px; }

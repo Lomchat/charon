@@ -149,9 +149,17 @@ export default function SessionContextMenu({
         </div>
       )}
 
-      {/* Sleep — for active Claude sessions. Placed just above the
-          destructive Delete button so the user going down the menu
-          finds the reversible action first. */}
+      {/* The auto-sleep switch sits right above Sleep, its box always drawn:
+          empty = the session may doze, ticked = it never does. */}
+      {onKeepAwake && (
+        <button type="button" role="menuitemcheckbox" aria-checked={keepAwake}
+          onClick={() => { onKeepAwake(); onClose(); }}>
+          <span className={`ctx-check${keepAwake ? ' on' : ''}`} aria-hidden />Never auto-sleep
+        </button>
+      )}
+      {/* Sleep — for active Claude sessions. Placed above the destructive
+          Delete button so the user going down the menu finds the reversible
+          action first. */}
       {onSleep && (
         <button
           type="button"
@@ -166,12 +174,6 @@ export default function SessionContextMenu({
       {onHide && (
         <button type="button" onClick={() => { onHide(); onClose(); }}>
           {hideLabel}
-        </button>
-      )}
-      {onKeepAwake && (
-        <button type="button" role="menuitemcheckbox" aria-checked={keepAwake}
-          onClick={() => { onKeepAwake(); onClose(); }}>
-          <span className="ctx-check" aria-hidden>{keepAwake ? '✓' : ''}</span>Never auto-sleep
         </button>
       )}
       {onKill && (
