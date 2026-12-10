@@ -218,3 +218,13 @@ export function standaloneViewUrl(
   }
   return `/view?${q.toString()}`;
 }
+
+/** The `/view` page of a file LINK (chat, a document's link): a cited line ⇒
+ *  the code at that line; else the rendered page; else the source, read-only.
+ *  Null = no page: `/view` reads under an absolute root only (`~/…` has none). */
+export function fileLinkViewUrl(file: { vpsId: string; root: string; path: string; line?: number }): string | null {
+  if (!file.root.startsWith('/')) return null;
+  if (file.line) return standaloneViewUrl(file.vpsId, file.root, file.path, { code: true, line: file.line });
+  const name = file.path.split('/').pop() ?? file.path;
+  return standaloneViewUrl(file.vpsId, file.root, file.path, hasStandaloneView(name) ? undefined : { code: true });
+}

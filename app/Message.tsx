@@ -26,6 +26,7 @@ import { rehypeTrimBlockEdges } from './rehypeTrimBlockEdges';
 import { hasMathDelimiters, MATH_REMARK_PLUGINS, mathCodeKind } from './markdownMath';
 import MathFormula from './MathFormula';
 import { openFileInGroup } from './fileTabs';
+import { fileLinkViewUrl } from './fileViews';
 import { api } from '@/lib/api';
 import type { PeerPending } from '@/lib/peerPending';
 import { splitQuotedLines } from './chatQuote';
@@ -484,16 +485,30 @@ export function MessageLink({ href, vpsId, cwd, ...props }: React.ComponentProps
     return <a title={abs} {...props} href={href}
       onClick={(e) => { e.preventDefault(); links.onUnavailable?.(file); }} />;
   }
-  return <a title={`Open ${abs} in the explorer`} {...props} href={href} onClick={(event) => {
-    event.preventDefault();
-    // A line means the source at that line; a bare file is opened to be READ:
-    // HTML live, Markdown rendered, when the file has such a view. It opens
-    // in THIS session's tab group, wherever it lives (fileTabs.ts).
-    void openFileInGroup({
-      vpsId: file.vpsId, group: cwd || file.root, abs: `${file.root.replace(/\/$/, '')}/${file.path}`,
-      line: file.line, view: file.line ? undefined : 'rendered', pin: false, offerRoot: !!cwd,
-    });
-  }} />;
+  // A line means the source at that line; a bare file is opened to be READ:
+  // HTML live, Markdown rendered, when the file has such a view. It opens
+  // in THIS session's tab group, wherever it lives (fileTabs.ts).
+  const openInExplorer = () => void openFileInGroup({
+    vpsId: file.vpsId, group: cwd || file.root, abs: `${file.root.replace(/\/$/, '')}/${file.path}`,
+    line: file.line, view: file.line ? undefined : 'rendered', pin: false, offerRoot: !!cwd,
+  });
+  // A plain (or Alt) click is the explorer's. What a browser does with a link
+  // on its own (middle click, Ctrl/Cmd/Shift-click, its menu, copy address)
+  // gets the file's `/view` page, the pane's New tab. No page (`~/…`): a
+  // middle click is the explorer's too, never a dead URL.
+  const page = fileLinkViewUrl(file);
+  return <a title={`Open ${abs} in the explorer`} {...props} href={page ?? href}
+    target={page ? '_blank' : undefined} rel={page ? 'noopener' : undefined}
+    onClick={(event) => {
+      if (page && (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey)) return;
+      event.preventDefault();
+      openInExplorer();
+    }}
+    onAuxClick={page ? undefined : (event) => {
+      if (event.button !== 1) return;
+      event.preventDefault();
+      openInExplorer();
+    }} />;
 }
 
 function SessionErrorMessage({ m, error, onReauth, onContinue, onScheduleResume, onContinueWithAccount, currentAccount, finishCue }: {
