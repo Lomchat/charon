@@ -1849,7 +1849,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
     });
   }
 
-  // "Never auto-sleep" (§14.137), same shape as `setHidden`.
+  // "Never on standby" (§14.137), same shape as `setHidden`.
   function setKeepAwake(targets: SessionListItem[], exempt: boolean) {
     const ids = targets.filter((t) => (t.autoSleepExempt === 1) !== exempt).map((t) => t.id);
     if (!ids.length) return;
@@ -1860,7 +1860,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
       const failed = results.filter((r) => r.status === 'rejected');
       if (failed.length) {
         const first = failed[0] as PromiseRejectedResult;
-        setError({ msg: `never auto-sleep: ${failed.length}/${ids.length} failed — ${first.reason?.message ?? first.reason}` });
+        setError({ msg: `never on standby: ${failed.length}/${ids.length} failed — ${first.reason?.message ?? first.reason}` });
       }
       refreshIfDegraded();
     });

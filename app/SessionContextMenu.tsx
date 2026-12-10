@@ -37,7 +37,7 @@ type Props = {
   onKill?: () => void;               // "Close" — shell/install only
   onHide?: () => void;              // hide / show back (§14.118)
   hideLabel?: string;
-  onKeepAwake?: () => void;         // "Never auto-sleep" on/off (§14.137)
+  onKeepAwake?: () => void;         // "Never on standby" on/off (§14.137)
   keepAwake?: boolean;
   onDelete?: () => void;
   deleteLabel?: string;
@@ -149,12 +149,12 @@ export default function SessionContextMenu({
         </div>
       )}
 
-      {/* The auto-sleep switch sits right above Sleep, its box always drawn:
-          empty = the session may doze, ticked = it never does. */}
+      {/* The standby switch sits right above Sleep, its box always drawn:
+          empty = the session may go on standby, ticked = it never does. */}
       {onKeepAwake && (
         <button type="button" role="menuitemcheckbox" aria-checked={keepAwake}
           onClick={() => { onKeepAwake(); onClose(); }}>
-          <span className={`ctx-check${keepAwake ? ' on' : ''}`} aria-hidden />Never auto-sleep
+          <span className={`ctx-check${keepAwake ? ' on' : ''}`} aria-hidden />Never on standby
         </button>
       )}
       {/* Sleep — for active Claude sessions. Placed above the destructive

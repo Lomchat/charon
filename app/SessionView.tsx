@@ -1988,7 +1988,7 @@ export default function SessionView({
             <div className="doze-strip" role="status">
               <span className="doze-ring" aria-hidden />
               <span className="doze-text">
-                <b>Dozing since {fmtMoment(selected.autoSleptAt!, Date.now())}</b>
+                <b>On standby since {fmtMoment(selected.autoSleptAt!, Date.now())}</b>
                 <span className="doze-why"> · idle {fmtDuration(dozeIdleMs(selected), { seconds: false })}, process
                   stopped to free memory · a message wakes it</span>
               </span>

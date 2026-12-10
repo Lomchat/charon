@@ -1884,7 +1884,7 @@ const SessionRow = memo(function SessionRow({
         handle ? `@${handle}` : null].filter(Boolean).join(' · '),
       s.cwd,
       age ? agePhrase('created', age) : null,
-      dozing ? agePhrase('auto-slept', formatAge(Math.floor(s.autoSleptAt! / 1000))) : null,
+      dozing ? agePhrase('on standby', formatAge(Math.floor(s.autoSleptAt! / 1000))) : null,
       draft ? 'Unsent draft' : null,
       subWaiting ? `${subWaiting} needs you` : null,
     ],

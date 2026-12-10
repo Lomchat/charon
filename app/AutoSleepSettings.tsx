@@ -47,14 +47,14 @@ export default function AutoSleepSettings({ value, onChange }: {
 
   return (
     <SetCard title="Idle sessions" aside="Whole hub">
-      <SetRow label="Auto-sleep after" hint="No message, no background work">
-        <Segmented label="Auto-sleep after" value={String(autoSleepHours(value))} onChange={onChange}
+      <SetRow label="Standby after" hint="No message, no background work">
+        <Segmented label="Standby after" value={String(autoSleepHours(value))} onChange={onChange}
           options={AUTO_SLEEP_HOURS.map((h) => ({
             id: String(h), label: autoSleepLabel(h),
-            title: h === 0 ? 'Never put an idle session to sleep' : `Put to sleep after ${autoSleepLabel(h)} idle`,
+            title: h === 0 ? 'Never put an idle session on standby' : `On standby after ${autoSleepLabel(h)} idle`,
           }))} />
       </SetRow>
-      <SetRow label="Dozing now"
+      <SetRow label="On standby"
         hint={waking ? `waking ${waking.done}/${waking.total}…`
           : failed ? `${failed} could not wake` : `${dozing.length} session${dozing.length === 1 ? '' : 's'}`}>
         <button type="button" className="st-btn" onClick={() => void wakeAll()} disabled={!!waking || dozing.length === 0}>
