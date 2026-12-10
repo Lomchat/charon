@@ -786,7 +786,7 @@ export const api = {
   updateSessionHandle: (id: string, handle: string) =>
     send<AgentSession & ActionSyncStamp>('PATCH', `/api/sessions/${id}`, { handle } as RenameAgentSessionBody),
   /** Any PATCH of the session row (name, color). */
-  patchAgentSession: (id: string, body: { name?: string | null; color?: string | null }) =>
+  patchAgentSession: (id: string, body: { name?: string | null; color?: string | null; autoSleepExempt?: boolean }) =>
     send<AgentSession & ActionSyncStamp>('PATCH', `/api/sessions/${id}`, body),
   /** The session's finish is read (a click on the pulsing answer, §14.47). */
   markSessionRead: (id: string) =>

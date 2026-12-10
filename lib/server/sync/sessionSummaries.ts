@@ -265,7 +265,7 @@ function buildFrom(rows: AgentSession[]): SessionSummary[] {
       gates: gates.get(item.id) ?? [],
       attention: deriveAttention({
         status: String(item.liveStatus ?? item.status), unreadStop: item.unreadStop,
-        pendingBlocking, pendingAsync,
+        pendingBlocking, pendingAsync, autoSleptAt: item.autoSleptAt,
       }),
     };
   });

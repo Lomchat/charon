@@ -10,7 +10,7 @@ import { sidebarPathKey, sidebarPathOrder } from './sidebarPathGroups';
  * the selection rules are testable without a DOM.
  *
  * - "Paused" is the SIDEBAR's word for it, `(liveStatus ?? status) ===
- *   'sleeping'`, never the DB column alone: a row the hub knows is running
+ *   'sleeping'` and not dozing, never the DB column alone: a row the hub knows is running
  *   again must not be offered for deletion because SQLite lags.
  * - The tree is the sidebar's tree (folder → VPS → path), in the sidebar's
  *   order, so a session is found where the eye already looks for it. Inside a
@@ -20,10 +20,12 @@ import { sidebarPathKey, sidebarPathOrder } from './sidebarPathGroups';
  *   everything" is one set operation on the rows actually shown.
  */
 
-export type PausedSessionLike = Pick<SessionListItem, 'status' | 'liveStatus'>;
+export type PausedSessionLike = Pick<SessionListItem, 'status' | 'liveStatus'> & { autoSleptAt?: number | null };
 
+/** Paused BY HAND: a dozing session (auto-slept, §14.137) stays in the
+ *  normal view and out of this cleanup. */
 export function isPausedSession(s: PausedSessionLike): boolean {
-  return (s.liveStatus ?? s.status) === 'sleeping';
+  return (s.liveStatus ?? s.status) === 'sleeping' && s.autoSleptAt == null;
 }
 
 export type PausedPathGroup = { key: string; path: string; ids: string[]; sessions: SessionListItem[] };

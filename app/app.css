@@ -791,6 +791,8 @@
   background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent-strong);
 }
 .session-ctx-menu button:disabled { opacity: 0.4; cursor: not-allowed; }
+/* A checkable item ("Never auto-sleep"): the mark's slot is kept when off. */
+.ctx-check { display: inline-block; width: 14px; color: var(--accent-strong); }
 .ctx-account { padding: 10px 14px; width: 300px; max-width: 100%; box-sizing: border-box; border-bottom: 1px solid var(--border); }
 .ctx-account-status { font-size: 13px; font-weight: 600; color: var(--text); }
 .ctx-account dl { margin: 8px 0 0; font-size: 12px; }
@@ -905,6 +907,9 @@
 .dot-gray        { color: var(--text-muted); opacity: 0.5; }
 .dot-red         { color: var(--danger); }
 .dot-violet-pulse { color: var(--violet); animation: cpulse 1.6s infinite ease-in-out; }
+/* Auto-slept (§14.137): a dashed ring, like a discarded browser tab. */
+.dot-dozing      { color: var(--lavender); }
+.cs-card .dot.dot-dozing { background: transparent; border: 1.5px dashed currentColor; box-sizing: border-box; width: 9px; height: 9px; }
 
 /* ══ V1 sidebar: boxed-VPS folder tree (cs-* namespace) ══════════════════════
    Replaces the old path-tree sidebar. Shows only VPSes that have a
@@ -1228,6 +1233,7 @@
 }
 .cs-card.selected.multi-selected { border-color: var(--accent-strong); }
 .cs-card.is-sleeping { opacity: 0.6; }
+.cs-card.is-dozing .cs-card-glyph { filter: grayscale(1); opacity: 0.6; }
 .cs-card.is-sleeping.multi-selected { opacity: 0.86; }
 .cs-card.deleting, .cs-card.deleting:hover {
   cursor: wait; opacity: 0.78;
@@ -1420,6 +1426,7 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
 .cs-state.thinking, .cs-state.starting { color: var(--accent-strong); }
 .cs-state.waiting { color: var(--attention); border-color: color-mix(in srgb, var(--attention) 50%, transparent); }
 .cs-state.background { color: var(--violet); border-color: color-mix(in srgb, var(--violet) 45%, transparent); }
+.cs-state.dozing { color: var(--lavender); border-color: color-mix(in srgb, var(--lavender) 35%, transparent); }
 .cs-card-preview {
   font-size: 11.5px; line-height: 1.4; color: var(--text); opacity: 0.75;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
@@ -4014,6 +4021,25 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   box-shadow: 0 0 24px color-mix(in srgb, var(--accent) 30%, transparent);
 }
+
+/* Auto-slept session (§14.137): a calm strip over the composer, which stays
+   (a message wakes it) — never the red "inactive session" CTA. */
+.doze-strip {
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 14px;
+  border-top: 1px solid color-mix(in srgb, var(--lavender) 30%, transparent);
+  background: color-mix(in srgb, var(--lavender) 7%, transparent);
+  font-family: var(--body); font-size: 12px; color: var(--text-muted);
+}
+.doze-ring { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 1.5px dashed var(--lavender); box-sizing: border-box; }
+.doze-text { flex: 1; min-width: 0; }
+.doze-text b { color: var(--text); font-weight: 600; }
+.doze-wake {
+  flex: none; border: 1px solid var(--lavender); border-radius: var(--radius-md);
+  color: var(--lavender); background: transparent;
+  padding: 3px 12px; font: inherit; font-weight: 600; cursor: pointer;
+}
+.doze-wake:hover { background: color-mix(in srgb, var(--lavender) 14%, transparent); }
 
 .app-killed-cta {
   padding: 22px 26px;
@@ -9655,6 +9681,7 @@ html:not([data-file-icons='mono']) .tt-row:not(.ignored) > .tt-ico.fi { opacity:
 .state-failed .tb-dot { background: var(--danger-strong); }
 .state-background .tb-dot { background: var(--violet); animation: tb-pulse 2s ease-in-out infinite; }
 .state-sleeping .tb-dot { background: color-mix(in srgb, var(--text-strong) 25%, transparent); }
+.state-dozing .tb-dot { background: transparent; border: 1px dashed var(--lavender); box-sizing: border-box; width: 7px; height: 7px; }
 @keyframes tb-pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
 
 /* ONE size for the three rows — machine, folder and tab are the same control

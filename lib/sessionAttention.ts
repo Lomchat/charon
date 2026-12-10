@@ -11,7 +11,8 @@
 //             (answering wakes a paused session), never blocking.
 //   error     the same durable marker on a row that finished BADLY: a failed
 //             turn (`failed`) or a crashed session (`error`). Red until read.
-//   unread    the durable "finished, unread" marker (§14.47) on a READY row.
+//   unread    the durable "finished, unread" marker (§14.47) on a READY row,
+//             or a dozing one (§14.137: auto-sleep keeps an unread finish lit).
 //
 // A blocking gate on a non-live session (sleeping/error/killed) is dead — the
 // hub resolves it on the way down (C07) — so it is not `blocked` here.
@@ -41,12 +42,14 @@ export function deriveAttention(s: {
   unreadStop: number | boolean | null | undefined;
   pendingBlocking: number;
   pendingAsync: number;
+  /** Set while auto-slept (§14.137). */
+  autoSleptAt?: number | null;
 }): Attention {
   const status = String(s.status ?? '');
   if (s.pendingBlocking > 0 && status !== '' && !NON_LIVE.has(status)) return 'blocked';
   if (s.pendingAsync > 0) return 'question';
   if (s.unreadStop && FAILED.has(status)) return 'error';
-  if (s.unreadStop && status === 'active') return 'unread';
+  if (s.unreadStop && (status === 'active' || (status === 'sleeping' && s.autoSleptAt != null))) return 'unread';
   return null;
 }
 
@@ -71,9 +74,12 @@ export function attentionForRow(
     liveStatus?: string | null;
     unreadStop?: number | boolean | null;
     pendingPermissions?: number | null; pendingBlocking?: number | null; pendingAsync?: number | null;
+    autoSleptAt?: number | null;
   },
 ): Attention {
-  return deriveAttention({ status: rowStatus(row), unreadStop: row.unreadStop, ...pendingSplit(row) });
+  return deriveAttention({
+    status: rowStatus(row), unreadStop: row.unreadStop, ...pendingSplit(row), autoSleptAt: row.autoSleptAt,
+  });
 }
 
 /** A shell's attention (§14.47 twin): `unread` once a job finished

@@ -1,5 +1,6 @@
 'use client';
 import { attentionForRow, isWaitingAttention, rowStatus } from '@/lib/sessionAttention';
+import { isDozing } from '@/lib/autoSleep';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useReorder } from './useReorder';
 import { setHiddenTabRows, useHiddenTabRows, type HiddenTabRows } from './chromeFolds';
@@ -54,12 +55,12 @@ import { groupShown, mergeVisibleOrder, visibleTabs } from './pausedTabs';
 // Double-click (or any real interaction) pins.
 
 export type TabState =
-  | 'active' | 'thinking' | 'waiting' | 'starting' | 'failed' | 'background' | 'sleeping';
+  | 'active' | 'thinking' | 'waiting' | 'starting' | 'failed' | 'background' | 'dozing' | 'sleeping';
 
 // 'background' outranks 'active': a folder holding one session that still has
 // tasks running is not a folder where everything is done (§14.91).
 const STATE_PRIORITY: Record<TabState, number> = {
-  waiting: 6, failed: 5, thinking: 4, starting: 3, background: 2, active: 1, sleeping: 0,
+  waiting: 6, failed: 5, thinking: 4, starting: 3, background: 2, active: 1, dozing: 0.5, sleeping: 0,
 };
 
 /** A tab plus everything the strip needs to draw it. */
@@ -121,6 +122,8 @@ export function resolveTabs({
       // (lib/sessionAttention.ts) over the summary store's row (§14.108).
       const state: TabState = !s ? 'sleeping'
         : isWaitingAttention(attentionForRow(s)) ? 'waiting'
+        // Auto-slept (§14.137): the sidebar's dashed ring.
+        : isDozing(s) ? 'dozing'
         : (rowStatus(s) as TabState) ?? 'active';
       return {
         ...t, dirty, orphan: !s, live: true, hidden: s?.hidden === 1, color: s?.color ?? null,

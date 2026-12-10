@@ -100,6 +100,9 @@ const DEFAULTS = {
   'app.theme': DEFAULT_THEME_ID,
   // Hub-wide display size, 'default' | 'small' (app/density.ts).
   'app.density': DEFAULT_DENSITY,
+  // Hours of silence before the hub puts a session to sleep, '0' = off
+  // (lib/autoSleep.ts, §14.137). One of AUTO_SLEEP_HOURS.
+  'sessions.auto_sleep_hours': '48',
   // How file icons are drawn hub-wide: 'colored' | 'mono' | 'classic'.
   'app.file_icons': 'colored',
   // The in-app notification sounds, ids from lib/notificationSounds.ts.

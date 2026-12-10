@@ -456,6 +456,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const v = body[k];
     update[k] = v == null || v === '' ? null : String(v).trim();
   }
+  // "Never auto-sleep" (§14.137).
+  if ('autoSleepExempt' in body) {
+    if (typeof body.autoSleepExempt !== 'boolean') {
+      return Response.json({ error: 'autoSleepExempt must be a boolean' }, { status: 400 });
+    }
+    update.autoSleepExempt = body.autoSleepExempt ? 1 : 0;
+  }
   if ('handle' in body) {
     const handle = normalizeSessionHandle(body.handle);
     if (!handle) {

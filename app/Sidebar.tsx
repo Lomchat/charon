@@ -46,6 +46,7 @@ import { CacheFlame, SessionCacheMark, cacheClockActive, cacheTipSection, sessio
 import { cacheHeat } from '@/lib/promptCache';
 import { isPanelClosed, sideTier } from './panelLayout';
 import { isPausedSession } from './pausedCleanup';
+import { isDozing } from '@/lib/autoSleep';
 
 // SessionListItem is defined in `lib/types/api.ts` (source of truth,
 // aligned with the GET /api/sessions response). We re-export it
@@ -1466,6 +1467,8 @@ const DOT_CLASS: Record<string, string> = {
   starting: 'dot-amber',
   thinking: 'dot-amber-pulse',
   sleeping: 'dot-gray',
+  // Auto-slept (§14.137): a dashed ring, the card stays in the normal view.
+  dozing: 'dot-dozing',
   killed: 'dot-gray',
   error: 'dot-red',
   failed: 'dot-red',
@@ -1479,6 +1482,7 @@ const STATUS_TEXT: Record<string, string> = {
   thinking: 'working',
   starting: 'starting',
   sleeping: 'paused',
+  dozing: 'dozing',
   waiting: 'needs you',
   question: 'question',
   error: 'error',
@@ -1848,7 +1852,9 @@ const SessionRow = memo(function SessionRow({
   // The prompt cache the last turn left (lib/promptCache.ts), on the shared
   // clock: the mark, a tooltip block and the details line all read it.
   const cache = useSessionCacheReading(s);
-  const effective = attention === 'blocked' ? 'waiting' : attention === 'question' ? 'question' : baseStatus;
+  const dozing = isDozing(s);
+  const effective = attention === 'blocked' ? 'waiting' : attention === 'question' ? 'question'
+    : dozing ? 'dozing' : baseStatus;
   const dotClass = DOT_CLASS[effective] ?? 'dot-gray';
   if (editing) {
     return (
@@ -1877,6 +1883,7 @@ const SessionRow = memo(function SessionRow({
         handle ? `@${handle}` : null].filter(Boolean).join(' · '),
       s.cwd,
       age ? agePhrase('created', age) : null,
+      dozing ? agePhrase('auto-slept', formatAge(Math.floor(s.autoSleptAt! / 1000))) : null,
       draft ? 'Unsent draft' : null,
       subWaiting ? `${subWaiting} needs you` : null,
     ],
@@ -1916,7 +1923,7 @@ const SessionRow = memo(function SessionRow({
       data-tab-id={s.id}
       /* Beside the column, never over the next cards (app/HoverTip.tsx). */
       data-tip-side="right"
-      className={`cs-card${selected ? ' selected' : ''}${multiSelected ? ' multi-selected' : ''}${deleting ? ' deleting' : ''}${needsAttention ? ' attention' : ''}${unread ? ' finished-unread' : ''}${errorUnread ? ' error-unread' : ''}${baseStatus === 'sleeping' ? ' is-sleeping' : ''}${showDetails ? '' : ' compact'}${depth > 0 ? ' is-sub' : ''}${colorToken ? ' colored' : ''}`}
+      className={`cs-card${selected ? ' selected' : ''}${multiSelected ? ' multi-selected' : ''}${deleting ? ' deleting' : ''}${needsAttention ? ' attention' : ''}${unread ? ' finished-unread' : ''}${errorUnread ? ' error-unread' : ''}${dozing ? ' is-dozing' : baseStatus === 'sleeping' ? ' is-sleeping' : ''}${showDetails ? '' : ' compact'}${depth > 0 ? ' is-sub' : ''}${colorToken ? ' colored' : ''}`}
       disabled={deleting}
       aria-busy={deleting || undefined}
       aria-pressed={multiSelected}

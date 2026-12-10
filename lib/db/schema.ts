@@ -376,6 +376,16 @@ export const agentSessions = sqliteTable('agent_sessions', {
   // The routine whose run created this session (§14.120); NULL = a human's.
   // No foreign key (it would rebuild this table): a deleted routine clears it.
   routineId: text('routine_id'),
+  // Auto-sleep (§14.137): epoch ms the HUB put this idle session to sleep.
+  // Set while `sleeping` ⇔ "dozing": it stays in the normal sidebar view (a
+  // manual pause hides behind the moon). Cleared once it runs again
+  // (active/thinking) or is paused by hand.
+  autoSleptAt: integer('auto_slept_at'),
+  // 0/1: never auto-slept (the card menu's "Never auto-sleep").
+  autoSleepExempt: integer('auto_sleep_exempt').notNull().default(0),
+  // Hub ms a visible screen last opened it or the user last woke it: with its
+  // newest message, auto-sleep's idle clock. Volatile in the summary.
+  lastViewedMs: integer('last_viewed_ms'),
   createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
   lastUsedAt: integer('last_used_at')
 }, (t) => [

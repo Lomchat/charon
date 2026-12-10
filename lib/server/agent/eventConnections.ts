@@ -401,6 +401,13 @@ export function connectionFocusOf(connId: string): string | null | undefined {
   return connections.get(connId)?.focus;
 }
 
+/** Sessions on a VISIBLE screen right now: auto-sleep spares them (§14.137). */
+export function visiblyFocusedSessionIds(): Set<string> {
+  const out = new Set<string>();
+  for (const c of connections.values()) if (c.visible && c.focus) out.add(c.focus);
+  return out;
+}
+
 /**
  * Count the connections that have this session in focus. Used by the
  * "×N clients connected" badge shown in the sidebar/header.

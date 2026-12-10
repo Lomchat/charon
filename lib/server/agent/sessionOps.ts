@@ -96,6 +96,7 @@ import {
   allowRulesOf, offeredSuggestions, parsePermissionPrompt, parseSuggestions, type PermissionPrompt, type PermissionSuggestion,
 } from '@/lib/permissionSuggestions';
 import { sidebarOrderAfterDelete } from '@/app/sidebarPathGroups';
+import { autoSleepState, settleAutoSleep } from '@/lib/server/hub/autoSleepState';
 import {
   PROVIDERS, asSessionProvider, defaultSessionMode, isEffortValue, isSessionEffort, isSessionMode,
   providerBackendState, providerLabel as providerDisplayName, providerLoginPatch,
@@ -649,9 +650,10 @@ export function setSessionStatusLocal(
 ): void {
   if (o.persist !== false) {
     try {
-      const upd: { status: string; sleepRequested?: number; resumePending?: number } =
+      const upd: { status: string; sleepRequested?: number; resumePending?: number; autoSleptAt?: null } =
         status === 'sleeping' ? { status, sleepRequested: 0 } : { status };
-      if (status === 'active' || status === 'thinking') upd.resumePending = 0;
+      // Running again: no longer dozing (§14.137).
+      if (status === 'active' || status === 'thinking') { upd.resumePending = 0; upd.autoSleptAt = null; }
       db.update(agentSessions).set(upd).where(eq(agentSessions.id, sessionId)).run();
     } catch (e) {
       console.error(`[sessionOps] ${sessionId} local status '${status}' write failed:`, (e as Error)?.message ?? e);
@@ -1998,10 +2000,11 @@ export class SessionStream {
           // a real deletion detaches this stream before its kill, so a
           // `killed` reaching a hydrated stream leaves a row that still
           // exists — durably `sleeping` (resumable), never stuck `killed`.
-          const upd: { status: string; sleepRequested?: number; resumePending?: number } =
+          const upd: { status: string; sleepRequested?: number; resumePending?: number; autoSleptAt?: null } =
             ev.status === 'sleeping' ? { status: ev.status, sleepRequested: 0 }
               : ev.status === 'killed' ? { status: 'sleeping' } : { status: ev.status };
-          if (ev.status === 'active' || ev.status === 'thinking') upd.resumePending = 0;
+          // Running again: no longer dozing (§14.137).
+          if (ev.status === 'active' || ev.status === 'thinking') { upd.resumePending = 0; upd.autoSleptAt = null; }
           db.update(agentSessions).set(upd)
             .where(eq(agentSessions.id, this.id)).run();
         } catch (e) {
@@ -3680,6 +3683,13 @@ export class SessionStream {
     sendNow = false,
   ): Promise<InputAnswer> {
     const client = getAgentClientForVpsId(this.vpsId);
+    // A dozing session (§14.137) is woken by the message itself: the agent
+    // refuses input after an `only_if_idle` sleep until a resume, so wake it
+    // first — and wait out an auto-sleep racing this send.
+    if ((this.status === 'sleeping' || autoSleepState().inFlight.has(this.id))
+        && await settleAutoSleep(this.id)) {
+      await resumeSession(this.id);
+    }
     // A send that fails for good reverts the optimistic `thinking` (S4, C13):
     // left alone it stuck the session `thinking` everywhere until the agent spoke.
     let optimisticFrom: WorkerStatus | null = null;
@@ -3728,7 +3738,10 @@ export class SessionStream {
       // agent unreachable) still throws → the UI flips to the "resume" CTA.
       // cf. CLAUDE.md §14.49. (Same client_message_id: if the first attempt
       // somehow landed before the session slept, the retry dedups.)
-      if (!/not running|not found|dead|-3200[01]/i.test(msg)) {
+      // An auto-sleep that won the race (§14.137) refuses it as a connection
+      // change: the same wake applies.
+      const dozed = /connection change in progress/i.test(msg) && await settleAutoSleep(this.id);
+      if (!dozed && !/not running|not found|dead|-3200[01]/i.test(msg)) {
         revertOptimistic();
         throw e;
       }
@@ -6579,7 +6592,10 @@ export async function resumeSession(sessionId: string): Promise<SessionStream> {
     // Startup is asynchronous: retain post-update intent until active/thinking
     // is confirmed. A queued start can still fail or stop (§14.62).
     db.update(agentSessions).set({ status: resolvedStatus, sleepRequested: 0,
-      ...(resolvedStatus === 'starting' ? {} : { resumePending: 0 }) })
+      ...(resolvedStatus === 'starting' ? {} : { resumePending: 0 }),
+      // A dozing session stays one until it really runs (§14.137): a failed
+      // start must not turn it into a hidden manual pause.
+      ...(resolvedStatus === 'active' || resolvedStatus === 'thinking' ? { autoSleptAt: null } : {}) })
       .where(eq(agentSessions.id, sessionId)).run();
     // Before anyone sends: the fresh thread gets the conversation first. A
     // failure puts the session back to sleep, still owed it (§14.131).
@@ -6612,7 +6628,7 @@ export async function sleepSession(sessionId: string): Promise<void> {
   // never land; the agent would later restore the session as 'active' and
   // reconcileVpsAgentState would resurrect it. The flag lets reconcile honor
   // the user's intent and re-fire the sleep instead.
-  db.update(agentSessions).set({ status: 'sleeping', sleepRequested: 1, resumePending: 0 })
+  db.update(agentSessions).set({ status: 'sleeping', sleepRequested: 1, resumePending: 0, autoSleptAt: null })
     .where(eq(agentSessions.id, sessionId)).run();
   // Optimistic broadcast: flip the status to 'sleeping' for ALL SSE clients
   // (sidebar badges + other tabs) right away. The acting tab already updated
@@ -6688,7 +6704,7 @@ export async function forceStopSession(sessionId: string): Promise<void> {
   const [row] = db.select().from(agentSessions).where(eq(agentSessions.id, sessionId)).all();
   if (!row) return;
   // Durable stop intent — same rationale as sleepSession (CLAUDE.md §14.46).
-  db.update(agentSessions).set({ status: 'sleeping', sleepRequested: 1, resumePending: 0 })
+  db.update(agentSessions).set({ status: 'sleeping', sleepRequested: 1, resumePending: 0, autoSleptAt: null })
     .where(eq(agentSessions.id, sessionId)).run();
   const stream = streams.get(sessionId);
   if (stream) {
@@ -7098,7 +7114,8 @@ export async function reconcileVpsAgentState(
     // would never be corrected on reconnect. See CLAUDE.md §14 gotcha 36.
     if (agentStatus !== 'killed' && (agentStatus !== row.status || agentStatus !== stream.status)) {
       try {
-        db.update(agentSessions).set({ status: agentStatus })
+        db.update(agentSessions).set({ status: agentStatus,
+          ...(agentStatus === 'active' || agentStatus === 'thinking' ? { autoSleptAt: null } : {}) })
           .where(eq(agentSessions.id, sid)).run();
       } catch {}
       stream.status = agentStatus as WorkerStatus;

@@ -25,6 +25,8 @@ export const SETTINGS_WRITE_ALLOWLIST = [
   'app.density',
   // Hub-wide file icon style (app/fileIconStyle.ts), validated below.
   'app.file_icons',
+  // Auto-sleep after N hours idle (lib/autoSleep.ts), validated below.
+  'sessions.auto_sleep_hours',
   // In-app notification sounds (lib/notificationSounds.ts), validated below.
   ...Object.values(NOTIFICATION_SOUND_KEYS),
   // Hub-wide backend switches + per-provider defaults, DERIVED from the

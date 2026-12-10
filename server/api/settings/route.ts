@@ -13,6 +13,7 @@ import { isFileIconStyle } from '@/app/fileIconStyle';
 import { NOTIFICATION_SOUND_KEYS, isNotificationSoundId } from '@/lib/notificationSounds';
 import { SETTINGS_WRITE_ALLOWLIST } from '@/lib/server/hub/settingsKeys';
 import { isServiceTierId } from '@/lib/providerConfigFlags';
+import { AUTO_SLEEP_SETTING, isAutoSleepHours } from '@/lib/autoSleep';
 
 
 // Secrets are never returned in full to the browser. Two display shapes:
@@ -131,6 +132,10 @@ export async function POST(req: Request) {
     // An unknown theme id would render every page against tokens nothing
     // defines — refuse it here rather than degrade at paint time.
     if (k === 'app.theme' && !isThemeId(val)) {
+      rejected.push(k);
+      continue;
+    }
+    if (k === AUTO_SLEEP_SETTING && !isAutoSleepHours(val)) {
       rejected.push(k);
       continue;
     }

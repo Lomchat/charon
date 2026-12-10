@@ -46,6 +46,7 @@ import BgTasksBar from './BgTasksBar';
 import ChatMap, { type ChatMapRow } from './ChatMap';
 import ScheduledTasksBar from './ScheduledTasksBar';
 import GoalBar from './GoalBar';
+import { fmtDuration, fmtMoment } from './taskTime';
 import Switch from './Switch';
 import { codexSpeedOf, useCodexSpeeds } from './codexModelsCache';
 import { SpeedRow, SwitchRow, fastModeBlocker, fastModeOffered } from './EffortSwitches';
@@ -325,6 +326,14 @@ async function postFork(sessionId: string, targetKind: AgentKind, choice: ForkCh
   const j = await r.json().catch(() => null);
   if (!r.ok || !j?.session?.id) throw new Error(j?.error || 'fork failed');
   return j.session;
+}
+
+/** How long a dozing session had been idle when the hub put it to sleep
+ *  (§14.137). Opening it since is a view AFTER the sleep: not counted. */
+function dozeIdleMs(s: Pick<SessionListItem, 'autoSleptAt' | 'lastActivityMs' | 'lastViewedMs' | 'createdAt'>): number {
+  const at = s.autoSleptAt ?? 0;
+  const before = [s.lastActivityMs ?? 0, s.lastViewedMs ?? 0, s.createdAt * 1000].filter((t) => t <= at);
+  return at - Math.max(0, ...before);
 }
 
 export default function SessionView({
@@ -1029,6 +1038,9 @@ export default function SessionView({
     return count;
   }, [messages]);
 
+  // Auto-slept (§14.137): paused, but the composer stays — a message wakes it.
+  const dozing = status === 'sleeping' && selected.autoSleptAt != null;
+
   type PendingInteraction =
     | { kind: 'permission'; createdAt: number; perm: PermissionRequest }
     | { kind: 'question'; createdAt: number; q: PendingQuestion }
@@ -1585,7 +1597,7 @@ export default function SessionView({
                 resume while stopped, else stop. */}
             <div className="session-header-actions" role="group" aria-label="Session actions">
               {status === 'sleeping' || status === 'error' ? (
-                <button type="button" className="session-action is-primary" onClick={() => doResume()} aria-label="Resume session" title="Resume session"><IconPlay /></button>
+                <button type="button" className="session-action is-primary" onClick={() => doResume()} aria-label={dozing ? 'Wake up' : 'Resume session'} title={dozing ? 'Wake up' : 'Resume session'}><IconPlay /></button>
               ) : (
                 <button type="button" className="session-action" onClick={doSleep} aria-label="Sleep session" title="Sleep session"><IconPause /></button>
               )}
@@ -1646,7 +1658,7 @@ export default function SessionView({
           </div>
         )}
 
-        {(status === 'sleeping' || status === 'error') && (
+        {(status === 'sleeping' || status === 'error') && !dozing && (
           <div className="app-disconnect-banner-wrap">
             <div className="app-disconnect-banner" onClick={() => doResume()} role="button">
               <span className="msg">
@@ -1672,7 +1684,7 @@ export default function SessionView({
           </div>
         )}
 
-        {status !== 'sleeping' && status !== 'error' && error && (
+        {(dozing || (status !== 'sleeping' && status !== 'error')) && error && (
           <div className="app-error">
             <span className="msg">{error.msg.split('\n')[0].slice(0, 200)}</span>
             <button type="button" className="copy-btn" onClick={copyError} title="copy the error">
@@ -1913,7 +1925,7 @@ export default function SessionView({
             onShowInTranscript={jumpToQuestion} isJumping={isQuestionJumping}
             vpsId={vpsId} cwd={selected.cwd || null} />
         }>
-        {(status === 'sleeping' || status === 'error') ? (
+        {(status === 'sleeping' || status === 'error') && !dozing ? (
           <div className="app-disconnect-cta">
             <button onClick={() => doResume()}>↺ RESUME THIS SESSION</button>
           </div>
@@ -1972,6 +1984,17 @@ export default function SessionView({
             <span>{slashNote.text}</span>
             <button type="button" onClick={() => setSlashNote(null)} aria-label="dismiss">×</button>
           </div>}
+          {dozing && (
+            <div className="doze-strip" role="status">
+              <span className="doze-ring" aria-hidden />
+              <span className="doze-text">
+                <b>Dozing since {fmtMoment(selected.autoSleptAt!, Date.now())}</b>
+                <span className="doze-why"> · idle {fmtDuration(dozeIdleMs(selected), { seconds: false })}, process
+                  stopped to free memory · a message wakes it</span>
+              </span>
+              <button type="button" className="doze-wake" onClick={() => doResume()}>Wake up</button>
+            </div>
+          )}
           <ChatInputBar
             sessionId={sessionId}
             kind={sessionKind}

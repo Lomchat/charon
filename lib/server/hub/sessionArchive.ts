@@ -60,7 +60,7 @@ async function unarchiveOne(id: string): Promise<void> {
     );
     if (!result?.ok) throw new Error(result?.error || `${PROVIDERS[kind].label} unarchive failed`);
   }
-  db.update(agentSessions).set({ archived: 0, status: 'sleeping', sleepRequested: 1, resumePending: 0 })
+  db.update(agentSessions).set({ archived: 0, status: 'sleeping', sleepRequested: 1, resumePending: 0, autoSleptAt: null })
     .where(eq(agentSessions.id, id)).run();
   setSessionStatusLocal(id, 'sleeping', { persist: false });
   // Back in the list: the provider republishes its summary.
@@ -80,7 +80,7 @@ async function archiveOne(id: string): Promise<void> {
   // The worker is now gone even if the archive RPC below fails. Persist
   // that truth first so the sidebar can never claim this row is active
   // while no process backs it.
-  db.update(agentSessions).set({ status: 'sleeping', sleepRequested: 1, resumePending: 0 })
+  db.update(agentSessions).set({ status: 'sleeping', sleepRequested: 1, resumePending: 0, autoSleptAt: null })
     .where(eq(agentSessions.id, id)).run();
   // …and memory + every tab (S5): a hydrated stream kept its live status.
   setSessionStatusLocal(id, 'sleeping', { persist: false });

@@ -91,6 +91,7 @@ import {
 } from './icons';
 import { SHOW_TOOLS_STORAGE_KEY } from './chatVisibility';
 import { canResumeSession, canSleepSession } from './sessionBulkActions';
+import { isDozing } from '@/lib/autoSleep';
 import { DeepLinkGuard } from './deepLinkGuard';
 import { openExplorerRoot } from './explorerRoots';
 import { PROVIDER_VERSION_COLUMNS, pickVpsRuntimeFields } from '@/lib/vpsRuntimeFields';
@@ -1848,6 +1849,23 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
     });
   }
 
+  // "Never auto-sleep" (§14.137), same shape as `setHidden`.
+  function setKeepAwake(targets: SessionListItem[], exempt: boolean) {
+    const ids = targets.filter((t) => (t.autoSleepExempt === 1) !== exempt).map((t) => t.id);
+    if (!ids.length) return;
+    void Promise.allSettled(ids.map(async (id) => {
+      const o = addOverlay(id, { autoSleepExempt: exempt ? 1 : 0 });
+      await api.patchAgentSession(id, { autoSleepExempt: exempt }).then((r) => o.ack(r?.sync), (e: unknown) => { o.fail(); throw e; });
+    })).then((results) => {
+      const failed = results.filter((r) => r.status === 'rejected');
+      if (failed.length) {
+        const first = failed[0] as PromiseRejectedResult;
+        setError({ msg: `never auto-sleep: ${failed.length}/${ids.length} failed — ${first.reason?.message ?? first.reason}` });
+      }
+      refreshIfDegraded();
+    });
+  }
+
   // Same shape as `setHidden`: one overlay per changed row, one error line.
   function setColor(targets: SessionListItem[], color: string | null) {
     const ids = targets.filter((t) => (t.color ?? null) !== color).map((t) => t.id);
@@ -2784,6 +2802,9 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
         const single = targets.length === 1 ? targets[0] : null;
         const sleepTargets = targets.filter(canSleepSession);
         const resumeTargets = targets.filter(canResumeSession);
+        // Auto-slept ones (§14.137): "Wake up", and a hand pause hides them.
+        const allDozing = (list: SessionListItem[]) => list.length > 0 && list.every(isDozing);
+        const keepAwake = targets.every((t) => t.autoSleepExempt === 1);
         const colors = new Set(targets.map((t) => t.color ?? null));
         return <SessionContextMenu
           title={single
@@ -2807,9 +2828,15 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
           onEditHandle={single ? () => setHandleEditor(single) : undefined}
           onColor={(color) => setColor(targets, color)}
           onSleep={sleepTargets.length ? () => runSessionLifecycle('sleep', sleepTargets) : undefined}
-          sleepLabel={sleepTargets.length > 1 ? `Sleep ${sleepTargets.length} sessions` : 'Sleep'}
+          sleepLabel={allDozing(sleepTargets)
+            ? (sleepTargets.length > 1 ? `Pause ${sleepTargets.length} sessions (hide)` : 'Pause (hide)')
+            : sleepTargets.length > 1 ? `Sleep ${sleepTargets.length} sessions` : 'Sleep'}
           onResume={resumeTargets.length ? () => runSessionLifecycle('resume', resumeTargets) : undefined}
-          resumeLabel={resumeTargets.length > 1 ? `Resume ${resumeTargets.length} sessions` : 'Resume'}
+          resumeLabel={allDozing(resumeTargets)
+            ? (resumeTargets.length > 1 ? `Wake up ${resumeTargets.length} sessions` : 'Wake up')
+            : resumeTargets.length > 1 ? `Resume ${resumeTargets.length} sessions` : 'Resume'}
+          onKeepAwake={() => setKeepAwake(targets, !keepAwake)}
+          keepAwake={keepAwake}
           // Every target is on the side the switch shows, so one verb fits
           // them all: hide from the normal view, show from the hidden one.
           onHide={() => setHidden(targets, !targets.every((t) => t.hidden === 1))}

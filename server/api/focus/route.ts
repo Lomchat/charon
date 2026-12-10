@@ -3,6 +3,7 @@ import { seedInitialData } from '@/lib/server/seed';
 import { noteConnectionAttention, setConnectionFocus } from '@/lib/server/agent/eventConnections';
 import { markLeftRead } from '@/lib/server/agent/shellNotify';
 import { currentRev } from '@/lib/server/sync/syncBus';
+import { noteSessionViewed } from '@/lib/server/hub/autoSleepState';
 
 // POST /api/focus
 // Body: { conn: string; sessionId: string | null; focusSeq: number;
@@ -66,6 +67,8 @@ export async function POST(req: Request) {
   // Leaving is reading (§14.47): what an attended view just moved off is
   // read. Showing a finish acknowledges nothing — it stays lit until left.
   markLeftRead(read);
+  // On a visible screen = in use: auto-sleep's idle clock restarts (§14.137).
+  if (result.applied && visible && result.focus) noteSessionViewed(result.focus);
 
   // If `ok` is false: the connection does not exist (SSE not yet opened or
   // already closed). Not a fatal error — the client can retry (a proto-2

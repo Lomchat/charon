@@ -45,7 +45,7 @@ export type SessionSummary = SessionListItem & {
  *  publish a summary on their own (a frame carrying other changes still
  *  carries their current value). */
 export const SUMMARY_VOLATILE_KEYS = ['lastSeenSeq', 'lastStopNotifiedSeq', 'pendingAssistantMessageId',
-  'alwaysAllowTools', 'sleepRequested', 'resumePending', 'lastActivityMs', 'lastUsedAt'] as const;
+  'alwaysAllowTools', 'sleepRequested', 'resumePending', 'lastActivityMs', 'lastUsedAt', 'lastViewedMs'] as const;
 
 const VOLATILE: ReadonlySet<string> = new Set(SUMMARY_VOLATILE_KEYS);
 

@@ -11,6 +11,7 @@ import { DEFAULT_NOTIFICATION_SOUNDS, NOTIFICATION_SOUND_KEYS, type Notification
 
 const SOUND_SLOT_LABEL: Record<NotificationSoundSlot, string> = { finished: 'Session finished', error: 'Session error' };
 import NotificationExceptions from './NotificationExceptions';
+import AutoSleepSettings from './AutoSleepSettings';
 import SessionSettingsModal from './SessionSettingsModal';
 import { useBrowserNotifications, saveBrowserNotifications } from './browserNotifications';
 import type { Vps } from '@/lib/db/schema';
@@ -396,7 +397,7 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                 {cat === 'commands' && <UserCommandsSettings />}
                 {cat === 'general' && (
                   <>
-                    <SetHeader icon={<IconGear />} title="General" sub="This browser's message box, and how the hub is reached."
+                    <SetHeader icon={<IconGear />} title="General" sub="This browser's message box, idle sessions, and how the hub is reached."
                       chips={<SetChip>{composerMaxLines} lines before scrolling</SetChip>} />
                     <ModelReleaseNotice notices={modelNotices} onSeen={onModelsSeen} />
                     <SetCard title="Message box" aside="This browser">
@@ -410,6 +411,8 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                         </div>
                       </SetRow>
                     </SetCard>
+                    <AutoSleepSettings value={s['sessions.auto_sleep_hours']}
+                      onChange={(v) => set('sessions.auto_sleep_hours', v)} />
                     <SetCard title="Connection">
                       <SetRow label="SSH key" hint="Path on the hub server">
                         <input className="st-input st-mono" aria-label="SSH key path" value={s['ssh.private_key_path'] ?? ''}

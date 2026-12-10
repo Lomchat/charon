@@ -37,6 +37,8 @@ type Props = {
   onKill?: () => void;               // "Close" — shell/install only
   onHide?: () => void;              // hide / show back (§14.118)
   hideLabel?: string;
+  onKeepAwake?: () => void;         // "Never auto-sleep" on/off (§14.137)
+  keepAwake?: boolean;
   onDelete?: () => void;
   deleteLabel?: string;
   onClose: () => void;
@@ -48,7 +50,8 @@ export default function SessionContextMenu({
   showRename = true, showColor = true,
   onRename, onEditHandle, onColor,
   onSleep, sleepLabel = 'Sleep', onResume, resumeLabel = 'Resume',
-  onKill, onHide, hideLabel = 'Hide', onDelete, deleteLabel = 'Delete permanently', onClose,
+  onKill, onHide, hideLabel = 'Hide', onKeepAwake, keepAwake = false,
+  onDelete, deleteLabel = 'Delete permanently', onClose,
 }: Props) {
   useEffect(() => {
     // Ignore events in the first moments after open: on touch, the long-press
@@ -163,6 +166,12 @@ export default function SessionContextMenu({
       {onHide && (
         <button type="button" onClick={() => { onHide(); onClose(); }}>
           {hideLabel}
+        </button>
+      )}
+      {onKeepAwake && (
+        <button type="button" role="menuitemcheckbox" aria-checked={keepAwake}
+          onClick={() => { onKeepAwake(); onClose(); }}>
+          <span className="ctx-check" aria-hidden>{keepAwake ? '✓' : ''}</span>Never auto-sleep
         </button>
       )}
       {onKill && (
