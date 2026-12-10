@@ -1482,7 +1482,6 @@ const STATUS_TEXT: Record<string, string> = {
   thinking: 'working',
   starting: 'starting',
   sleeping: 'paused',
-  dozing: 'dozing',
   waiting: 'needs you',
   question: 'question',
   error: 'error',
@@ -1852,10 +1851,12 @@ const SessionRow = memo(function SessionRow({
   // The prompt cache the last turn left (lib/promptCache.ts), on the shared
   // clock: the mark, a tooltip block and the details line all read it.
   const cache = useSessionCacheReading(s);
+  // Auto-slept (§14.137): it reads "ready" — only the dot's dashed ring says
+  // its process is stopped.
   const dozing = isDozing(s);
   const effective = attention === 'blocked' ? 'waiting' : attention === 'question' ? 'question'
-    : dozing ? 'dozing' : baseStatus;
-  const dotClass = DOT_CLASS[effective] ?? 'dot-gray';
+    : dozing ? 'active' : baseStatus;
+  const dotClass = dozing && effective === 'active' ? DOT_CLASS.dozing : DOT_CLASS[effective] ?? 'dot-gray';
   if (editing) {
     return (
       <RenameInput
@@ -1923,7 +1924,7 @@ const SessionRow = memo(function SessionRow({
       data-tab-id={s.id}
       /* Beside the column, never over the next cards (app/HoverTip.tsx). */
       data-tip-side="right"
-      className={`cs-card${selected ? ' selected' : ''}${multiSelected ? ' multi-selected' : ''}${deleting ? ' deleting' : ''}${needsAttention ? ' attention' : ''}${unread ? ' finished-unread' : ''}${errorUnread ? ' error-unread' : ''}${dozing ? ' is-dozing' : baseStatus === 'sleeping' ? ' is-sleeping' : ''}${showDetails ? '' : ' compact'}${depth > 0 ? ' is-sub' : ''}${colorToken ? ' colored' : ''}`}
+      className={`cs-card${selected ? ' selected' : ''}${multiSelected ? ' multi-selected' : ''}${deleting ? ' deleting' : ''}${needsAttention ? ' attention' : ''}${unread ? ' finished-unread' : ''}${errorUnread ? ' error-unread' : ''}${!dozing && baseStatus === 'sleeping' ? ' is-sleeping' : ''}${showDetails ? '' : ' compact'}${depth > 0 ? ' is-sub' : ''}${colorToken ? ' colored' : ''}`}
       disabled={deleting}
       aria-busy={deleting || undefined}
       aria-pressed={multiSelected}

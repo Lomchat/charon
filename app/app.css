@@ -1233,7 +1233,6 @@
 }
 .cs-card.selected.multi-selected { border-color: var(--accent-strong); }
 .cs-card.is-sleeping { opacity: 0.6; }
-.cs-card.is-dozing .cs-card-glyph { filter: grayscale(1); opacity: 0.6; }
 .cs-card.is-sleeping.multi-selected { opacity: 0.86; }
 .cs-card.deleting, .cs-card.deleting:hover {
   cursor: wait; opacity: 0.78;
@@ -1426,7 +1425,6 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
 .cs-state.thinking, .cs-state.starting { color: var(--accent-strong); }
 .cs-state.waiting { color: var(--attention); border-color: color-mix(in srgb, var(--attention) 50%, transparent); }
 .cs-state.background { color: var(--violet); border-color: color-mix(in srgb, var(--violet) 45%, transparent); }
-.cs-state.dozing { color: var(--lavender); border-color: color-mix(in srgb, var(--lavender) 35%, transparent); }
 .cs-card-preview {
   font-size: 11.5px; line-height: 1.4; color: var(--text); opacity: 0.75;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
