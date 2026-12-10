@@ -54,4 +54,10 @@ export function codexSpeedRange(tier: string): string | null {
 }
 
 /** Claude's fast mode: the same figures on every model that has it. */
-export const CLAUDE_FAST_HINT = 'Up to 2.5× faster output · 2× the price per token';
+export const CLAUDE_FAST_SPEED = 'Up to 2.5× faster output';
+export const CLAUDE_FAST_PRICE = '2× the price per token';
+export const CLAUDE_FAST_HINT = `${CLAUDE_FAST_SPEED} · ${CLAUDE_FAST_PRICE}`;
+/** Who pays, shown in orange wherever fast is switched: on a subscription it
+ *  draws ONLY from usage credits, even with plan usage left
+ *  (code.claude.com/docs/en/fast-mode § Requirements). */
+export const CLAUDE_FAST_BILLING = 'Billed to usage credits, never your plan';

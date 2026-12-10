@@ -46,7 +46,8 @@ import {
 import { applyFileIcons, currentFileIcons, DEFAULT_FILE_ICONS, resolveFileIcons, type FileIconStyle } from './fileIconStyle';
 import { FileIconSample } from './fileIcons';
 import { useCodexSpeedChoices } from './codexModelsCache';
-import { CLAUDE_FAST_HINT, codexSpeedRange } from '@/lib/speedCosts';
+import { CLAUDE_FAST_BILLING, CLAUDE_FAST_HINT, CLAUDE_FAST_PRICE, CLAUDE_FAST_SPEED, codexSpeedRange } from '@/lib/speedCosts';
+import { tipAttrs } from './tooltipText';
 
 
 type Props = {
@@ -524,12 +525,14 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                           options={claudeEfforts.map((e) => ({ id: e, label: e }))}
                           onChange={(v) => set('claude.default_effort', v)} />
                       </SetRow>
-                      <SetRow label="Speed" note={fast ? CLAUDE_FAST_HINT : undefined}>
+                      <SetRow label="Speed" note={fast ? <>{CLAUDE_FAST_HINT} · <span className="st-warn">{CLAUDE_FAST_BILLING}</span></> : undefined}>
                         <Segmented label="Speed" value={fast ? 'fast' : 'standard'}
                           onChange={(v) => set('claude.default_fast_mode', v === 'fast' ? 'true' : '')}
                           options={[
                             { id: 'standard', label: 'Standard', title: 'Normal speed · normal price' },
-                            { id: 'fast', label: 'Fast', tone: 'info', title: `${CLAUDE_FAST_HINT}, where the model and plan allow it` },
+                            { id: 'fast', label: 'Fast', tone: 'info', title: CLAUDE_FAST_SPEED,
+                              tip: tipAttrs({ detail: [`${CLAUDE_FAST_PRICE}, where the model and plan allow it`],
+                                section: { lines: [CLAUDE_FAST_BILLING], color: 'var(--attention)' } }) },
                           ]} />
                       </SetRow>
                       <SetRow label="Ultracode" hint="Big tasks as parallel workflows">

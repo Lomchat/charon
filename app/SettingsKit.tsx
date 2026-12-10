@@ -1,5 +1,6 @@
 'use client';
 import type { ReactNode } from 'react';
+import type { TipAttrs } from './tooltipText';
 
 // The Settings modal's building blocks (app.css § Settings kit): a screen
 // header, cards, label/control rows, a segmented control and an effort
@@ -69,7 +70,8 @@ export type SegTone = 'safe' | 'medium' | 'danger' | 'info';
  *  (a mode's risk, a speed). */
 export function Segmented<T extends string>({ value, options, onChange, label }: {
   value: T;
-  options: { id: T; label: string; title?: string; tone?: SegTone }[];
+  /** `tip`: a structured tooltip beside `title` (`tipAttrs`). */
+  options: { id: T; label: string; title?: string; tone?: SegTone; tip?: TipAttrs }[];
   onChange: (v: T) => void;
   label: string;
 }) {
@@ -77,7 +79,7 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
     <div className="st-seg" role="radiogroup" aria-label={label}>
       {options.map((o) => (
         <button key={o.id} type="button" role="radio" aria-checked={o.id === value}
-          className={`${o.id === value ? 'on' : ''}${o.tone ? ` tone-${o.tone}` : ''}`} title={o.title}
+          className={`${o.id === value ? 'on' : ''}${o.tone ? ` tone-${o.tone}` : ''}`} title={o.title} {...o.tip}
           onClick={() => { if (o.id !== value) onChange(o.id); }}>
           {o.label}
         </button>

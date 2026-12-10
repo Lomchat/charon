@@ -49,7 +49,8 @@ import GoalBar from './GoalBar';
 import Switch from './Switch';
 import { codexSpeedOf, useCodexSpeeds } from './codexModelsCache';
 import { SpeedRow, SwitchRow, fastModeBlocker, fastModeOffered } from './EffortSwitches';
-import { CLAUDE_FAST_HINT } from '@/lib/speedCosts';
+import { CLAUDE_FAST_BILLING, CLAUDE_FAST_HINT, CLAUDE_FAST_PRICE, CLAUDE_FAST_SPEED } from '@/lib/speedCosts';
+import { tipAttrs } from './tooltipText';
 import UsageMeter, { UsageRings } from './UsageMeter';
 import SessionTokenMeter from './SessionTokenMeter';
 import type { SessionTokenUsage } from '@/lib/sessionTokenUsage';
@@ -3306,11 +3307,13 @@ function SessionRuntimePanel({
   // backend that applies per turn.
   const anyPending = modelPendingApply || effortPendingApply || !!endpoint.pending;
   const showUltracode = ultracode && !endpoint.active && !!onSetUltracode;
-  // Fast (Claude): on, and the CLI did not refuse it. Speed (Codex): the
+  // Fast (Claude): on, and the CLI did not refuse it; switched on but refused
+  // = a struck tag carrying the CLI's reason. Speed (Codex): the
   // tier in force when the model offers it; one it does not is dropped by
   // the CLI (standard speed), so the tag goes and the control stays.
   const fastRow = !!onSetFastMode && !endpoint.active && (fastMode || fastModeOffered(fastModeVerdict));
-  const showFast = fastMode && fastRow && !fastModeBlocker(fastModeVerdict);
+  const fastBlocked = fastMode && fastRow ? fastModeBlocker(fastModeVerdict) : null;
+  const showFast = fastMode && fastRow && !fastBlocked;
   const speed = codexSpeedOf(serviceTier, speeds?.defaultTier);
   const speedTier = speeds?.tiers.find((t) => t.id === speed);
   const speedRow = !!onSetServiceTier && !endpoint.active && (!!speeds || speed !== 'default');
@@ -3347,7 +3350,7 @@ function SessionRuntimePanel({
             fills from the selection beside it. */}
         {hasEffortAxis(kind) && (!endpoint.active || customEfforts.length > 0) && (
           <button ref={effortButton} type="button" className={`runtime-cell runtime-effort${anyPending ? ' has-pending' : ''}`}
-            onClick={() => toggle('effort')} disabled={saving} title={`Effort: ${effort ?? 'default'}${showUltracode ? ' · ultracode on' : ''}${showFast ? ' · fast on' : ''}${speedTag ? ` · speed: ${speedTag}` : ''}`} aria-label="Change effort" aria-haspopup="menu" aria-expanded={open === 'effort'}>
+            onClick={() => toggle('effort')} disabled={saving} title={`Effort: ${effort ?? 'default'}${showUltracode ? ' · ultracode on' : ''}${showFast ? ' · fast on' : ''}${fastBlocked ? ` · fast refused: ${fastBlocked}` : ''}${speedTag ? ` · speed: ${speedTag}` : ''}`} aria-label="Change effort" aria-haspopup="menu" aria-expanded={open === 'effort'}>
             <span className="runtime-value">
               <span className="runtime-effort-symbol" aria-hidden="true">✦</span>
               {endpoint.active ? <EndpointEffortSummary endpoint={endpoint.active} kind={kind} model={model || ''} effort={customEffort} /> : EffortSummary
@@ -3357,7 +3360,10 @@ function SessionRuntimePanel({
             {/* Ultracode (§14.56) rides with effort: its badge sits right under
                 the effort it is switched from. */}
             {showUltracode && <span className="runtime-switch-tag" title="Ultracode on: big tasks run as dynamic workflows of parallel agents">ultracode</span>}
-            {showFast && <span className="runtime-switch-tag tone-info" title={CLAUDE_FAST_HINT}>fast</span>}
+            {showFast && <span className="runtime-switch-tag tone-info" title={CLAUDE_FAST_SPEED}
+              {...tipAttrs({ detail: [CLAUDE_FAST_PRICE], section: { lines: [CLAUDE_FAST_BILLING], color: 'var(--attention)' } })}>fast</span>}
+            {fastBlocked && <span className="runtime-switch-tag tone-info is-blocked" title="Fast refused"
+              {...tipAttrs({ detail: [fastBlocked, 'Running at standard speed'] })}>fast</span>}
             {speedTag && <span className="runtime-switch-tag tone-info" title={speedTier?.hint}>{speedTag.toLowerCase()}</span>}
           </button>
         )}
@@ -3408,7 +3414,7 @@ function SessionRuntimePanel({
           )}
           {open === 'effort' && fastRow && onSetFastMode && (
             <SwitchRow className="pop-tile runtime-switch" label="Fast" glyph="»" tone="info" on={fastMode} disabled={saving}
-              title={CLAUDE_FAST_HINT}
+              title={CLAUDE_FAST_HINT} warning={CLAUDE_FAST_BILLING}
               hint={fastMode ? fastModeBlocker(fastModeVerdict) ?? 'Applies at the next start.' : 'Applies at the next start.'}
               onFlip={(on) => void saveInPlace(() => onSetFastMode(on))} />
           )}

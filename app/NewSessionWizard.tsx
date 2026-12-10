@@ -2,7 +2,7 @@
 import Switch from './Switch';
 import { codexSpeedOf, useCodexSpeeds } from './codexModelsCache';
 import { SpeedRow, SwitchRow } from './EffortSwitches';
-import { CLAUDE_FAST_HINT } from '@/lib/speedCosts';
+import { CLAUDE_FAST_BILLING, CLAUDE_FAST_HINT } from '@/lib/speedCosts';
 import PickerControl, { PickerOption } from './PickerControl';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, sessionApi } from '@/lib/api';
@@ -1032,7 +1032,7 @@ export default function NewSessionWizard({
                           {selKind === 'claude' && !selectedEndpoint && (
                             <SwitchRow className="wiz-adv-switch" label="Fast" glyph="»" tone="info" title={CLAUDE_FAST_HINT}
                               on={claudeFast ?? globalDefaults?.fastMode ?? false} onFlip={setClaudeFast}
-                              hint={providerText.fastModeHint(selKind)} />
+                              hint={providerText.fastModeHint(selKind)} warning={CLAUDE_FAST_BILLING} />
                           )}
                           {selKind === 'codex' && speeds && (
                             <SpeedRow className="wiz-adv-switch" tiers={speeds.tiers} value={speed} onChange={setCodexSpeed} />

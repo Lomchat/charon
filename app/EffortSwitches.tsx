@@ -10,10 +10,12 @@ import type { CodexSpeedTier } from './codexModelsCache';
 
 /** An on/off setting: its glyph, its words, a toned switch; the whole row
  *  flips it. `plain` = the Settings form's own row (`.switch-row`). */
-export function SwitchRow({ label, glyph, hint, title, on, tone = 'violet', disabled, onFlip, className, plain }: {
+export function SwitchRow({ label, glyph, hint, warning, title, on, tone = 'violet', disabled, onFlip, className, plain }: {
   label: string;
   glyph: string;
   hint?: string;
+  /** A cost the user must not miss, in orange under the hint. */
+  warning?: string;
   /** Tooltip: its published speed/cost, when there is one. */
   title?: string;
   on: boolean;
@@ -38,6 +40,7 @@ export function SwitchRow({ label, glyph, hint, title, on, tone = 'violet', disa
       <span className="ru-text">
         <b>{label}</b>
         {hint && <small>{hint}</small>}
+        {warning && <small className="ru-warn">{warning}</small>}
       </span>
       <Switch checked={on} onChange={onFlip} disabled={disabled} tone={tone} size="sm" label={label} />
     </div>

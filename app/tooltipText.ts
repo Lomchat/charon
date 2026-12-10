@@ -129,7 +129,7 @@ export function tipFromTitle(raw: string | null | undefined): HoverTipContent | 
   };
 }
 
-type TipAttrs = {
+export type TipAttrs = {
   'data-tip-detail'?: string; 'data-tip-quote'?: string; 'data-tip-actions'?: string; 'data-tip-labels'?: string;
   'data-tip-section'?: string;
 };
