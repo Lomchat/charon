@@ -380,6 +380,10 @@
 }
 .acct-nav .usage-rings-link { color: var(--accent); }
 .acct-nav .ur-ring { width: 22px; height: 22px; }
+/* The login's number badge (AgentLogo) overhangs the logo: room before the
+   label, its ring cut from the button's own surface. */
+.acct-nav .agent-logo.has-profile { margin-right: 3px; }
+.acct-nav :is(.usage-rings-button, .usage-rings-link) .account-profile-badge { border-color: var(--acct-surface, var(--bg-inset)); }
 .acct-nav-label {
   max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--text); font: 11px/1.2 var(--body);

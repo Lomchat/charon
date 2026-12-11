@@ -56,6 +56,9 @@ export type AccountGroup = {
   label: string;
   /** Full identity: official name + email + plan + org + VPSes (tooltip/aria). */
   title: string;
+  /** The login's rank within its provider (`AccountProfile.number`): the
+   *  logo's badge, the same digit the resets calendar and the sidebar show. */
+  number: number;
   /** What the usage popover shows: `usageAccountLabel` over the group's
    *  profiles — byte-identical to the session gauges of the same login. */
   accountLabel: string;
@@ -171,6 +174,7 @@ export function buildAccountGroups(input: {
       sessions: d.sessions,
       label,
       title: '',
+      number,
       accountLabel,
       email,
       official,

@@ -30,9 +30,10 @@ import {
   NavSections, navAttentionClass, navSections, useHoverPanels, useNavRows, usePulsePhase,
 } from './HeaderSessionNav';
 
-/** THE account button's mark — the one place to change it. */
-export function AccountLogo({ provider, size = 14 }: { provider: SessionProvider; size?: number }) {
-  return <AgentLogo kind={provider} size={size} title="" />;
+/** THE account button's mark — the one place to change it. `number` > 1
+ *  badges the logo like the resets calendar does (Claude 2 vs Claude 1). */
+export function AccountLogo({ provider, number, size = 14 }: { provider: SessionProvider; number?: number; size?: number }) {
+  return <AgentLogo kind={provider} profileNumber={number} size={size} title="" />;
 }
 
 type ItemProps = {
@@ -109,7 +110,7 @@ export const AccountNavItem = memo(function AccountNavItem({ group, usage, onRef
         vpsName={group.vpsNames.join(', ')}
         onRefresh={onRefresh}
         className="acct-nav-usage"
-        lead={<><AccountLogo provider={group.provider} /><span className="acct-nav-label">{group.label}</span></>}
+        lead={<><AccountLogo provider={group.provider} number={group.number} /><span className="acct-nav-label">{group.label}</span></>}
       />
       <button
         type="button"
@@ -131,7 +132,7 @@ export const AccountNavItem = memo(function AccountNavItem({ group, usage, onRef
       {open && (
         <div className="hnav-panel acct-nav-panel" role="menu" onMouseEnter={menu.onPanelEnter}>
           <div className="acct-nav-panel-head">
-            <AccountLogo provider={group.provider} />
+            <AccountLogo provider={group.provider} number={group.number} />
             <span>{group.title}</span>
           </div>
           <NavSections rows={rows} selectedId={selectedId} vpsName={vpsName}
