@@ -1685,7 +1685,7 @@ class AgentSession:
         self._pv_index: int | None = None
         self._pv_text = ""
         self._pv_sent = 0
-        self._pv_last_emit = 0.0
+        self._pv_last_emit = float("-inf")  # the first delta goes out at once
 
     def _preview_retract(self, out: list[dict[str, Any]]) -> None:
         """The previewed block will get no AssistantMessage (a retried or cut
