@@ -2183,6 +2183,8 @@ export class SessionStream {
         // one first, so frames keep their order).
         if (this.isReplaying) break;
         if (ev.clear === true) this._broadcast({ type: 'assistant_preview', clear: true });
+        // Settings → Claude → Live text off: each block appears once complete.
+        else if (getSetting('claude.live_text') === 'false') break;
         else if (typeof ev.delta === 'string' && ev.delta && Number.isInteger(ev.offset) && (ev.offset as number) >= 0) {
           this._broadcast({ type: 'assistant_preview', delta: ev.delta, offset: ev.offset as number });
         }

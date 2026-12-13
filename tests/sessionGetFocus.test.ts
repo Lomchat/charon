@@ -258,3 +258,26 @@ describe('streamingToolOutput (I6 covered)', () => {
     s._onAgentEvent(ev('status', { status: 'active' }));
   });
 });
+
+describe('assistant_preview and Settings → Claude → Live text', () => {
+  it('relays the preview live (never a row), and not at all when live text is off', async () => {
+    const { setSetting } = await import('@/lib/server/hub/settings');
+    const s = getOrCreateStream(SID);
+    const got = liveConn('focus-conn-0101', SID);
+    const previews = () => got.filter((f) => f.data.type === 'assistant_preview').map((f) => f.data);
+    s._onAgentEvent({ event: 'assistant_preview', session_id: SID, offset: 0, delta: 'Hel' });
+    expect(previews()).toEqual([expect.objectContaining({ offset: 0, delta: 'Hel' })]);
+    expect(db.select().from(schema.sessionMessages).all()).toEqual([]);
+    try {
+      setSetting('claude.live_text', 'false');
+      s._onAgentEvent({ event: 'assistant_preview', session_id: SID, offset: 3, delta: 'lo' });
+      expect(previews()).toHaveLength(1);
+      // A clear still goes through: a preview shown before the switch must go.
+      s._onAgentEvent({ event: 'assistant_preview', session_id: SID, clear: true });
+      expect(previews()).toHaveLength(2);
+      expect(previews()[1]).toMatchObject({ clear: true });
+    } finally {
+      setSetting('claude.live_text', '');
+    }
+  });
+});

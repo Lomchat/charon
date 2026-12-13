@@ -53,6 +53,9 @@ export const SETTINGS_WRITE_ALLOWLIST = [
   'codex.default_service_tier',
   // 'false' = no recap under each finished turn (§14.122); default on.
   'claude.auto_recap',
+  // 'false' = Claude's answer is not previewed as it is written (the hub
+  // drops `assistant_preview`); each block appears once complete. Default on.
+  'claude.live_text',
   // Auto-compact window in tokens, fleet-wide, read at every start: '400000'
   // or '' (= 1M, the default). The CLI caps it at the model's own window.
   'claude.auto_compact_window',

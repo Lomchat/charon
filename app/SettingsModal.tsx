@@ -545,6 +545,10 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                       {modeRow('claude', 'claude.default_permission_mode', CLAUDE_PERMISSION_MODES, 'normal')}
                     </SetCard>
                     <SetCard title="Behaviour">
+                      <SetRow label="Live text" hint="Off: each paragraph appears once complete">
+                        <Toggle checked={s['claude.live_text'] !== 'false'} size="sm"
+                          onChange={(v) => set('claude.live_text', v ? '' : 'false')} label="Show the answer as it is written" />
+                      </SetRow>
                       <SetRow label="Recap" hint="A line under each answer">
                         <Toggle checked={s['claude.auto_recap'] !== 'false'} size="sm"
                           onChange={(v) => set('claude.auto_recap', v ? '' : 'false')} label="Recap after each turn" />

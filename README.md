@@ -53,7 +53,8 @@ subset their runtimes support.
   and background work. A conversation-only switch hides operational cards.
   Claude's answers appear as they are written: a display-only preview that
   the complete message replaces, so a retried, cut or interrupted request
-  never leaves text written twice.
+  never leaves text written twice. **Settings → Claude → Live text** turns it
+  off: each paragraph then appears once complete.
 - **Scheduled tasks.** What a Claude session has scheduled for itself
   (CronCreate, ScheduleWakeup, `/loop`) sits in a bar above the composer, with
   each task's next run and the prompt it will send; an alarm marks a ready
