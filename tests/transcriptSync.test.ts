@@ -355,3 +355,68 @@ describe('the bg registry from a root window answer', () => {
     expect(s.bgOlderEnded).toBe(7);
   });
 });
+
+describe('assistant_preview (Claude live text, display only)', () => {
+  const live = (s: TranscriptState) => liveStreamingMessage(s.messages, s.buf)?.content ?? null;
+
+  it('shows the block as it streams, then its assistant_text replaces it — written once', () => {
+    let s = snapshot(win(R, [{ id: 1, role: 'user', content: 'hi' }]));
+    s = frames(s, [
+      [f({ type: 'assistant_preview', offset: 0, delta: 'Hel' }), null],
+      [f({ type: 'assistant_preview', offset: 3, delta: 'lo' }), null],
+    ]);
+    expect(live(s)).toBe('Hello');
+    s = frames(s, [[f({ type: 'assistant_text', delta: 'Hello world' }), R + 1]]);
+    expect(live(s)).toBe('Hello world');
+    s = frames(s, [[f({ type: 'assistant_flushed', rowId: 2, length: 11 }), R + 2]]);
+    expect(rendered(s)).toEqual(['hi', 'Hello world']);
+  });
+
+  it('follows the open buffer, and a cleared (retracted) block disappears', () => {
+    let s = snapshot(win(R));
+    s = frames(s, [
+      [f({ type: 'assistant_text', delta: 'First. ' }), R + 1],
+      [f({ type: 'assistant_preview', offset: 0, delta: 'Second' }), null],
+    ]);
+    expect(live(s)).toBe('First. Second');
+    s = frames(s, [[f({ type: 'assistant_preview', clear: true }), null]]);
+    expect(live(s)).toBe('First. ');
+  });
+
+  it('ignores a preview the applied snapshot already covers (its block is in the snapshot)', () => {
+    let s = snapshot(win(R, [], { streamingText: 'Short block.' }));
+    // Frames ≤ R still in flight: the covered assistant_text never clears it.
+    s = frames(s, [
+      [f({ type: 'assistant_preview', offset: 0, delta: 'Short block.' }), R - 1],
+      [f({ type: 'assistant_text', delta: 'Short block.' }), R],
+    ]);
+    expect(live(s)).toBe('Short block.');
+    s = frames(s, [[f({ type: 'assistant_preview', offset: 0, delta: 'Next' }), R + 1]]);
+    expect(live(s)).toBe('Short block.Next');
+  });
+
+  it('a streaming preview retires the retry banner; a clear does not', () => {
+    let s = snapshot(win(R));
+    s = frames(s, [[f({ type: 'error', msg: 'overloaded', retrying: true }), R + 1]]);
+    expect(s.retryBanner).toBe(true);
+    s = frames(s, [[f({ type: 'assistant_preview', clear: true }), null]]);
+    expect(s.retryBanner).toBe(true);
+    s = frames(s, [[f({ type: 'assistant_preview', offset: 0, delta: 'Back' }), null]]);
+    expect(s.retryBanner).toBe(false);
+  });
+
+  it('drops a frame past a gap, restarts at offset 0, and ends with the turn', () => {
+    let s = snapshot(win(R));
+    s = frames(s, [
+      [f({ type: 'assistant_preview', offset: 4, delta: 'late' }), null],
+    ]);
+    expect(live(s)).toBeNull();
+    s = frames(s, [
+      [f({ type: 'assistant_preview', offset: 0, delta: 'Again' }), null],
+      [f({ type: 'assistant_preview', offset: 9, delta: 'skipped' }), null],
+    ]);
+    expect(live(s)).toBe('Again');
+    s = frames(s, [[f({ type: 'stop', subtype: 'interrupted' }), R + 1]]);
+    expect(live(s)).toBeNull();
+  });
+});

@@ -234,6 +234,12 @@ def _task_output_path(text: Any, task_id: str) -> str | None:
 _GEN_TAIL_KEEP = 240
 _GEN_JSON_KEEP = 8192
 _GEN_DETAIL_MAX = 160
+# Live text preview (`assistant_preview`): the main thread's text block as it
+# streams, at most one frame per interval. A preview is never the answer: the
+# block's AssistantMessage still emits the one durable `assistant_text`, which
+# replaces it in the browser, so a retried, retracted or interrupted block
+# can never leave its text written twice.
+_PREVIEW_EMIT_S = 0.1
 _PARTIAL_DETAIL_RE = re.compile(
     r'"(file_path|notebook_path|command|pattern|url|query|description|path)"\s*:\s*"((?:[^"\\]|\\.)*)"')
 
@@ -801,6 +807,7 @@ class AgentSession:
         self._generation_last_emit = 0.0
         self._generation_last_sent = 0
         self._gen_reset(None)
+        self._preview_reset()
         self._claude_stderr_lines: list[str] = []
         # A SystemMessage can veto a prompt before it ever reaches the model
         # (notably an SDK callback-hook timeout). Claude Code still follows
@@ -1672,6 +1679,28 @@ class AgentSession:
         self._gen_json = ""
         self._gen_detail: str | None = None
 
+    def _preview_reset(self) -> None:
+        """No text block previewing (a new turn, or its text was resolved)."""
+        self._pv_open = False
+        self._pv_index: int | None = None
+        self._pv_text = ""
+        self._pv_sent = 0
+        self._pv_last_emit = 0.0
+
+    def _preview_retract(self, out: list[dict[str, Any]]) -> None:
+        """The previewed block will get no AssistantMessage (a retried or cut
+        request): the browser drops what it showed of it."""
+        if self._pv_sent:
+            out.append({"event": "assistant_preview", "clear": True})
+        self._preview_reset()
+
+    def _preview_frame(self) -> dict[str, Any]:
+        ev = {"event": "assistant_preview", "offset": self._pv_sent,
+              "delta": self._pv_text[self._pv_sent:]}
+        self._pv_sent = len(self._pv_text)
+        self._pv_last_emit = time.monotonic()
+        return ev
+
     def _generation_event(self) -> dict[str, Any]:
         """`generation_progress`: the request's text/thinking characters (as
         before) + the main thread's block being generated (agent >= 0.136.0)."""
@@ -2215,6 +2244,11 @@ class AgentSession:
                 # without it the only possible fork is "the whole conversation".
                 msg_uuid = getattr(ev, "uuid", None)
                 msg_uuid = msg_uuid if isinstance(msg_uuid, str) and msg_uuid else None
+                # The main thread's text, complete: its `assistant_text` below
+                # replaces the preview in the browser (no clear needed).
+                if not getattr(ev, "parent_tool_use_id", None) and any(
+                        type(b).__name__ == "TextBlock" for b in getattr(ev, "content", []) or []):
+                    self._preview_reset()
                 for block in getattr(ev, "content", []) or []:
                     bt = type(block).__name__
                     if bt == "TextBlock":
@@ -2468,6 +2502,9 @@ class AgentSession:
                     main_thread = not getattr(ev, "parent_tool_use_id", None)
                     if rtype == "message_start":
                         if main_thread:
+                            # A new request (a retry included): a block still
+                            # previewing never got its AssistantMessage.
+                            self._preview_retract(out)
                             self._generation_characters = self._generation_last_sent = 0
                             self._generation_last_emit = 0.0
                             self._gen_reset(None)
@@ -2496,6 +2533,13 @@ class AgentSession:
                         # activity says "thinking", "writing" or "preparing
                         # Write app/x.ts" instead of one opaque "thinking".
                         if main_thread:
+                            cb = raw.get("content_block")
+                            if isinstance(cb, dict) and cb.get("type") == "text" and not self.compacting:
+                                # Offset 0: the browser's preview restarts here.
+                                self._preview_reset()
+                                self._pv_open = True
+                                idx = raw.get("index")
+                                self._pv_index = idx if isinstance(idx, int) else None
                             self._gen_reset(_generation_block(raw.get("content_block"), raw.get("index")))
                             if self._gen_block is not None:
                                 self._generation_last_emit = time.monotonic()
@@ -2514,6 +2558,10 @@ class AgentSession:
                             self._gen_block_chars += len(text)
                             if dtype == "thinking_delta":
                                 self._gen_tail = (self._gen_tail + text)[-_GEN_TAIL_KEEP:]
+                            elif self._pv_open:
+                                self._pv_text += text
+                                if time.monotonic() - self._pv_last_emit >= _PREVIEW_EMIT_S:
+                                    out.append(self._preview_frame())
                             moved = True
                         elif isinstance(part, str) and part and main_thread and self._gen_block is not None:
                             self._gen_block_chars += len(part)
@@ -2528,6 +2576,13 @@ class AgentSession:
                                 self._generation_last_emit = now
                                 self._generation_last_sent = self._generation_characters
                                 out.append(self._generation_event())
+                    elif rtype == "content_block_stop":
+                        # The block's last characters (held by the throttle)
+                        # go out now: a pause before its AssistantMessage
+                        # must not leave the preview behind.
+                        if main_thread and self._pv_open and self._pv_index == raw.get("index") \
+                                and len(self._pv_text) > self._pv_sent:
+                            out.append(self._preview_frame())
                     elif rtype == "message_delta":
                         u = raw.get("usage")
                         u = u if isinstance(u, dict) else {}
@@ -2539,6 +2594,13 @@ class AgentSession:
                                         "output_tokens": self._usage_committed_out + self._usage_cur_out,
                                         "input_tokens": self._usage_in})
                     elif rtype == "message_stop":
+                        # The CLI stopped reading the response (stream failure,
+                        # interrupt, refusal fallback): blocks from this index
+                        # on will never get an AssistantMessage.
+                        cut = raw.get("from_block_index")
+                        if main_thread and isinstance(cut, int) and not isinstance(cut, bool) and self._pv_open \
+                                and (self._pv_index is None or self._pv_index >= cut):
+                            self._preview_retract(out)
                         if main_thread and self._generation_characters != self._generation_last_sent:
                             self._generation_last_sent = self._generation_characters
                             out.append(self._generation_event())
@@ -2548,6 +2610,8 @@ class AgentSession:
                                     "output_tokens": self._usage_committed_out,
                                     "input_tokens": self._usage_in})
             elif ev_type == "ResultMessage":
+                # The turn's `stop` clears the browser's preview.
+                self._preview_reset()
                 subtype = getattr(ev, "subtype", "")
                 ru = getattr(ev, "usage", None)
                 ru = ru if isinstance(ru, dict) else {}
@@ -2816,6 +2880,7 @@ class AgentSession:
         self._generation_characters = self._generation_last_sent = 0
         self._generation_last_emit = 0.0
         self._gen_reset(None)
+        self._preview_reset()
         self._blocking_turn_error = None
         self.status = "thinking"
         self._emit("status", status="thinking")

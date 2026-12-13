@@ -105,6 +105,7 @@ const FIXTURES: { [K in AgentEvent['event']]: Scenario } = {
   structured_output: { events: [{ event: 'structured_output', value: { ok: 1 } }] },
   thinking: { events: [{ event: 'thinking', text: 'A complete block.' }] },
   generation_progress: { events: [{ event: 'generation_progress', characters: 10 }] },
+  assistant_preview: { events: [{ event: 'assistant_preview', delta: 'Hel', offset: 0 }] },
   compacting: { events: [{ event: 'status', status: 'thinking' }, { event: 'compacting', active: true }] },
   session_runtime: { events: [{ event: 'session_runtime', generation: 'g2', outdated: true, seq: null }] },
   tool_use: { events: [{ event: 'tool_use', id: 'tu-1', name: 'Read', input: { file_path: '/x' } }] },

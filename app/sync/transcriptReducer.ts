@@ -65,8 +65,10 @@ export type StopFrame = Frame<'stop'>;
 /** Live text not yet a row: `assistant` = the assistant buffer (the hub's open
  *  accumulation as received; with `streamingInto` set, only what follows row
  *  `streamingInto`'s rendered prefix); `thinkingOpen` = a delta provider's
- *  open reasoning block since its last cut. */
-export type LiveBuffers = { assistant: string; streamingInto: number | null; thinkingOpen: string };
+ *  open reasoning block since its last cut; `preview` = the text block a
+ *  Claude session is generating (`assistant_preview`), shown after
+ *  `assistant` until the block's own `assistant_text` replaces it. */
+export type LiveBuffers = { assistant: string; streamingInto: number | null; thinkingOpen: string; preview?: string };
 
 /** The composer's optimistic sends, by the browser's `clientMessageId`, in send
  *  order (the content FIFO for echoes lacking an id walks it). */
@@ -228,17 +230,28 @@ export function reduceFlushFrame(messages: Msg[], buf: LiveBuffers,
   return { messages: applyFlushFrame(messages, buf, ev, ctx), buf: out.buf, effects: out.effects };
 }
 
+/** A preview frame on the previewed text: `offset` 0 restarts it, a delta at
+ *  its end extends it; one past a gap (a frame missed while reconnecting) is
+ *  dropped — the block's `assistant_text` brings the whole text anyway. */
+export function applyPreview(preview: string, ev: { delta?: string; offset?: number; clear?: boolean }): string {
+  if (ev.clear === true) return '';
+  const delta = typeof ev.delta === 'string' ? ev.delta : '';
+  if (ev.offset === 0) return delta;
+  return ev.offset === preview.length && preview ? preview + delta : preview;
+}
+
 /** The live assistant bubble: `__streaming` after the history, or — after an
  *  `assistant_reopened` — row `m<streamingInto>` itself, its content followed
  *  by the buffer (no second bubble). Null when there is nothing to show (an
  *  empty buffer reopened into a row renders that row as it is). */
 export function liveStreamingMessage(messages: Msg[], buf: LiveBuffers): Msg | null {
-  if (!buf.assistant) return null;
+  const text = buf.assistant + (buf.preview ?? '');
+  if (!text) return null;
   if (buf.streamingInto != null) {
     const row = messages.find((m) => m.id === rowKey(buf.streamingInto!));
-    if (row) return { ...row, content: row.content + buf.assistant, assistantFinal: 0 };
+    if (row) return { ...row, content: row.content + text, assistantFinal: 0 };
   }
-  return { id: '__streaming', role: 'assistant', content: buf.assistant, createdAt: 0, assistantFinal: 0 };
+  return { id: '__streaming', role: 'assistant', content: text, createdAt: 0, assistantFinal: 0 };
 }
 
 // ─── user_echo ↔ optimistic sends ───────────────────────────────────────────
@@ -704,7 +717,7 @@ export function applyFrame(s: TranscriptState, ev: SessionFrame, ctx: Transcript
   switch (ev.type) {
     case 'status': {
       if (ev.status === 'killed') { effects.push({ kind: 'killed' }); break; }
-      st = { ...st, status: ev.status, ...(ev.status !== 'thinking' ? { compacting: false } : {}) };
+      st = { ...st, status: ev.status, ...(ev.status !== 'thinking' ? { compacting: false, buf: { ...st.buf, preview: '' } } : {}) };
       // A new SDK client applies the queued config.
       if (ev.status === 'starting' && (st.meta.modelPendingApply || st.meta.effortPendingApply)) {
         st = { ...st, meta: { ...st.meta, modelPendingApply: false, effortPendingApply: false } };
@@ -720,7 +733,15 @@ export function applyFrame(s: TranscriptState, ev: SessionFrame, ctx: Transcript
       break;
     }
     case 'assistant_text':
-      st = { ...st, buf: { ...st.buf, assistant: st.buf.assistant + ev.delta } };
+      // The block's text itself: it replaces whatever was previewed of it.
+      st = { ...st, buf: { ...st.buf, assistant: st.buf.assistant + ev.delta, preview: '' } };
+      break;
+    case 'assistant_preview':
+      // A preview sent before the applied snapshot: its block's text is in
+      // the snapshot (or its covered `assistant_text`, dropped, will never
+      // clear it) — showing it would write that block twice.
+      if (ctx.rev && st.snapshotRev && cmpRev(ctx.rev, st.snapshotRev) <= 0) break;
+      st = { ...st, buf: { ...st.buf, preview: applyPreview(st.buf.preview ?? '', ev) } };
       break;
     case 'assistant_flushed':
     case 'assistant_reopened': {
@@ -820,7 +841,7 @@ export function applyFrame(s: TranscriptState, ev: SessionFrame, ctx: Transcript
       break;
     case 'stop':
       st = legacyBoundary(st, nowMs);
-      st = { ...st, compacting: false };
+      st = { ...st, compacting: false, buf: { ...st.buf, preview: '' } };
       // Marks `m<finalAssistantId>` final; closes the reasoning bubble. The
       // row is already on screen (its `assistant_flushed` came first): no
       // refetch (I7).
@@ -1121,7 +1142,8 @@ export function applyFrame(s: TranscriptState, ev: SessionFrame, ctx: Transcript
       if (type === 'session_resync') effects.push({ kind: 'window', reason: 'resync' });
       break;
   }
-  if (st.retryBanner && STREAM_RESUMED.has(type)) {
+  if (st.retryBanner && (STREAM_RESUMED.has(type)
+    || (type === 'assistant_preview' && (ev as { clear?: boolean }).clear !== true))) {
     st = { ...st, retryBanner: false };
     effects.push({ kind: 'clearRetryBanner' });
   }

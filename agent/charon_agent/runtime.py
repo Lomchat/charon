@@ -95,7 +95,7 @@ EXIT_ALREADY_RUNNING = 4
 
 # Events too frequent to re-send the session's state mirror after each one.
 _NO_STATE_EVENTS = frozenset({
-    "assistant_text", "thinking", "usage", "generation_progress", "tool_progress",
+    "assistant_text", "assistant_preview", "thinking", "usage", "generation_progress", "tool_progress",
     "edit_progress", "plan_progress", "bg_task_progress", "codex_signal",
     "tool_activity", "endpoint_usage", "rate_limit",
 })

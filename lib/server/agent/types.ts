@@ -206,6 +206,11 @@ export type AgentEvent = (
   // `synthetic`: Claude only, the CLI's own notice (true) or the model's text
   // (false); absent = not said (older agent/SDK).
   | { event: 'assistant_text'; session_id: string; delta: string; uuid?: string; synthetic?: boolean }
+  // Transient, Claude main thread (agent >= 0.172.0): the text block being
+  // generated, `delta` appended at `offset` (0 restarts it), or `clear` (the
+  // block will get no AssistantMessage). Display only: the block's
+  // `assistant_text` that follows is the text, and replaces the preview.
+  | { event: 'assistant_preview'; session_id: string; delta?: string; offset?: number; clear?: boolean }
   | { event: 'structured_output'; session_id: string; value: unknown; truncated?: boolean }
   | { event: 'thinking'; session_id: string; text: string }
   // Transient cumulative text/thinking characters within one model request.

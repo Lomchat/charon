@@ -51,6 +51,9 @@ subset their runtimes support.
 - **Live transcripts.** Streamed answers, collapsible reasoning, tool calls
   paired with results, shell output, plans, patches, images, compaction markers
   and background work. A conversation-only switch hides operational cards.
+  Claude's answers appear as they are written: a display-only preview that
+  the complete message replaces, so a retried, cut or interrupted request
+  never leaves text written twice.
 - **Scheduled tasks.** What a Claude session has scheduled for itself
   (CronCreate, ScheduleWakeup, `/loop`) sits in a bar above the composer, with
   each task's next run and the prompt it will send; an alarm marks a ready

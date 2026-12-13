@@ -16,7 +16,7 @@
  *  open block already holds, and the replay-only seq guard can drop them only
  *  while it is still open (closing it at `replay_begin` wrote them twice). */
 export const THINKING_TRANSPARENT_EVENTS: ReadonlySet<string> = new Set([
-  'thinking', 'generation_progress', 'tool_progress', 'edit_progress', 'bg_task_progress',
+  'thinking', 'generation_progress', 'assistant_preview', 'tool_progress', 'edit_progress', 'bg_task_progress',
   'tool_activity', 'codex_signal', 'rate_limit', 'session_info', 'model_changed',
   'effort_changed', 'mode_changed', 'session_id', 'replay_begin', 'replay_end',
 ]);
