@@ -983,9 +983,7 @@ class CodexSession:
             if entry:
                 self._steered.append(entry)
             try:
-                res = turn.steer(codex_inputs or content)
-                if asyncio.iscoroutine(res):
-                    await res
+                await self._steer(turn, codex_inputs or content, cmid)
                 return {"tracked": entry is not None}
             except Exception as e:
                 if entry in self._steered:
@@ -1019,17 +1017,47 @@ class CodexSession:
         took, self._turn_inputs = self._turn_inputs, []
         return took
 
+    async def _steer(self, turn: Any, steer_input: Any, cmid: "str | None") -> None:
+        """`turn/steer` carrying the hub's id as `clientUserMessageId`: Codex
+        echoes it as the `clientId` of the input's `userMessage` item, which
+        names the read input even when two say the same thing. A handle or SDK
+        without the raw request falls back to the plain steer (read by text)."""
+        if cmid:
+            try:
+                from openai_codex._inputs import _normalize_run_input, _to_wire_input
+                from openai_codex.generated.v2_all import TurnSteerResponse
+                raw = turn._codex._client
+                items = raw._sync._normalize_input_items(_to_wire_input(_normalize_run_input(steer_input)))
+                params = {"threadId": turn.thread_id, "expectedTurnId": turn.id,
+                          "input": items, "clientUserMessageId": cmid}
+            except (ImportError, AttributeError):
+                params = None
+            if params is not None:
+                await raw.request("turn/steer", params, response_model=TurnSteerResponse)
+                return
+        res = turn.steer(steer_input)
+        if asyncio.iscoroutine(res):
+            await res
+
     def _note_user_item(self, item: Any) -> None:
-        """A `userMessage` item of the live turn: the steered input with its
-        text (the oldest such; one wrapped in more text counts) has been read.
-        The turn's own input is not one: it was taken when the turn opened.
-        No match ⇒ nothing: the turn's end takes what is left
-        (`_close_turn_inputs`), never a wrong one early."""
+        """A `userMessage` item of the live turn: the steered input it names
+        (`clientId`, see `_steer`), else the one with its text (the oldest
+        such; one wrapped in more text counts), has been read. The turn's own
+        input is not one: it was taken when the turn opened. No match ⇒
+        nothing: the turn's end takes what is left (`_close_turn_inputs`),
+        never a wrong one early."""
         item_id = getattr(item, "id", None)
         if isinstance(item_id, str):
             if item_id in self._user_items_seen:
                 return
             self._user_items_seen.add(item_id)
+        client_id = getattr(item, "client_id", None)
+        if isinstance(client_id, str) and client_id:
+            at = next((i for i, (c, _) in enumerate(self._steered) if c == client_id), None)
+            if at is not None:
+                cmid, _ = self._steered.pop(at)
+                self._note_inputs_taken([cmid])
+            return
         text = _input_text(getattr(item, "content", None), "")
         if self._turn_opening_text is not None and text == self._turn_opening_text:
             self._turn_opening_text = None
@@ -3877,9 +3905,7 @@ class CodexSession:
                         if entry:
                             self._steered.append(entry)
                         try:
-                            res = turn.steer(turn_input)
-                            if asyncio.iscoroutine(res):
-                                await res
+                            await self._steer(turn, turn_input, entry[0] if entry else None)
                         except Exception:
                             if entry in self._steered:
                                 self._steered.remove(entry)

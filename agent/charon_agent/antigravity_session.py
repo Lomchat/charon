@@ -508,7 +508,14 @@ class AntigravitySession:
                 await self._fail("Google refused this Antigravity account's sign-in (expired or revoked) "
                                  f"— sign in again in Accounts. ({str(e)[:200]})", auth=True)
                 return
-            params = {"cwd": self.cwd, "mcpServers": self._mcp_servers()}
+            servers = self._mcp_servers()
+            params: dict[str, Any] = {"cwd": self.cwd, "mcpServers": servers}
+            if servers:
+                # agy ≥ 1.5.26 loads a client's MCP servers lazily, behind a
+                # generic `call_mcp_tool` that asks a permission per call: keep
+                # the peer bus a direct tool (`mcp_charon_peer_*`). Older agy
+                # ignores the key.
+                params["_meta"] = {"antigravity": {"eagerMcpServers": [PEER_SERVER]}}
             if self.claude_session_id:
                 result = await self._client.request(
                     "session/resume", {"sessionId": self.claude_session_id, **params}, timeout=120.0)
@@ -974,7 +981,11 @@ class AntigravitySession:
             if kind == "agent_message_chunk":
                 text = _text_of(update.get("content"))
                 if text:
-                    self._emit("assistant_text", delta=text)
+                    # agy ≥ 1.5.28 names the step (`step-3`): the hub keeps it
+                    # on the answer row as the native fork anchor (§14.94).
+                    mid = update.get("messageId")
+                    self._emit("assistant_text", delta=text,
+                               **({"uuid": mid} if isinstance(mid, str) and mid else {}))
             elif kind == "agent_thought_chunk":
                 text = _text_of(update.get("content"))
                 if text:
@@ -1020,6 +1031,11 @@ class AntigravitySession:
         prefix = f"mcp_{PEER_SERVER}_"
         if raw_name.startswith(prefix):
             return f"mcp__{PEER_SERVER}__{raw_name[len(prefix):]}", dict(args)
+        # The lazy form, should agy ever ignore `eagerMcpServers`.
+        if raw_name == "call_mcp_tool" and args.get("ServerName") == PEER_SERVER \
+                and isinstance(args.get("ToolName"), str) and args["ToolName"]:
+            inner = args.get("Arguments")
+            return f"mcp__{PEER_SERVER}__{args['ToolName']}", dict(inner) if isinstance(inner, dict) else {}
         return raw_name or str(update.get("title") or "tool"), dict(args)
 
     def _on_tool(self, update: dict[str, Any]) -> None:

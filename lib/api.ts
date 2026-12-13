@@ -10,7 +10,7 @@ import type { CustomEndpoint, EndpointState } from '@/lib/customEndpoints';
 
 import { PROVIDERS, type SessionProvider } from '@/lib/sessionCapabilities';
 import type {
-  WorkflowOutputQuery, WorkflowOutputResponse, WorkflowAgentsResponse, AgentRunConfigsResponse,
+  WorkflowOutputQuery, WorkflowOutputResponse, WorkflowAgentsResponse, WorkflowRunResponse, AgentRunConfigsResponse,
   EndpointProbeBody, EndpointProbeResponse, EndpointSaveBody, SessionEndpointBody,
   EndpointBatchBody, EndpointBatchResponse,
   Vps, VpsFolder, VpsPath, AgentSession, PermissionMode, ShellInfo,
@@ -900,6 +900,9 @@ export const api = {
   // terminal bg_task event the CLI sends back, not on this ack.
   stopSessionBgTask: (id: string, taskId: string) =>
     send<OkResponse>('POST', `/api/sessions/${id}/bg-tasks/${encodeURIComponent(taskId)}/stop`),
+  // The run a workflow task launched, for the Workflow tool's resumeFromRunId.
+  getWorkflowRun: (id: string, taskId: string) =>
+    send<WorkflowRunResponse>('GET', `/api/sessions/${id}/bg-tasks/${encodeURIComponent(taskId)}/run`),
   // Responses to interactions
   respondPermission: (id: string, permId: string, allow: boolean, always = false, suggestion?: number) =>
     send<OkResponse>('POST', `/api/sessions/${id}/permission`, {

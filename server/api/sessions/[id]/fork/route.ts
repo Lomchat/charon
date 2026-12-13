@@ -89,6 +89,21 @@ function claudeAnchorBefore(sourceId: string, rowId: number): string | null {
     .orderBy(desc(sessionMessages.id)).limit(1).get()?.uuid ?? null;
 }
 
+/** agy's native cut before a row: an answer's `messageId` from the LAST turn
+ *  before it (agy keeps the whole turn holding that message). A turn without
+ *  answer text names none ⇒ null: an earlier turn's id would drop it. */
+function agyAnchorBefore(sourceId: string, rowId: number): string | null {
+  const lastUser = db.select({ id: sessionMessages.id }).from(sessionMessages)
+    .where(and(eq(sessionMessages.sessionId, sourceId), lt(sessionMessages.id, rowId),
+      eq(sessionMessages.role, 'user')))
+    .orderBy(desc(sessionMessages.id)).limit(1).get()?.id ?? 0;
+  return db.select({ uuid: sessionMessages.cliUuid }).from(sessionMessages)
+    .where(and(eq(sessionMessages.sessionId, sourceId), lt(sessionMessages.id, rowId),
+      gt(sessionMessages.id, lastUser), eq(sessionMessages.role, 'assistant'),
+      isNotNull(sessionMessages.cliUuid)))
+    .orderBy(desc(sessionMessages.id)).limit(1).get()?.uuid ?? null;
+}
+
 const LIVE_STATUSES = new Set(['active', 'thinking', 'starting', 'failed', 'background']);
 const sourceIsLive = (source: SourceSession): boolean =>
   LIVE_STATUSES.has(peekStream(source.id)?.status ?? source.status ?? '');
@@ -472,22 +487,32 @@ async function forkCodexNative(source: SourceSession, name: string, lastTurnId?:
   }
 }
 
-/** agy forks a WHOLE conversation natively (`session/fork`, no cut point): a
- *  short-lived agy on the box makes the copy, the source is never woken. A cut
- *  with history after it, an agent without the RPC or an agy without the
- *  capability ⇒ the handoff. */
+/** agy forks natively (`session/fork`): a short-lived agy on the box makes the
+ *  copy, the source is never woken. A cut with history after it ends the copy
+ *  after the turn of `lastTurnId` (an answer's `messageId`, agy ≥ 1.5.28),
+ *  asked of the agent first (`capability`: an older one would copy it all).
+ *  No anchor, an agent or agy without the cut or the RPC ⇒ the handoff. */
 async function forkAgyNative(a: ForkArgs) {
   const { source, name, cutoffId, replacementPrompt } = a;
   const handoff = () => forkViaHandoff(source, name, 'antigravity', cutoffId, replacementPrompt);
   if (!source.nativeSessionId) return handoff();
-  if (cutoffId != null && db.select({ id: sessionMessages.id }).from(sessionMessages)
+  const cut = cutoffId != null && !!db.select({ id: sessionMessages.id }).from(sessionMessages)
     .where(and(eq(sessionMessages.sessionId, source.id), gt(sessionMessages.id, cutoffId),
-      inArray(sessionMessages.role, [...FORK_MODEL_ROLES]))).limit(1).get()) return handoff();
-  let forked: { ok?: boolean; session_id?: string; reason?: string; error?: string };
+      inArray(sessionMessages.role, [...FORK_MODEL_ROLES]))).limit(1).get();
+  const messageId = cut ? a.lastTurnId : undefined;
+  if (cut && !messageId) return handoff();
+  const client = getAgentClientForVpsId(source.vpsId);
+  if (messageId) {
+    const known = await client.call<{ ok?: boolean; cut?: boolean }>('antigravity_fork', { capability: true },
+      { timeoutMs: 30_000 }).catch(() => null);
+    if (known?.ok !== true || known.cut !== true) return handoff();
+  }
+  let forked: { ok?: boolean; session_id?: string; message_id?: string; reason?: string; error?: string };
   try {
-    forked = await getAgentClientForVpsId(source.vpsId).call<typeof forked>('antigravity_fork', {
+    forked = await client.call<typeof forked>('antigravity_fork', {
       session_id: source.nativeSessionId, cwd: source.cwd,
       account_profile: accountProfileId(source.providerConfig),
+      ...(messageId ? { message_id: messageId } : {}),
     }, { timeoutMs: 180_000 });
   } catch (e) {
     if ((e as { code?: number })?.code === -32601
@@ -497,6 +522,9 @@ async function forkAgyNative(a: ForkArgs) {
   if (forked?.ok !== true || !forked.session_id) {
     if (forked?.reason === 'unsupported') return handoff();
     return Response.json({ error: forked?.error || 'Antigravity fork failed' }, { status: 400 });
+  }
+  if (messageId && forked.message_id !== messageId) {
+    return Response.json({ error: 'Antigravity did not cut the fork at this message' }, { status: 400 });
   }
   try {
     const newId = randomBytes(8).toString('hex');
@@ -708,8 +736,8 @@ const FORK_TRANSPORTS: Record<
     antigravity: (a) => forkViaHandoff(a.source, a.name, 'antigravity', a.cutoffId, a.replacementPrompt),
     cursor: (a) => forkViaHandoff(a.source, a.name, 'cursor', a.cutoffId, a.replacementPrompt),
   },
-  // agy forks only a whole conversation natively; a cut and every other
-  // provider take the handoff.
+  // agy forks natively, whole or after the turn of an answer it named; a cut
+  // without that anchor and every other provider take the handoff.
   antigravity: {
     antigravity: (a) => forkAgyNative(a),
     claude: (a) => forkViaHandoff(a.source, a.name, 'claude', a.cutoffId, a.replacementPrompt),
@@ -781,7 +809,8 @@ async function runFork(source: SourceSession, body: any): Promise<Response> {
     ? body.name.trim()
     : `${source.name || 'session'} (${targetKind === sourceKind ? 'fork' : `${PROVIDERS[targetKind].label} fork`})`;
   const lastTurnId = before
-    ? (sourceKind === 'claude' ? claudeAnchorBefore(id, before.id) ?? undefined : undefined)
+    ? (sourceKind === 'claude' ? claudeAnchorBefore(id, before.id) ?? undefined
+      : sourceKind === 'antigravity' ? agyAnchorBefore(id, before.id) ?? undefined : undefined)
     : typeof body?.lastTurnId === 'string' && body.lastTurnId ? body.lastTurnId : undefined;
   const rawPrompt = typeof body?.prompt === 'string' ? body.prompt : body?.replacementPrompt;
   const replacementPrompt = typeof rawPrompt === 'string' ? rawPrompt.trim().slice(0, 100_000) : undefined;

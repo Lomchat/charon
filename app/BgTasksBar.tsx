@@ -1,6 +1,7 @@
 'use client';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { api, sessionApi } from '@/lib/api';
+import { backgroundWorkText as text } from '@/lib/providerText';
 import type { SubSessionUsage } from '@/lib/types/api';
 import { createLatestGate } from './sync/revResource';
 import TaskModal from './TaskModal';
@@ -45,7 +46,7 @@ function agentsDone(t: BgTask): number {
   return (t.agents ?? []).filter((a) => (a.state ?? '').toLowerCase() === 'done').length;
 }
 
-function BgTasksBarImpl({ tasks, olderEnded = 0, sessionId, provider, sessionStatus, vpsId, cwd, onOpenSession }: {
+function BgTasksBarImpl({ tasks, olderEnded = 0, sessionId, provider, sessionStatus, vpsId, cwd, onOpenSession, onResumeWorkflow }: {
   tasks: BgTask[];
   /** Finished items older than the hub's history (counted, not listed). */
   olderEnded?: number;
@@ -56,6 +57,8 @@ function BgTasksBarImpl({ tasks, olderEnded = 0, sessionId, provider, sessionSta
   sessionStatus: string;
   /** Opens a sub-session (its lane, its detail). */
   onOpenSession?: (id: string) => void;
+  /** Claude: sends the session a request to resume a workflow run. */
+  onResumeWorkflow?: (prompt: string) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -82,6 +85,27 @@ function BgTasksBarImpl({ tasks, olderEnded = 0, sessionId, provider, sessionSta
       setInterrupting((k) => ({ ...k, [id]: e?.message ?? 'failed' }));
     }
   }, []);
+  // A stopped/failed workflow resumed by its run id (Workflow resumeFromRunId):
+  // the request is an ordinary message, so the modal closes onto the chat.
+  const [resuming, setResuming] = useState<Record<string, 'pending' | string>>({});
+  const resumeWorkflow = useCallback(async (taskId: string) => {
+    if (!onResumeWorkflow) return;
+    setResuming((k) => ({ ...k, [taskId]: 'pending' }));
+    let error: string | null = null;
+    try {
+      const r = await api.getWorkflowRun(sessionId, taskId);
+      if (r.ok) await onResumeWorkflow(text.resumePrompt(r.run));
+      else error = r.error;
+    } catch (e: any) {
+      error = e?.message ?? 'failed';
+    }
+    setResuming((k) => {
+      const next = { ...k };
+      if (error) next[taskId] = error; else delete next[taskId];
+      return next;
+    });
+    if (!error) setOpen(false);
+  }, [onResumeWorkflow, sessionId]);
   // What the sub-sessions have used, read while the modal is open.
   const [charonUsage, setCharonUsage] = useState<Record<string, SubSessionUsage>>({});
   const hasCharon = charon.length > 0;
@@ -312,7 +336,8 @@ function BgTasksBarImpl({ tasks, olderEnded = 0, sessionId, provider, sessionSta
             killing={killing} onStop={kill} terminalKilling={terminalKilling} onStopTerminal={killTerminal}
             runs={agentRuns} agentLabels={agentLabels} initialSelected={selectedTaskId}
             charon={charon} charonUsage={charonUsage} onOpenSession={onOpenSession ? openAgent : undefined}
-            interrupting={interrupting} onInterrupt={interrupt} />
+            interrupting={interrupting} onInterrupt={interrupt}
+            resuming={resuming} onResume={onResumeWorkflow ? resumeWorkflow : undefined} />
         </TaskModal>
       )}
     </>

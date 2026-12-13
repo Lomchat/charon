@@ -94,9 +94,13 @@ type Props = {
   charonUsage?: Record<string, SubSessionUsage>;
   onOpenSession?: (id: string) => void;
   interrupting: Record<string, string>; onInterrupt: (id: string) => void;
+  /** Claude: resume a stopped or failed workflow run (Workflow `resumeFromRunId`). */
+  resuming?: Record<string, string>; onResume?: (taskId: string) => void;
 };
 
 const CHARON = 'charon:';
+/** A workflow that ended without finishing can be resumed. */
+const RESUMABLE: ReadonlySet<FriseStatus> = new Set(['failed', 'stopped', 'timelimit', 'lost']);
 
 function BgFrise(props: Props) {
   const { rows, terminals, terminalError, olderEnded, sessionId, provider, nowS, runs, agentLabels } = props;
@@ -493,7 +497,7 @@ function CharonDetail({ agent, nowMs, charon, charonUsage, onOpenSession, interr
   </section>;
 }
 
-function WorkflowDetail({ item, nowMs, provider, killing, onStop, agentsOf, timelineOf, wf, select }: DetailProps & { item: Item }) {
+function WorkflowDetail({ item, nowMs, provider, killing, onStop, resuming, onResume, agentsOf, timelineOf, wf, select }: DetailProps & { item: Item }) {
   const t = item.row!.t;
   const running = item.end == null;
   const agents = agentsOf(item);
@@ -502,7 +506,13 @@ function WorkflowDetail({ item, nowMs, provider, killing, onStop, agentsOf, time
   const done = tl ? tl.done : agents?.filter((a) => ['done', 'completed'].includes((a.state ?? '').toLowerCase())).length ?? 0;
   const actions = running ? (provider !== 'codex'
     ? <StopButton pending={killing[t.taskId] === 'pending'} onStop={() => onStop(t.taskId)} />
-    : <span className="tm-nostop" title={providerText.noPerItemStop(provider)}>no per-item stop</span>) : null;
+    : <span className="tm-nostop" title={providerText.noPerItemStop(provider)}>no per-item stop</span>)
+    : onResume && RESUMABLE.has(item.st)
+      ? <button type="button" className="bgf-open-btn" disabled={resuming?.[t.taskId] === 'pending'}
+        title={text.resumeHint} onClick={() => onResume(t.taskId)}>
+        {resuming?.[t.taskId] === 'pending' ? text.resuming : text.resume}</button>
+      : null;
+  const resumeError = resuming?.[t.taskId] && resuming[t.taskId] !== 'pending' ? resuming[t.taskId] : null;
   const w = wf[item.key];
   return <section className="bgf-detail">
     <Head st={item.st} kind={`${text.workflow} · ${t.workflowName ?? ''}`} title={t.description || t.workflowName || t.taskId} actions={actions} />
@@ -511,6 +521,7 @@ function WorkflowDetail({ item, nowMs, provider, killing, onStop, agentsOf, time
       {tl?.lastActivityAt != null && <span>{text.wfLastActivity} <b>{text.wfAgo(fmtDuration(Math.max(0, nowMs - tl.lastActivityAt), { seconds: false }))}</b></span>}
     </>} />
     {killing[t.taskId] && killing[t.taskId] !== 'pending' && <div className="tm-error">Could not stop it: {killing[t.taskId]}</div>}
+    {resumeError && <div className="tm-error">Could not resume it: {resumeError}</div>}
     {tl && tl.phases.length > 1 && <div className="bgf-phases">{tl.phases.map((p) =>
       <div key={p.name} className={`bgf-phase ${p.status}`} style={{ flexGrow: p.size }}><i /><span><b>{p.name || '—'}</b> {p.size}</span></div>)}</div>}
     {!agents?.length

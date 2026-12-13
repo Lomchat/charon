@@ -10,7 +10,8 @@ RPCs:
     antigravity_list_models      {account_profile?}            → {ok, models, default_model}
     antigravity_list_sessions    {account_profile?}            → {ok, sessions}
     antigravity_session_messages {session_id, cwd, account_profile?} → {ok, messages}
-    antigravity_fork             {session_id, cwd, account_profile} → {ok, session_id}
+    antigravity_fork             {session_id, cwd, account_profile, message_id?} → {ok, session_id, message_id?}
+                                 {capability: true} → {ok, cut: true}
 """
 from __future__ import annotations
 
@@ -195,10 +196,15 @@ async def session_messages(params: dict[str, Any]) -> dict[str, Any]:
 async def fork_session(params: dict[str, Any]) -> dict[str, Any]:
     """A NEW conversation holding a whole one (`session/fork`, agy ≥ 1.5.23,
     `sessionCapabilities.fork`): made by a short-lived agy that never loads
-    the source, so a live source keeps running untouched. agy has no cut
-    point: a fork from a message is the hub's handoff. `unsupported` ⇒ this
-    agy cannot fork (the hub hands the history over instead)."""
+    the source, so a live source keeps running untouched. `message_id` (an
+    answer's `messageId`, agy ≥ 1.5.28) ends the copy after the turn holding
+    it; the answer echoes it. `capability` asks whether this agent knows the
+    cut, with no side effect: an older one answers `session_id required`, so
+    the hub never takes its whole copy for a cut one. `unsupported` ⇒ this agy
+    cannot fork (the hub hands the history over instead)."""
     p = params or {}
+    if p.get("capability") is True:
+        return {"ok": True, "cut": True}
     native = p.get("session_id")
     if not isinstance(native, str) or not native:
         return {"ok": False, "reason": "error", "error": "session_id required"}
@@ -211,22 +217,31 @@ async def fork_session(params: dict[str, Any]) -> dict[str, Any]:
     home = rt.account_home(account)  # never another login (§14.115)
     if home is None:
         return _unavailable("logged_out", "this Antigravity account is not signed in on this VPS")
+    message_id = p.get("message_id")
+    if message_id is not None and (not isinstance(message_id, str) or not message_id):
+        return {"ok": False, "reason": "error", "error": "message_id must be a non-empty string"}
     cwd = p.get("cwd") if isinstance(p.get("cwd"), str) and Path(p["cwd"]).is_dir() else str(home)
     peer = _Peer(home, cwd)
+    request: dict[str, Any] = {"sessionId": native, "cwd": cwd, "mcpServers": []}
+    if message_id:
+        request["_meta"] = {"jetbrains": {"air": {"fork": {"messageId": message_id}}}}
     try:
         async with peer as client:
             session_caps = peer.capabilities.get("sessionCapabilities")
             if not isinstance(session_caps, dict) or "fork" not in session_caps:
                 return _unavailable("unsupported", "this Antigravity CLI cannot fork a conversation")
-            result = await client.request(
-                "session/fork", {"sessionId": native, "cwd": cwd, "mcpServers": []}, timeout=120.0) or {}
+            result = await client.request("session/fork", request, timeout=120.0) or {}
     except AcpError as e:
         if e.code == -32002:
             return {"ok": False, "reason": "not_found", "error": "Antigravity no longer has this conversation"}
+        if message_id and e.code == -32602:
+            # An agy before 1.5.28, or a step it no longer knows: the hub
+            # hands the history over instead.
+            return _unavailable("unsupported", f"Antigravity cannot fork at this message ({str(e)[:200]})")
         return _failure(e)
     except Exception as e:
         return _failure(e)
     forked = result.get("sessionId") if isinstance(result, dict) else None
     if not isinstance(forked, str) or not forked:
         return {"ok": False, "reason": "error", "error": "session/fork returned no session id"}
-    return {"ok": True, "session_id": forked}
+    return {"ok": True, "session_id": forked, **({"message_id": message_id} if message_id else {})}

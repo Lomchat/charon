@@ -1010,6 +1010,7 @@ export default function SessionView({
   // Stable ref (memo(Message), §14.38). `send` is optimistic, so the user
   // bubble appears at once and `continuableMsgId` goes null on the next render.
   const sendContinue = useCallback(() => { void streamSend('Continue'); }, [streamSend]);
+  const resumeWorkflow = useCallback((prompt: string) => streamSend(prompt), [streamSend]);
   const scheduleResume = useCallback(async (messageId: string) => {
     const sourceMessageId = Number(messageId.replace(/^m/, ''));
     if (!Number.isSafeInteger(sourceMessageId)) throw new Error('invalid rate-limit message');
@@ -1906,7 +1907,8 @@ export default function SessionView({
         <div className="status-strips">
           <BgTasksBar tasks={bgTasks} olderEnded={bgOlderEnded} sessionId={sessionId} vpsId={vpsId} cwd={selected.cwd || null}
             provider={asSessionProvider(sessionKind)}
-            sessionStatus={status ?? 'sleeping'} onOpenSession={onOpenSession ? openSubSession : undefined} />
+            sessionStatus={status ?? 'sleeping'} onOpenSession={onOpenSession ? openSubSession : undefined}
+            onResumeWorkflow={sessionKind === 'claude' ? resumeWorkflow : undefined} />
           {/* What will wake the session later (CronCreate / ScheduleWakeup /
               /loop), from its summary. Same placement, same reason. */}
           <ScheduledTasksBar state={selected.scheduledTasks} sessionStatus={status ?? 'sleeping'} />

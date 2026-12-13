@@ -2133,6 +2133,9 @@ export type WorkflowAgentsResponse =
   | { ok: true; agents: SessionBackgroundTaskAgent[] }
   | { ok: false; error: string; reason?: string };
 
+/** GET …/bg-tasks/[taskId]/run: the run a workflow task launched. */
+export type WorkflowRunResponse = { ok: true; run: string } | { ok: false; error: string };
+
 /** `GET …/subagents?configs=<id,…>`: what each background agent runs on. */
 export type AgentRunConfigsResponse =
   | { ok: true; configs: Record<string, { model: string; effort: string | null }> }

@@ -2974,6 +2974,9 @@ class AgentSession:
         if isinstance(env, dict) and env:
             out["env"] = env
         out["env"] = {**out.get("env", {}), **profile_env("claude", self.session_config.get("accountProfile"))}
+        # Charon moves a session between logins and endpoints on purpose
+        # (§14.115): the CLI must not refuse to continue it on another account.
+        out["env"]["CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"] = "1"
         if self.session_config.get("unattended"):
             # Nobody can press Continue: the CLI waits out 429/529 and usage
             # limits itself instead of failing the turn (no cap on the wait).

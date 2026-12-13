@@ -623,6 +623,12 @@ class TestCodexResume(unittest.TestCase):
             await s.send_input("and the docs", client_message_id="c2")
             self.assertEqual(s._close_turn_inputs(interrupted=False), ["c1", "c2"])
             self.assertEqual(taken(), [["c1"], ["c2"]])
+            # An item naming its input (`clientId`): identical texts stay apart.
+            await s.send_input("ok", client_message_id="c3")
+            await s.send_input("ok", client_message_id="c4")
+            s._note_user_item(types.SimpleNamespace(id="u2", client_id="c4", content=[]))
+            self.assertEqual(taken()[-1], ["c4"])
+            self.assertEqual([c for c, _ in s._steered], ["c3"])
 
         asyncio.run(main())
 

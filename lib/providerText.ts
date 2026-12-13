@@ -293,6 +293,9 @@ export const backgroundWorkText = {
   parentStop: 'Select the workflow node to stop the task. Individual workflow agents have no stop handle.',
   tokens: 'Tokens', elapsed: 'Elapsed', workflow: 'Workflow', task: 'Task',
   stop: 'Stop', stopping: 'stopping…', stopHint: 'Stop this task. The session keeps running.',
+  resume: 'Resume', resuming: 'resuming…', resumeHint: 'Finished agents are not run again',
+  resumePrompt: (run: string) =>
+    `Resume the workflow run ${run} with the Workflow tool's resumeFromRunId. Agents that already finished are not run again.`,
   finished: 'Finished', showMore: 'Show more', running: 'Running',
   tailHint: 'Recent output · scroll up to read', loading: 'Reading output…',
   unavailablePath: 'The output path cannot be resolved for this session.',

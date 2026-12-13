@@ -26,6 +26,18 @@ export function workflowRunFromReceipt(raw: string, taskId: string): string | nu
   } catch { return null; }
 }
 
+/** The run a session's workflow task launched, from its persisted receipt;
+ *  null when none or several receipts name it. */
+export function workflowRunOf(sessionId: string, taskId: string): string | null {
+  if (!safeId.test(taskId)) return null;
+  const receipts = db.select({ content: sessionMessages.content }).from(sessionMessages).where(and(
+    eq(sessionMessages.sessionId, sessionId), eq(sessionMessages.role, 'tool_result'),
+    sql`instr(${sessionMessages.content}, ${taskId}) > 0`,
+  )).limit(100).all();
+  const runs = new Set(receipts.map(r => workflowRunFromReceipt(r.content, taskId)).filter(Boolean));
+  return runs.size === 1 ? [...runs][0] : null;
+}
+
 export function workflowAgentFromJournal(raw: string, label: string, phase: string): string | null {
   const ids = new Set<string>();
   for (const line of raw.split('\n')) {
@@ -341,14 +353,7 @@ export async function readWorkflowTranscript(sessionId: string, taskId: string, 
       if (!foundPath) return unavailable;
       path = foundPath;
     } else {
-      const run = await cached(`${scope}:run:${taskId}`, 300_000, async () => {
-        const receipts = db.select({ content: sessionMessages.content }).from(sessionMessages).where(and(
-          eq(sessionMessages.sessionId, sessionId), eq(sessionMessages.role, 'tool_result'),
-          sql`instr(${sessionMessages.content}, ${taskId}) > 0`,
-        )).limit(100).all();
-        const runs = new Set(receipts.map(r => workflowRunFromReceipt(r.content, taskId)).filter(Boolean));
-        return runs.size === 1 ? [...runs][0] : null;
-      });
+      const run = await cached(`${scope}:run:${taskId}`, 300_000, async () => workflowRunOf(sessionId, taskId));
       if (!run) return unavailable;
       root += `/workflows/${run}`;
       const rawJournal = await cached(`${scope}:journal:${run}`, 10_000, async () => {
