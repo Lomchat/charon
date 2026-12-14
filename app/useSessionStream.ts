@@ -183,7 +183,9 @@ export type SessionStreamState = {
 
 export type SessionStreamActions = {
   /** `codexInputs`: a Codex message's text + `skill` items (slashCommands.ts). */
-  send(content: string, codexInputs?: Array<Record<string, unknown>>, now?: boolean): Promise<void>;
+  /** `declinePermissions`: written under a permission card — the hub denies
+   *  the pending permissions once the message is in. */
+  send(content: string, codexInputs?: Array<Record<string, unknown>>, now?: boolean, declinePermissions?: boolean): Promise<void>;
   /** A waiting input (its clientMessageId): the CLI reads it now. */
   sendNow(clientMessageId: string): Promise<void>;
   cancelInput(clientMessageId: string): Promise<boolean>;
@@ -719,7 +721,7 @@ export function useSessionStream(
     }
   }, [sessionId, publish]);
 
-  const send = useCallback(async (content: string, codexInputs?: Array<Record<string, unknown>>, now = false) => {
+  const send = useCallback(async (content: string, codexInputs?: Array<Record<string, unknown>>, now = false, declinePermissions = false) => {
     const trimmed = content.trim();
     if (!trimmed) return;
     // Optimistic bubble `u-<clientMessageId>` + a `thinking` overlay: the id
@@ -737,7 +739,7 @@ export function useSessionStream(
     watchOverlays();
     resetResponseSpeed();
     try {
-      const res = await settle(h, sessionApi.sendInput(sessionId, trimmed, clientMessageId, codexInputs, now));
+      const res = await settle(h, sessionApi.sendInput(sessionId, trimmed, clientMessageId, codexInputs, now, declinePermissions));
       const rowId = typeof res?.rowId === 'number' ? res.rowId : null;
       if (rowId != null) {
         stateRef.current = applyLocalSendAck(stateRef.current, clientMessageId, rowId);

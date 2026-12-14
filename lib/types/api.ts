@@ -1906,6 +1906,10 @@ export type SendAgentInputBody = {
   codexInputs?: Array<Record<string, unknown>>;
   // Claude, mid-turn: have the CLI read it NOW (the running step stops).
   sendNow?: boolean;
+  // Sent from the composer under a permission card: once the message is in,
+  // every pending permission of the session is DENIED (the message says what
+  // to do instead).
+  declinePermissions?: boolean;
 };
 export type SendAgentInputResponse = { ok: true; rowId: number | null; clientMessageId: string } & ActionSyncStamp;
 // The /input endpoint also accepts `{ type: 'interrupt' }` — modelled as a

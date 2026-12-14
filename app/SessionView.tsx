@@ -1364,6 +1364,12 @@ export default function SessionView({
     exitDetached(true);
     return streamSend(...args);
   }, [exitDetached, streamSend]);
+  // Under a permission card: the message goes in, then the hub denies it.
+  const sendDecliningFromComposer = useCallback(
+    (content: string, codexInputs?: Array<Record<string, unknown>>, now?: boolean) => {
+      exitDetached(true);
+      return streamSend(content, codexInputs, now, true);
+    }, [exitDetached, streamSend]);
   const onPillClick = useCallback(() => {
     setNewCount(0);
     // In a window around a hit, ↓ is "back to the present".
@@ -1950,12 +1956,10 @@ export default function SessionView({
           <div className="app-disconnect-cta">
             <button onClick={() => doResume()}>↺ RESUME THIS SESSION</button>
           </div>
-        ) : oldestPending ? (
+        ) : oldestPending && oldestPending.kind !== 'permission' ? (
           <PendingZone
             kind={oldestPending.kind}
-            id={oldestPending.kind === 'permission' ? oldestPending.perm.id
-              : oldestPending.kind === 'question' ? oldestPending.q.id
-              : oldestPending.ep.id}
+            id={oldestPending.kind === 'question' ? oldestPending.q.id : oldestPending.ep.id}
           >
             {oldestPending.kind === 'question' && (
               <QuestionCard
@@ -1972,17 +1976,21 @@ export default function SessionView({
                 onReject={(feedback) => respondExitPlan(oldestPending.ep.id, 'reject', feedback)}
               />
             )}
-            {oldestPending.kind === 'permission' && (
+          </PendingZone>
+        ) : (
+          <>
+          {/* A permission keeps the composer under its card: what is sent
+              there denies it and says what to do instead. */}
+          {oldestPending?.kind === 'permission' && (
+            <PendingZone kind="permission" id={oldestPending.perm.id}>
               <InlinePermissionCard
                 perm={oldestPending.perm}
                 kind={sessionKind}
                 onRespond={(allow, always, suggestion) =>
                   respondPermission(oldestPending.perm.id, allow, always, suggestion)}
               />
-            )}
-          </PendingZone>
-        ) : (
-          <>
+            </PendingZone>
+          )}
           {promptCache?.phase === 'cold' && status === 'active' && (() => {
             // The next message re-sends everything without the cache (§14.119):
             // say how much, and — subscription accounts — what share of the
@@ -2021,7 +2029,8 @@ export default function SessionView({
             kind={sessionKind}
             permissionMode={permissionMode}
             onSetMode={setMode}
-            onSend={sendFromComposer}
+            onSend={oldestPending?.kind === 'permission' ? sendDecliningFromComposer : sendFromComposer}
+            placeholder={oldestPending?.kind === 'permission' ? 'Deny, and say what to do instead…' : undefined}
             prefillInput={prefillInput}
             clearPrefillInput={clearPrefillInput}
             restoredInput={restoredInput}
@@ -2290,8 +2299,10 @@ const ChatInputBar = memo(function ChatInputBar({
   sessionId, kind, permissionMode, onSetMode, onSend, prefillInput, clearPrefillInput, restoredInput, clearRestoredInput,
   pending, onUploadFiles, onDismissPending, insertRequest, clearInsertRequest, siblings, cwd, compacting = false,
   onAside, slashKey, onSlashAction, compact = false, textareaRef, onEmptyKey, onNowEmpty,
-  suggestion = null, onDismissSuggestion,
+  suggestion = null, onDismissSuggestion, placeholder,
 }: {
+  /** Overrides the provider's hint (the composer under a permission card). */
+  placeholder?: string;
   /** The user's likely next message (§14.138): grey in the EMPTY box, Tab
    *  (or its keycap) writes it, Escape drops it. */
   suggestion?: string | null;
@@ -2922,7 +2933,8 @@ const ChatInputBar = memo(function ChatInputBar({
         onClick={rememberCaret}
         onKeyUp={rememberCaret}
         onBlur={rememberCaret}
-        placeholder={compacting ? providerText.composerCompacting(kind)
+        placeholder={placeholder ? placeholder
+          : compacting ? providerText.composerCompacting(kind)
           : ghost ? ghost
           : touchInput
           ? providerText.composerHint(kind, true)

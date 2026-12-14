@@ -204,6 +204,9 @@ function sideHistory(sessionId: string): Array<{ question: string; response: str
 export const UNATTENDED_PERMISSION_REASON =
   'Nobody is watching this session (unattended mode), so this action was not approved and did not run. '
   + 'Do not retry it as is: continue without it, or take another way that needs no approval, and say what you skipped.';
+/** A permission denied because the user wrote a message instead (§14.18). */
+export const DECLINED_FOR_MESSAGE_REASON =
+  'The user declined this and sent you a message instead: read it and do what it says.';
 export const UNATTENDED_QUESTION_REASON =
   'Nobody is watching this session (unattended mode), so no one can answer this question. '
   + 'Make the most reasonable choice yourself, state the assumption you made, and continue.';
@@ -4045,7 +4048,7 @@ export class SessionStream {
    * lists its best one first.
    */
   async respondPermission(
-    permId: string, allow: boolean, always = false, suggestion?: number,
+    permId: string, allow: boolean, always = false, suggestion?: number, message?: string,
   ): Promise<void> {
     const client = getAgentClientForVpsId(this.vpsId);
     const [row] = db.select().from(sessionPendingPermissions)
@@ -4095,6 +4098,8 @@ export class SessionStream {
     const response = await client.call('respond_permission', {
       session_id: this.id, perm_id: permId, allow, always,
       ...(pick != null ? { suggestion: pick } : {}),
+      // A refusal's reason, for the model (Claude reads it; others ignore it).
+      ...(!allow && message ? { message } : {}),
     });
     if ((response as { resolved?: boolean } | undefined)?.resolved === false) {
       this._retireRefusedGate('permission', permId);
@@ -4112,6 +4117,22 @@ export class SessionStream {
         )).run();
     } catch {}
     this.publishResolution('permission', permId, allow ? 'answered' : 'denied');
+  }
+
+  /** The user wrote instead of answering (the composer under a permission
+   *  card): deny every pending permission, telling the model to read the
+   *  message just sent. Best effort per gate: one already resolved elsewhere
+   *  or expired stays as it is. */
+  async declinePendingPermissions(): Promise<void> {
+    const rows = db.select({ id: sessionPendingPermissions.id }).from(sessionPendingPermissions)
+      .where(and(
+        eq(sessionPendingPermissions.sessionId, this.id),
+        eq(sessionPendingPermissions.status, 'pending'),
+      )).all();
+    for (const r of rows) {
+      try { await this.respondPermission(r.id, false, false, undefined, DECLINED_FOR_MESSAGE_REASON); }
+      catch { /* resolved meanwhile */ }
+    }
   }
 
   async respondQuestion(qid: string, answers: Record<string, string> | null): Promise<void> {

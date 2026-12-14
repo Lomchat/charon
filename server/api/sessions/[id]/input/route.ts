@@ -5,11 +5,14 @@ import { pinTabForRef } from '@/lib/server/hub/tabs';
 import { cancelPendingScheduledResumes } from '@/lib/server/agent/scheduledResume';
 import { syncAfter } from '@/lib/server/sync/sessionSummaries';
 import { stopSession } from '@/lib/server/hub/retractInput';
+import { asSessionProvider, supportsSessionCapability } from '@/lib/sessionCapabilities';
 
 // POST /api/sessions/[id]/input
 // Body: { content, clientMessageId?, sendNow? } -> user_message; { type: 'interrupt',
 // retract? } (`retract`: the session's own stop button — before any output it
 // takes the composer's input back → `retracted`);
+// `declinePermissions`: sent under a permission card — the pending
+// permissions are denied once the message is in;
 // or { type: 'send_now', clientMessageId } (a waiting input, read now);
 // or { type: 'cancel', clientMessageId } (a held/waiting input, withdrawn).
 // `clientMessageId` (the browser's UUID for its optimistic bubble, ≤64 chars
@@ -81,6 +84,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // A manual prompt supersedes any delayed quota-recovery prompt for this
     // session; leaving it armed would unexpectedly send a second continuation.
     cancelPendingScheduledResumes(id);
+    // Written under a permission card: the permission is denied and the
+    // message says what to do instead. A provider that takes input while a
+    // gate waits gets the message FIRST (in its queue before the turn moves
+    // on); one that reads nothing until the gate is answered is denied first,
+    // or the send would wait on the very gate it answers (§14.18).
+    const decline = body.declinePermissions === true;
+    const sendFirst = supportsSessionCapability(asSessionProvider(stream.kind), 'inputWhileGated');
+    if (decline && !sendFirst) await stream.declinePendingPermissions();
     const { rowId } = await stream.sendUserMessage(
       content, normalized as Array<Record<string, unknown>> | undefined,
       { clientMessageId, sendNow: body.sendNow === true, composer: true },
@@ -90,6 +101,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // can't evict the conversation you're having. §14.78 — announced only
     // when a tab actually changed (every send used to re-sync every tab bar).
     if (pinTabForRef('session', id)) emitGlobalTabsChanged();
+    if (decline && sendFirst) await stream.declinePendingPermissions();
     return Response.json({ ok: true, rowId, clientMessageId, sync: syncAfter([id]) });
   } catch (e: any) {
     return Response.json({ error: e?.message ?? String(e) }, { status: 500 });
