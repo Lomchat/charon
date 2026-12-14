@@ -66,13 +66,6 @@ export const providerText = {
   /** The same bar while the provider summarises the conversation. */
   compacting: (kind: Kind) => `${providerName(kind)} is compacting the conversation`,
 
-  /** Composer placeholder, long and short forms. The touch one stays a single
-   *  short line: a phone's box rests at two lines, and a hint that fills them
-   *  reads as text already typed. */
-  composerHint: (kind: Kind, touch: boolean) => (touch
-    ? `Message ${providerName(kind)}…`
-    : `message to ${providerName(kind)} — drop a file anywhere or use 📎 (Enter sends, Shift/Ctrl+Enter for newline)`),
-
   /** The composer during a compaction: open, what it sends waits (§14.125). */
   composerCompacting: (kind: Kind) =>
     `Compacting — what you send now goes to ${providerName(kind)} when it ends`,

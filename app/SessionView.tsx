@@ -2356,7 +2356,6 @@ const ChatInputBar = memo(function ChatInputBar({
   // switches (this component remounts via the parent's key={selectedId}) — cf.
   // app/inputDraftStore.ts. F5 wipes everything (in-memory Map).
   const [input, setInput] = useInputDraft(sessionId);
-  const [touchInput, setTouchInput] = useState(false);
 
   // Shared by every session of this browser (composerSize.ts); `sizePreview`
   // is a grip drag in progress, committed on release.
@@ -2446,9 +2445,6 @@ const ChatInputBar = memo(function ChatInputBar({
   // devices keep the keyboard closed until the user taps the composer.
   useEffect(() => {
     const media = window.matchMedia?.('(pointer: coarse)');
-    const syncTouchInput = () => setTouchInput(media?.matches ?? false);
-    syncTouchInput();
-    media?.addEventListener('change', syncTouchInput);
     const id = requestAnimationFrame(() => {
       if (media?.matches) return;
       // Embedded (`compact`): the composer can mount under a host's dialog or
@@ -2462,10 +2458,7 @@ const ChatInputBar = memo(function ChatInputBar({
       }
       taRef.current?.focus();
     });
-    return () => {
-      cancelAnimationFrame(id);
-      media?.removeEventListener('change', syncTouchInput);
-    };
+    return () => cancelAnimationFrame(id);
   }, [sessionId, compact]);
 
   const rememberCaret = useCallback(() => {
@@ -2933,12 +2926,11 @@ const ChatInputBar = memo(function ChatInputBar({
         onClick={rememberCaret}
         onKeyUp={rememberCaret}
         onBlur={rememberCaret}
+        // No standing hint: the empty box is where the next-prompt suggestion
+        // shows (§14.138); only a state that changes what a send does speaks.
         placeholder={placeholder ? placeholder
           : compacting ? providerText.composerCompacting(kind)
-          : ghost ? ghost
-          : touchInput
-          ? providerText.composerHint(kind, true)
-          : providerText.composerHint(kind, false)}
+          : ghost ?? undefined}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
           // The grey suggestion: Tab writes it out, Escape drops it.
