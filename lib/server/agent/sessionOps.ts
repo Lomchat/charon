@@ -3978,14 +3978,12 @@ export class SessionStream {
   /**
    * Change the model (and optionally the fallback) for this session.
    *
-   * Takes effect at the NEXT SDK start (sleep + resume, or auto-resume after
-   * Charon restart). The underlying claude-agent-sdk binds the model at
-   * ClaudeSDKClient construction — there is no runtime swap. Pass null to
-   * clear back to the global default.
+   * Applied live when the provider can (§14.35). Pass null to clear back to
+   * the global default.
    *
    * The agent persists the new value to its state.json and emits
-   * `model_changed` (with `applied_at_next_start: true` when a live client
-   * exists). Charon's _dispatchEvent handler does the DB write + broadcast.
+   * `model_changed`; `applied_at_next_start` is the provider's answer (true =
+   * waits for a sleep + resume). _dispatchEvent does the DB write + broadcast.
    */
   async setModel(model: string | null, fallbackModel: string | null = null): Promise<void> {
     const row = db.select({ config: agentSessions.providerConfig }).from(agentSessions).where(eq(agentSessions.id, this.id)).get();
@@ -4004,9 +4002,10 @@ export class SessionStream {
   }
 
   /**
-   * Change the effort level for this session. Same deferred-apply semantics
-   * as setModel — effort is also part of ClaudeAgentOptions. Pass null to
-   * clear back to the global default. Invalid values are dropped agent-side.
+   * Change the effort level for this session, live like setModel (Claude:
+   * `apply_flag_settings`, §14.35); a changed switch below waits for the next
+   * start. Pass null to clear back to the global default. Invalid values are
+   * dropped agent-side.
    */
   async setEffort(effort: AnyEffort | null, switches: EffortSwitches = {}): Promise<void> {
     // The switches beside effort are construction config: the row is their

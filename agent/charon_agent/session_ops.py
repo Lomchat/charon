@@ -129,6 +129,8 @@ def build_session(row: dict[str, Any], *, emit: Any, on_state_change: Any,
     s = cls(session_id, **kwargs)
     s.parent_session_id = row_parent(row, "parent_session_id")
     s.parent_handle = row_parent(row, "parent_handle")
+    if row.get("native_empty") is True and hasattr(s, "native_empty"):
+        s.native_empty = True  # Claude: no transcript yet (§14.74)
     # Mirror Charon's stable handle to Claude's native START-time --name.
     # Codex uses the common MCP bus and simply has no cli_name attribute.
     cli_name = row.get("cli_name") or handle
@@ -875,8 +877,10 @@ async def run(method: str, params: dict[str, Any], session: Any, host: Any) -> A
                 switches["service_tier"] = tier
             if isinstance(params.get("persistent"), bool):
                 switches["persistent"] = params["persistent"]
-        await s.set_effort(effort, **switches)
-        deferred = (getattr(s, "kind", "claude") != "codex") and s._client is not None
+        res = await s.set_effort(effort, **switches)
+        # The session's own answer when it gives one (Claude: live, §14.35).
+        deferred = res if isinstance(res, bool) else \
+            (getattr(s, "kind", "claude") != "codex") and s._client is not None
         return {
             "ok": True,
             "effort": s.effort,

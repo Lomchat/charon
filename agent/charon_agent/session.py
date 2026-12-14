@@ -897,6 +897,14 @@ class AgentSession:
         self._goal_sent: Any = _UNSENT
         self._goal_poll: asyncio.Task | None = None
         self._session_id_emitted = False
+        # The CLI names a session at init but writes its transcript only with
+        # the first turn: until then `--resume <id>` fails ("No conversation
+        # found"). True from a fresh start till a turn begins; persisted
+        # (`build_session` restores it), absent = False = resume (§14.74).
+        self.native_empty = not claude_session_id
+        # The (ultracode, fastMode) switches the running CLI was built with:
+        # only effort applies live, a changed switch waits for a restart.
+        self._started_switches: tuple[bool, bool] | None = None
         self._current_assistant = ""
         # The model Anthropic actually used on the last AssistantMessage.
         # Differs from self.model when:
@@ -1260,18 +1268,20 @@ class AgentSession:
         await self._save_state()
 
     async def set_effort(self, effort: str | None, ultracode: bool | None = None,
-                         fast_mode: bool | None = None) -> None:
+                         fast_mode: bool | None = None) -> bool | None:
         """Update the effort level (and the ultracode / fast switches).
 
-        Like model, takes effect at the next SDK start. Effort is part of
-        ClaudeAgentOptions and ultracode of its settings, both read at client
-        construction — there is no SDK-side runtime setter.
+        Effort applies LIVE (§14.35): the CLI's `apply_flag_settings` sets the
+        running session's level, as `/effort` does; a custom endpoint's relay
+        reads `self.effort` per request. The ultracode / fast switches stay
+        construction-time: one changed since the start keeps the change
+        pending till the next start. → `applied_at_next_start` (None: invalid).
         """
         if endpoint_of(self.session_config):
             selected_params(endpoint_of(self.session_config), "claude", self.model or "", effort)
         elif effort is not None and effort not in self.VALID_EFFORTS:
             self._emit("error", msg=f"invalid effort {effort!r} (valid: {self.VALID_EFFORTS})")
-            return
+            return None
         if effort == "ultracode":  # legacy pseudo-effort (§14.56)
             effort, ultracode = "xhigh", True
         self.effort = effort or None
@@ -1279,14 +1289,38 @@ class AgentSession:
             self.session_config["ultracode"] = bool(ultracode)
         if fast_mode is not None:
             self.session_config["fastMode"] = bool(fast_mode)
+        deferred = False
+        if self._client is not None:
+            started = self._started_switches
+            live = endpoint_of(self.session_config) is not None or await self._apply_effort_live(started)
+            deferred = not live or started != (bool(self.session_config.get("ultracode")),
+                                               bool(self.session_config.get("fastMode")))
         self._emit(
             "effort_changed",
             effort=self.effort,
             ultracode=bool(self.session_config.get("ultracode")),
             fast_mode=bool(self.session_config.get("fastMode")),
-            applied_at_next_start=self._client is not None,
+            applied_at_next_start=deferred,
         )
         await self._save_state()
+        return deferred
+
+    async def _apply_effort_live(self, started: tuple[bool, bool] | None) -> bool:
+        """`apply_flag_settings {effortLevel}` on the running CLI. ⚠ An
+        `effortLevel` sent WITHOUT `ultracode` turns ultracode off: the key
+        always rides along, at the value this CLI started with. None = the
+        model's default level."""
+        send = getattr(getattr(self._client, "_query", None), "_send_control_request", None)
+        if send is None or started is None:
+            return False
+        try:
+            await asyncio.wait_for(send({"subtype": "apply_flag_settings", "settings": {
+                "effortLevel": self.effort, "ultracode": started[0]}}), timeout=15.0)
+            return True
+        except Exception as e:
+            # Stay deferred rather than lie: the next start applies it.
+            self._emit("error", msg=f"effort live: {e}")
+            return False
 
     async def apply_session_config(self, value: dict[str, Any] | None) -> None:
         """Replace construction-time options; the next SDK start applies them."""
@@ -1785,6 +1819,7 @@ class AgentSession:
             "fallback_model": self.fallback_model,
             "effort": self.effort,
             "provider_config": self.session_config,
+            "native_empty": self.native_empty,
         }
 
     # ── Internals ────────────────────────────────────────────────────────────
@@ -2943,6 +2978,10 @@ class AgentSession:
         with a <task-notification>). Resets the per-turn usage counters
         (§14.50) and flips to 'thinking'. Idempotent while already thinking:
         steering input sent mid-turn must not reset the counters or re-emit."""
+        if self.native_empty:
+            # A turn writes the transcript: from now on a start resumes it.
+            self.native_empty = False
+            asyncio.create_task(self._save_state())
         if self.status == "thinking":
             return
         self._turn_done = asyncio.Event()
@@ -3151,7 +3190,14 @@ class AgentSession:
                 can_use_tool=self._can_use_tool,
             )
             if self.claude_session_id:
-                options_kwargs["resume"] = self.claude_session_id
+                # Never had a turn ⇒ no transcript to resume: start fresh
+                # UNDER THE SAME id (§14.74). The file check stays the backstop:
+                # `--session-id` refuses an id whose transcript exists.
+                if self.native_empty and "session_id" in getattr(ClaudeAgentOptions, "__dataclass_fields__", {}) \
+                        and await asyncio.to_thread(self._goal_transcript) is None:
+                    options_kwargs["session_id"] = self.claude_session_id
+                else:
+                    options_kwargs["resume"] = self.claude_session_id
             # "Don't ask again" rules accepted on earlier cards (the CLI's
             # `--allowedTools` spelling): a resume must not ask again.
             if self.session_config.get("allowedTools"):
@@ -3259,6 +3305,8 @@ class AgentSession:
             self._emit("status", status="error")
             return
 
+        self._started_switches = (bool(self.session_config.get("ultracode")),
+                                  bool(self.session_config.get("fastMode")))
         try:
             async with ClaudeSDKClient(options=options) as client:
                 self._client = client
