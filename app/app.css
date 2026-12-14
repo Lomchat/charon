@@ -1100,6 +1100,10 @@
   display: flow-root;
   border: 1px solid var(--border); border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--bg-raised) 45%, transparent); overflow: clip;
+  /* Opaque floors under this box and under a card's translucent fill (the
+     sub-session tab, `.cs-sub-fold`, paints them). */
+  --cs-vps-floor: color-mix(in srgb, var(--bg-raised) 45%, var(--cs-floor));
+  --cs-card-floor: color-mix(in srgb, var(--bg-raised) 55%, var(--cs-vps-floor));
 }
 .cs-vps.agent-error { border-color: var(--danger-deep); }
 /* Pinned to the top of the list while its VPS's rows scroll under it (where am
@@ -1353,41 +1357,57 @@
 .cs-card.colored { padding-left: 17px; }
 
 /* Sessions and SSH shells are grouped by cwd. This is intentionally open
-   typography + spacing, not another box around already-boxed cards. The short
-   white marker identifies the active tab-row path without recolouring cards. */
-.cs-path-group { margin-top: 11px; padding-top: 1px; }
-.cs-path-group + .cs-path-group { margin-top: 15px; }
+   typography + spacing, not another box around already-boxed cards. A folder
+   reads as a TITLE (folder glyph, rule to the count), never like the
+   sub-session tab hanging under a card; the bright rule marks the active
+   tab-row path without recolouring cards. */
+.cs-path-group { margin-top: 12px; padding-top: 1px; }
+.cs-path-group + .cs-path-group { margin-top: 17px; }
 .cs-path-head {
   display: flex; align-items: center; gap: 7px;
   width: calc(100% - 20px); min-width: 0; margin: 0 10px 3px; padding: 4px 2px;
   border: 0; background: transparent; text-align: left; cursor: pointer;
-  color: var(--text-muted); font-family: var(--mono); font-size: 9px;
+  color: var(--text); font: 600 10.5px var(--mono);
 }
 .cs-path-head:hover { color: var(--accent-strong); background: color-mix(in srgb, var(--accent) 8%, transparent); }
-.cs-path-mark { width: 8px; height: 2px; flex: none; border-radius: var(--radius-sm); background: var(--border); }
-.cs-path-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cs-path-count { flex: none; opacity: .62; }
+.cs-path-ico { width: 13px; height: 13px; flex: none; color: var(--accent); }
+.cs-path-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cs-path-rule { flex: 1 1 8px; min-width: 8px; height: 1px; background: var(--border); }
+.cs-path-count { flex: none; font-weight: 500; color: var(--text-muted); }
 .cs-path-group.current .cs-path-head { color: var(--text-strong); }
-.cs-path-group.current .cs-path-mark { width: 14px; background: var(--text-strong); }
+.cs-path-group.current .cs-path-ico { color: var(--text-strong); }
+.cs-path-group.current .cs-path-rule { background: color-mix(in srgb, var(--text-strong) 55%, transparent); }
+html[data-density='small'] .cs-path-head { font-size: 10px; }
 /* Sub-sessions (agent-spawned): indented under their parent, never dragged. */
 .cs-card.is-sub {
   --sub-depth: 1; /* inline style sets the real depth */
   margin-left: calc(8px + var(--sub-depth, 1) * 12px); width: calc(100% - 16px - var(--sub-depth, 1) * 12px);
   border-left: 2px solid color-mix(in srgb, var(--accent) 45%, var(--border));
 }
+/* The fold toggle is a TAB hanging from its parent's card (rendered right
+   after it): it overlaps the card's bottom border by 1px, so it paints the
+   OPAQUE equivalent of the card's translucent fill (`--cs-card-floor`, see
+   `.cs-vps`) and follows the card's hover/selected border. */
 .cs-sub-fold {
-  --sub-depth: 1;
-  display: flex; align-items: center; gap: 6px; min-width: 0;
-  margin: 3px 8px 0 calc(8px + var(--sub-depth, 1) * 12px); padding: 1px 4px;
-  border: 0; background: transparent; cursor: pointer; text-align: left;
-  color: var(--text-muted); font-family: var(--mono); font-size: 9px;
+  --sub-depth: 1; /* the parent's depth + 1 */
+  position: relative; display: flex; align-items: center; gap: 5px; width: max-content; max-width: calc(100% - 16px);
+  margin: -1px 0 0 calc(10px + var(--sub-depth, 1) * 12px); padding: 2px 8px 3px 7px;
+  border: 1px solid var(--border); border-top: 0; border-radius: 0 0 var(--radius-md) var(--radius-md);
+  background: var(--cs-card-floor, transparent); cursor: pointer; text-align: left;
+  color: var(--text-muted); font: 500 10px var(--mono);
 }
-.cs-sub-fold:hover { color: var(--accent-strong); }
+.cs-card:hover + .cs-sub-fold, .cs-card.selected + .cs-sub-fold, .cs-sub-fold:hover { border-color: var(--accent); }
+.cs-card:hover + .cs-sub-fold { background: color-mix(in srgb, var(--bg-elevated) 70%, var(--cs-vps-floor, transparent)); }
+.cs-card.selected + .cs-sub-fold { background: color-mix(in srgb, var(--accent) 12%, var(--cs-vps-floor, transparent)); }
+.cs-sub-fold:hover, .cs-sub-fold.is-open { color: var(--accent-strong); }
+.cs-sub-ico { width: 11px; height: 11px; flex: none; }
+.cs-sub-chev { font-size: 8px; opacity: .75; }
 .cs-sub-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .cs-sub-fold.is-blocked .cs-sub-dot, .cs-sub-fold.is-error .cs-sub-dot { background: var(--danger); }
 .cs-sub-fold.is-unread .cs-sub-dot { background: var(--success); }
 .cs-sub-fold.is-thinking .cs-sub-dot { animation: cpulse 1.4s ease-in-out infinite; }
-html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
+html[data-density='small'] .cs-sub-fold { font-size: 9.5px; padding: 1px 7px 2px 6px; }
+html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
 /* The routine runs' heading (§14.120): the folder's last block, its runs
    indented under it. */
 .cs-routines-head {
@@ -1403,7 +1423,7 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
 .cs-routines-head.is-blocked .cs-sub-dot, .cs-routines-head.is-error .cs-sub-dot { background: var(--danger); }
 .cs-routines-head.is-unread .cs-sub-dot { background: var(--success); }
 .cs-routines-head.is-thinking .cs-sub-dot { animation: cpulse 1.4s ease-in-out infinite; }
-@media (max-width: 820px) { .cs-sub-fold { padding: 6px 4px; } }
+@media (max-width: 820px) { .cs-sub-fold, html[data-density='small'] .cs-sub-fold { padding: 5px 12px 6px 10px; } }
 .cs-card-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cs-card .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
 .cs-card-glyph { display: inline-flex; width: 14px; color: var(--accent); flex-shrink: 0; }
@@ -6369,7 +6389,8 @@ button.mem-by:hover { color: var(--accent-strong); text-decoration: underline; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-scroll::-webkit-scrollbar { display: none; }
 
   /* Folder → its glyph. VPS → its agent dot over its name, clipped. Path →
-     its mark, which still says which group is the active tab row's. */
+     its folder glyph, bright on the active tab row's group. Sub-session tab →
+     its count. */
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-folder-head { justify-content: center; padding: 5px 0; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-folder-head > :not(.cs-folder-glyph) { display: none; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-folder-body { padding: 4px; gap: 4px; }
@@ -6383,7 +6404,9 @@ button.mem-by:hover { color: var(--accent-strong); text-decoration: underline; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-path-group,
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-path-group + .cs-path-group { margin-top: 7px; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-path-head { justify-content: center; width: auto; margin: 0 4px 2px; padding: 3px 0; }
-  .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-path-head > :not(.cs-path-mark) { display: none; }
+  .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-path-head > :not(.cs-path-ico) { display: none; }
+  .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-sub-fold { margin: -1px auto 0; padding: 1px 5px 2px; }
+  .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-sub-fold > :is(.cs-sub-ico, .cs-sub-chev) { display: none; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-install-row { justify-content: center; width: calc(100% - 8px); margin: 4px 4px 0; padding: 9px 0; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-install-row > :not(.cs-install-dot) { display: none; }
 

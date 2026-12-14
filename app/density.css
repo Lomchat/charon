@@ -27,9 +27,9 @@ html[data-density='small'] .cs-card.colored { padding-left: 14px; }
 html[data-density='small'] .cs-card.is-sub {
   margin-left: calc(6px + var(--sub-depth, 1) * 12px); width: calc(100% - 12px - var(--sub-depth, 1) * 12px);
 }
-html[data-density='small'] .cs-sub-fold { margin-left: calc(6px + var(--sub-depth, 1) * 12px); }
-html[data-density='small'] .cs-path-group { margin-top: 7px; }
-html[data-density='small'] .cs-path-group + .cs-path-group { margin-top: 9px; }
+html[data-density='small'] .cs-sub-fold { margin-left: calc(8px + var(--sub-depth, 1) * 12px); }
+html[data-density='small'] .cs-path-group { margin-top: 8px; }
+html[data-density='small'] .cs-path-group + .cs-path-group { margin-top: 12px; }
 html[data-density='small'] .cs-path-head { width: calc(100% - 16px); margin: 0 8px 2px; padding: 3px 2px; }
 html[data-density='small'] .cs-card-top { gap: 6px; }
 html[data-density='small'] .cs-card-name { font-size: 12px; }

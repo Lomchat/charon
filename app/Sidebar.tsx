@@ -2,7 +2,8 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import type { Vps, VpsFolder, VpsPath } from '@/lib/db/schema';
 import type { SessionListItem, InstallInfo, AgentKind, VpsStalenessBaselines } from '@/lib/types/api';
-import { IconAlarm, IconArrowClockwise, IconArrowRepeat, IconCheck2Circle, IconClockHistory, IconLightningCharge, IconEyeSlash, IconListUl, IconMoon, IconPencil, IconRobot, IconServers, IconTerminal, IconTrash, IconWrench } from './icons';
+import { IconAlarm, IconArrowClockwise, IconArrowRepeat, IconCheck2Circle, IconClockHistory, IconLightningCharge, IconEyeSlash, IconListUl, IconMoon, IconPencil, IconRobot, IconServers, IconSubTree, IconTerminal, IconTrash, IconWrench } from './icons';
+import { IconFolder, IconFolderOpen } from './fileIcons';
 import { getDraft, useHasDraft } from './inputDraftStore';
 import { fmtMoment } from './taskTime';
 import { describeSchedule, scheduledTaskTitle, type ScheduledTask } from '@/lib/scheduledTasks';
@@ -1640,8 +1641,10 @@ const SubFoldRow = memo(function SubFoldRow({ parentId, depth, folded, count, at
   onToggle: (id: string) => void;
 }) {
   const label = `${count} sub-session${count === 1 ? '' : 's'}`;
+  // A tab hanging from its parent's card, never a free line that reads as the
+  // next folder's heading.
   return (
-    <button type="button" className={`cs-sub-fold${attention ? ` is-${attention}` : ''}`}
+    <button type="button" className={`cs-sub-fold${folded ? '' : ' is-open'}${attention ? ` is-${attention}` : ''}`}
       style={{ '--sub-depth': depth } as CSSProperties}
       aria-expanded={!folded} aria-label={`${folded ? 'expand' : 'fold'} ${label}`}
       onClick={() => onToggle(parentId)}
@@ -1649,8 +1652,9 @@ const SubFoldRow = memo(function SubFoldRow({ parentId, depth, folded, count, at
         detail: [attention ? `${label}, ${SUB_ATTENTION_TEXT[attention]}` : label],
         actions: [['Click', folded ? 'unfold' : 'fold']],
       })}>
-      <span className="cs-caret" aria-hidden>{folded ? '▸' : '▾'}</span>
-      <span>{label}</span>
+      <IconSubTree className="cs-sub-ico" />
+      <span className="cs-sub-count">{count}</span>
+      <span className="cs-sub-chev" aria-hidden>{folded ? '▾' : '▴'}</span>
       {attention && <span className="cs-sub-dot" aria-hidden />}
     </button>
   );
@@ -1771,9 +1775,9 @@ function SessionPathGroup({
             !!pathDnd && ['Drag', 'move it with its sessions'],
           ],
         })}>
-        <span className="cs-caret" aria-hidden>{collapsed ? '▸' : '▾'}</span>
-        <span className="cs-path-mark" aria-hidden />
+        {collapsed ? <IconFolder className="cs-path-ico" /> : <IconFolderOpen className="cs-path-ico" />}
         <span className="cs-path-name">{path}</span>
+        <span className="cs-path-rule" aria-hidden />
         <span className="cs-path-count">{count}</span>
       </button>
       {!collapsed && ownRows.map((row) => renderRow(row, 0, true))}
