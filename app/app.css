@@ -3806,6 +3806,20 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
 }
 .app-input-bar textarea:focus { border-color: var(--accent); }
 .app-input-bar textarea:disabled { opacity: 0.4; cursor: not-allowed; }
+/* The next-prompt suggestion (§14.138): the placeholder, room kept on the
+   right for its keycap (SessionView § ChatInputBar places it). */
+.app-input-bar textarea[data-suggestion] { padding-right: 52px; }
+.app-input-bar .ci-suggest-key {
+  position: absolute; z-index: 2;
+  padding: 0; border: 0; background: none; cursor: pointer;
+  opacity: 0.75;
+}
+.app-input-bar .ci-suggest-key:hover { opacity: 1; }
+.app-input-bar .ci-suggest-key kbd {
+  font: 10.5px var(--mono); padding: 1px 5px;
+  border: 1px solid var(--border-strong); border-bottom-width: 2px;
+  border-radius: var(--radius-sm); color: var(--text-muted); background: var(--bg);
+}
 
 /* ── Size grip (ComposerGrip.tsx, states in composerSize.ts) ───────────────
    Lives in the bar's top padding, so it costs no height. Drag up: taller;

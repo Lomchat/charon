@@ -81,7 +81,7 @@ export type CodexModelPick = {
 /** A provider's settings beside effort, absent = unchanged: Claude's
  *  ultracode (§14.56) and fast mode (next start), Codex's speed tier
  *  (§14.59, next turn; null = inherit, `default` = standard). */
-export type EffortSwitches = { ultracode?: boolean; fastMode?: boolean; serviceTier?: string | null };
+export type EffortSwitches = { ultracode?: boolean; fastMode?: boolean; serviceTier?: string | null; persistent?: boolean };
 /** The Claude CLI's fast-mode verdict at its last init; reason
  *  `sdk_opt_in_required` = available, not asked for. */
 export type FastModeVerdict = { state: string; reason: string | null };
@@ -1405,12 +1405,16 @@ export type SessionListItem = AgentSession & {
   goal?: import('@/lib/sessionGoal').SessionGoal | null;
   /** The recap after the last finished turn (lib/sessionRecap.ts, §14.122). */
   recap?: import('@/lib/sessionRecap').SessionRecap | null;
+  /** The user's likely next message (lib/promptSuggestion.ts, §14.138). */
+  promptSuggestion?: import('@/lib/promptSuggestion').PromptSuggestion | null;
   /** Claude's ultracode switch (§14.56), off its private construction JSON. */
   ultracode?: boolean;
   /** Claude's fast mode (same source). */
   fastMode?: boolean;
   /** Codex's speed tier (§14.59), same source; null = inherit. */
   serviceTier?: string | null;
+  /** Codex's Persistent reasoning switch (§14.59), same source. */
+  persistent?: boolean;
 };
 
 // Non-sensitive VPS fields that can change while the dashboard stays open.
@@ -1822,6 +1826,9 @@ export type CodexSessionConfig = SharedSessionConfig & {
    *  `fast`/`flex`, or `default` (standard); null = inherit. Sent per turn;
    *  the CLI ignores a tier the model does not offer. */
   serviceTier?: string | null;
+  /** Persistent reasoning beside effort: replaces it, sent per turn, on the
+   *  models whose catalog offers it. */
+  persistent?: boolean;
   ephemeral?: boolean;
   modelProvider?: string | null;
   codexBin?: string | null;

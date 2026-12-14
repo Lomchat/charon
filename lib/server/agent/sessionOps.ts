@@ -69,7 +69,7 @@ import { withBgTaskLaunchers } from '@/lib/server/hub/conversationSources';
 import { readScheduledTasks, recordScheduledTasks } from '@/lib/server/hub/scheduledTaskState';
 import { readGoal, recordGoal } from '@/lib/server/hub/goalState';
 import { createLiveFold, foldLiveFrame, type LiveActivity, type LiveFold } from '@/lib/liveActivity';
-import { ultracodeOf, fastModeOf, serviceTierOf, isServiceTierId } from '@/lib/providerConfigFlags';
+import { ultracodeOf, fastModeOf, serviceTierOf, persistentOf, isServiceTierId } from '@/lib/providerConfigFlags';
 import { dueScheduledTask, fireKey, matchFiredTask, type ScheduledTask } from '@/lib/scheduledTasks';
 import { readCodexBgState } from '@/lib/server/hub/codexBgState';
 import { codexTerminalProcessId, isBgStopCause, type BgTask } from '@/app/bgTasks';
@@ -88,6 +88,7 @@ import {
 } from './pendingInteractions';
 import { flushSummaryNow, markSummaryDirty, publish, subscribeFrames } from '@/lib/server/sync/syncBus';
 import { RECAP_MAX_CHARS, RECAP_QUESTION, type SessionRecap } from '@/lib/sessionRecap';
+import { PROMPT_SUGGESTION_MAX_CHARS, promptSuggestionSetting, type PromptSuggestion } from '@/lib/promptSuggestion';
 import { markAsyncQuestionDelivering } from '@/lib/server/agent/asyncQuestionDelivery';
 import { providerText, providerName } from '@/lib/providerText';
 import { parseHeldInputs, publicHeldInputs, type HeldInput, type HeldInputState } from '@/lib/heldInputs';
@@ -177,6 +178,8 @@ export type SideRow = { question: string; status: 'pending' | 'answered' | 'fail
 
 /** One `side_question` RPC: the agent's own deadline (240 s) plus slack. */
 const SIDE_QUESTION_RPC_MS = 270_000;
+/** The agent gives `thread/sample` 90 s (codex_session.prompt_suggestion). */
+const PROMPT_SUGGESTION_RPC_MS = 100_000;
 
 /** This session's earlier ANSWERED side exchanges, oldest first (the last 10),
  *  for the CLI's `history`: a follow-up question needs the previous ones. */
@@ -207,10 +210,11 @@ export const UNATTENDED_QUESTION_REASON =
 
 /** Write a provider's setting beside effort into the session's construction
  *  JSON (every start/resume sends it): Claude's ultracode (§14.56) and fast
- *  mode as `true`/absent, Codex's speed tier (§14.59) as an id/null. */
-export function setEffortSwitch(sessionId: string, key: 'ultracode' | 'fastMode', on: boolean): void;
+ *  mode as `true`/absent, Codex's speed tier (§14.59) as an id/null and its
+ *  Persistent switch as `true`/absent. */
+export function setEffortSwitch(sessionId: string, key: 'ultracode' | 'fastMode' | 'persistent', on: boolean): void;
 export function setEffortSwitch(sessionId: string, key: 'serviceTier', tier: string | null): void;
-export function setEffortSwitch(sessionId: string, key: 'ultracode' | 'fastMode' | 'serviceTier', value: boolean | string | null): void {
+export function setEffortSwitch(sessionId: string, key: 'ultracode' | 'fastMode' | 'persistent' | 'serviceTier', value: boolean | string | null): void {
   const row = db.select({ providerConfig: agentSessions.providerConfig }).from(agentSessions)
     .where(eq(agentSessions.id, sessionId)).get();
   if (!row) return;
@@ -289,11 +293,14 @@ export function withUnattended<T extends object | null>(config: T, unattended: b
 /** Claude's auto-compact window (`claude.auto_compact_window`): a FLEET
  *  setting sent with every start, never persisted per session, so a change
  *  reaches each session at its next start (§14.35). Default 1M: the CLI's own
- *  "auto" window moves with its rollouts; it caps ours at the model's window. */
-export function withClaudeFleetConfig<T extends object | null>(kind: string, config: T): T | (NonNullable<T> & { autoCompactWindow: number }) {
+ *  "auto" window moves with its rollouts; it caps ours at the model's window.
+ *  The CLI's next-prompt suggestions (`claude.prompt_suggestions`, §14.138)
+ *  ride the same way: a start-time flag (the agent skips unattended ones). */
+export function withClaudeFleetConfig<T extends object | null>(kind: string, config: T): T | (NonNullable<T> & { autoCompactWindow: number; promptSuggestions: boolean }) {
   if (kind !== 'claude') return config;
   const window = getSetting('claude.auto_compact_window') === '400000' ? 400_000 : 1_000_000;
-  return { ...(config ?? {}), autoCompactWindow: window } as NonNullable<T> & { autoCompactWindow: number };
+  const promptSuggestions = getSetting('claude.prompt_suggestions') !== 'false';
+  return { ...(config ?? {}), autoCompactWindow: window, promptSuggestions } as NonNullable<T> & { autoCompactWindow: number; promptSuggestions: boolean };
 }
 
 /** Resolve the safety reviewer once, when a Codex session is created.
@@ -857,6 +864,8 @@ export class SessionStream {
   fastMode = false;
   /** Codex's speed tier (§14.59), mirrored from provider_config. */
   serviceTier: string | null = null;
+  /** Codex's Persistent reasoning switch (§14.59), mirrored likewise. */
+  persistent = false;
   /** The Claude CLI's fast-mode verdict at its last init; memory only, like
    *  `sessionInfo` (it describes the running process). */
   fastModeVerdict: FastModeVerdict | null = null;
@@ -1174,6 +1183,10 @@ export class SessionStream {
   // time; a finish meanwhile asks again once it lands.
   private recapInflight = false;
   private recapAgain: number | null = null;
+  // The answer the next-prompt suggestion follows (§14.138), and the Codex
+  // request in flight for it.
+  private suggestAfterRowId: number | null = null;
+  private suggestInflight = false;
   private pendingTurnErrorKind: string | null = null;
   // The turn's prompt-cache ledger (lib/promptCache.ts), held from its
   // `usage final:true` until `stop` names the final assistant row it lands
@@ -1254,6 +1267,7 @@ export class SessionStream {
     ultracode?: boolean;
     fastMode?: boolean;
     serviceTier?: string | null;
+    persistent?: boolean;
     effectiveModel?: string | null;
     customEndpoint?: boolean;
     heldInputs?: HeldInput[];
@@ -1282,6 +1296,7 @@ export class SessionStream {
     this.ultracode = opts.ultracode === true;
     this.fastMode = opts.fastMode === true;
     this.serviceTier = opts.serviceTier ?? null;
+    this.persistent = opts.persistent === true;
     this.effectiveModel = opts.effectiveModel ?? null;
     this.held = opts.heldInputs ?? [];
     this.waiting = opts.waitingInputs ?? [];
@@ -2655,6 +2670,9 @@ export class SessionStream {
         if (ev.service_tier !== undefined && this.kind === 'codex' && (ev.service_tier ?? null) !== this.serviceTier) {
           try { setEffortSwitch(this.id, 'serviceTier', ev.service_tier ?? null); this.serviceTier = ev.service_tier ?? null; markSummaryDirty(this.id); } catch {}
         }
+        if (typeof ev.persistent === 'boolean' && this.kind === 'codex' && ev.persistent !== this.persistent) {
+          try { setEffortSwitch(this.id, 'persistent', ev.persistent); this.persistent = ev.persistent; markSummaryDirty(this.id); } catch {}
+        }
         const effortFrame: Extract<WorkerEvent, { type: 'effort_changed' }> = {
           type: 'effort_changed',
           // BridgeEvent.effort_changed (locked) types effort as EffortLevel|null;
@@ -2663,7 +2681,7 @@ export class SessionStream {
           appliedAtNextStart: !!ev.applied_at_next_start,
         };
         if (this.kind === 'claude') { effortFrame.ultracode = this.ultracode; effortFrame.fastMode = this.fastMode; }
-        if (this.kind === 'codex') effortFrame.serviceTier = this.serviceTier;
+        if (this.kind === 'codex') { effortFrame.serviceTier = this.serviceTier; effortFrame.persistent = this.persistent; }
         this._broadcast(effortFrame);
         break;
       case 'effective_model':
@@ -2769,6 +2787,14 @@ export class SessionStream {
         this._broadcast(withRowId(payload, this._persist('event', payload)));
         break;
       }
+      case 'prompt_suggestion':
+        // Claude's CLI, right after the result (§14.138). Transient: never
+        // replayed, so a missed one is simply gone.
+        if (this.kind === 'claude' && this.suggestAfterRowId != null && typeof ev.text === 'string'
+            && this._promptSuggestionsOn()) {
+          this._storePromptSuggestion(ev.text, this.suggestAfterRowId);
+        }
+        break;
       case 'inputs_taken':
         // Replayed too: the list is durable, and only a listed input moves
         // (to when it was read, on the agent's clock like its turn's rows).
@@ -2792,7 +2818,8 @@ export class SessionStream {
           } catch {}
         }
         // A provider repeats its notices at every start: one row says it.
-        if (this.providerNotices.has(summary)) break;
+        // `each` (a refusal, a denial) is one event per occurrence.
+        if (ev.each !== true && this.providerNotices.has(summary)) break;
         if (!this._flushAssistant()) break; // order-preserving stop (16.3)
         this.providerNotices.add(summary);
         const payload = {
@@ -3239,6 +3266,9 @@ export class SessionStream {
         if (!this.isReplaying && isNewFinish && !terminalError && !interrupted && !waitingLeft
             && typeof finalAssistantId === 'number') {
           this._scheduleRecap(finalAssistantId);
+          // The next-prompt suggestion follows the same answer (§14.138).
+          this.suggestAfterRowId = finalAssistantId;
+          this._askPromptSuggestion(finalAssistantId);
         }
         // Order (§14.47): stop → status → unread (DB + `session_unread`) →
         // finish cursor → usage poll → push → Telegram. The in-app marker
@@ -3979,7 +4009,7 @@ export class SessionStream {
     // The switches beside effort are construction config: the row is their
     // truth for the next start/resume, written first so an agent too old to
     // echo them still gets them at the restart (§14.56, §14.59).
-    const { ultracode, fastMode, serviceTier } = switches;
+    const { ultracode, fastMode, serviceTier, persistent } = switches;
     const params: Record<string, unknown> = { session_id: this.id, effort: effort ?? null };
     if (this.kind === 'claude') {
       if (typeof ultracode === 'boolean') {
@@ -3997,6 +4027,11 @@ export class SessionStream {
       setEffortSwitch(this.id, 'serviceTier', serviceTier);
       this.serviceTier = serviceTier;
       params.service_tier = serviceTier;
+    }
+    if (this.kind === 'codex' && typeof persistent === 'boolean') {
+      setEffortSwitch(this.id, 'persistent', persistent);
+      this.persistent = persistent;
+      params.persistent = persistent;
     }
     const client = getAgentClientForVpsId(this.vpsId);
     await client.call('set_effort', params);
@@ -5882,6 +5917,47 @@ export class SessionStream {
     })();
   }
 
+  /** The user's likely next message (lib/promptSuggestion.ts, §14.138),
+   *  stored like the recap: on the session row, published with its summary,
+   *  shown while `afterRowId` is the last word. Never for a session nobody
+   *  watches, nor on a custom endpoint (a paid extra request). */
+  private _promptSuggestionsOn(): boolean {
+    const key = promptSuggestionSetting(this.kind);
+    return !!key && getSetting(key) !== 'false' && !this.customEndpoint && !this._unattended();
+  }
+
+  private _storePromptSuggestion(text: string, afterRowId: number): void {
+    const clean = text.trim().slice(0, PROMPT_SUGGESTION_MAX_CHARS);
+    if (!clean) return;
+    const value: PromptSuggestion = { text: clean, afterRowId, at: Date.now() };
+    try {
+      db.update(agentSessions).set({ promptSuggestionJson: JSON.stringify(value) })
+        .where(eq(agentSessions.id, this.id)).run();
+      markSummaryDirty(this.id);
+    } catch { /* the next finish brings another */ }
+  }
+
+  /** Codex: ask the agent (`thread/sample` on an ephemeral fork). Claude's
+   *  CLI sends its own after the result (`prompt_suggestion` event). An agent
+   *  too old for the RPC just has none. */
+  private _askPromptSuggestion(afterRowId: number): void {
+    if (this.kind !== 'codex' || this.suggestInflight || !this._promptSuggestionsOn()) return;
+    this.suggestInflight = true;
+    void (async () => {
+      try {
+        const r = await getAgentClientForVpsId(this.vpsId).call<{ ok?: boolean; text?: string }>(
+          'prompt_suggestion', { session_id: this.id }, { timeoutMs: PROMPT_SUGGESTION_RPC_MS },
+        );
+        // A later finish moved on: this guess answers an older turn.
+        if (r?.ok && typeof r.text === 'string' && this.suggestAfterRowId === afterRowId) {
+          this._storePromptSuggestion(r.text, afterRowId);
+        }
+      } catch { /* none for this turn */ } finally {
+        this.suggestInflight = false;
+      }
+    })();
+  }
+
   private _unattended(): boolean {
     try {
       return db.select({ unattended: agentSessions.unattended }).from(agentSessions)
@@ -6045,6 +6121,7 @@ export function getOrCreateStream(sessionId: string): SessionStream | null {
     ultracode: ultracodeOf(row.providerConfig),
     fastMode: fastModeOf(row.providerConfig),
     serviceTier: serviceTierOf(row.providerConfig),
+    persistent: persistentOf(row.providerConfig),
     customEndpoint: !!connectionConfig(row.providerConfig).customEndpoint,
     // Last API-confirmed model — needed right after a Charon restart so the
     // very next assistant flush is stamped correctly (the agent won't re-emit

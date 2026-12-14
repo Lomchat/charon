@@ -361,6 +361,10 @@ export const agentSessions = sqliteTable('agent_sessions', {
   // The recap after the last finished turn (lib/sessionRecap.ts, §14.122):
   // JSON `SessionRecap`. Read as `recap`.
   recapJson: text('recap'),
+  // The user's likely next message after the last finished turn
+  // (lib/promptSuggestion.ts, §14.138): JSON `PromptSuggestion`, shown in
+  // grey in the empty composer. Read as `promptSuggestion`.
+  promptSuggestionJson: text('prompt_suggestion'),
   // The last context-window reading (lib/contextReading.ts): JSON
   // `ContextReading`. What the header gauge shows before the live reading
   // answers, and while the session sleeps. Never sent as a column.

@@ -1,5 +1,7 @@
 import 'server-only';
 import { parseSessionRecap } from '@/lib/sessionRecap';
+import { parsePromptSuggestion, promptSuggestionSetting } from '@/lib/promptSuggestion';
+import { getSetting } from '@/lib/server/hub/settings';
 import { parsePromptCache } from '@/lib/promptCache';
 import { eq, sql } from 'drizzle-orm';
 import { accountProfileId, accountProfileNumber } from '@/lib/accountProfiles';
@@ -147,6 +149,9 @@ export function annotateSessionRows(
       goal: parseSessionGoal(r.goalJson),
       recapJson: undefined as unknown as AgentSession['recapJson'],
       recap: parseSessionRecap(r.recapJson),
+      promptSuggestionJson: undefined as unknown as AgentSession['promptSuggestionJson'],
+      // Turned off in Settings: the last one stored goes too (§14.138).
+      promptSuggestion: suggestionsOff(r.kind) ? null : parsePromptSuggestion(r.promptSuggestionJson),
       contextReadingJson: undefined as unknown as AgentSession['contextReadingJson'],
       heldInputsJson: undefined as unknown as AgentSession['heldInputsJson'],
       waitingInputsJson: undefined as unknown as AgentSession['waitingInputsJson'],
@@ -167,4 +172,9 @@ export function annotateSessionRows(
       lastActivityMs: lastActivityBySession.get(r.id) ?? null,
     };
   });
+}
+
+function suggestionsOff(kind: string): boolean {
+  const key = promptSuggestionSetting(kind);
+  return !key || getSetting(key) === 'false';
 }

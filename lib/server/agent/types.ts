@@ -256,7 +256,7 @@ export type AgentEvent = (
   // null fields mean "cleared back to default".
   | { event: 'model_changed'; session_id: string; model: string | null; fallback_model: string | null; applied_at_next_start?: boolean }
   // ultracode (agent >= 0.134.0, Claude): the switch beside effort (§14.56).
-  | { event: 'effort_changed'; session_id: string; effort: AnyEffort | null; ultracode?: boolean; fast_mode?: boolean; service_tier?: string | null; applied_at_next_start?: boolean }
+  | { event: 'effort_changed'; session_id: string; effort: AnyEffort | null; ultracode?: boolean; fast_mode?: boolean; service_tier?: string | null; persistent?: boolean; applied_at_next_start?: boolean }
   // effective_model (agent >= 0.6.0): the model id Anthropic actually used on
   // the last AssistantMessage. Emitted on CHANGE only (= once per turn at
   // most). Useful when the configured `model` is an alias ('opus' → real id)
@@ -370,7 +370,12 @@ export type AgentEvent = (
   // saying they wait.
   | { event: 'inputs_taken'; session_id: string; client_message_ids: string[] }
   // A provider's own non-blocking warning (Codex deprecation/config/warning).
-  | { event: 'provider_notice'; session_id: string; provider?: string; kind?: string; summary: string; details?: string }
+  // `each`: one row per occurrence (a refusal, a denial), never merged with
+  // an earlier notice of the same words.
+  | { event: 'provider_notice'; session_id: string; provider?: string; kind?: string; summary: string; details?: string; each?: boolean }
+  // The user's likely next message, after a finished turn (Claude's CLI;
+  // Codex answers the `prompt_suggestion` RPC instead). Transient, §14.138.
+  | { event: 'prompt_suggestion'; session_id: string; text: string }
   // session_info (agent >= 0.36.0): the CLI's init frame. `capabilities` is the
   // sanctioned feature-detection channel (CLI >= 2.1.205) — prefer it to
   // comparing version strings. `model_efforts` is per-model effort support,
@@ -674,6 +679,8 @@ export type AgentMethodName =
   | 'set_effort'
   | 'side_question'
   | 'set_goal'
+  // The composer's next-prompt suggestion (Codex, agent >= 0.174.0, §14.138).
+  | 'prompt_suggestion'
   // Mirror Charon's display name into the provider transcript (agent >=
   // 0.38.0). Peer routing has its own stable handle.
   | 'set_session_name'

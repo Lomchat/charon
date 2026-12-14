@@ -224,6 +224,18 @@ async def _close_codex_client(client: Any) -> None:
         pass
 
 
+# ── Next-prompt suggestion ───────────────────────────────────────────────────
+# Asked on an ephemeral fork after a finished turn (`prompt_suggestion`); the
+# answer fills the composer in grey, Tab writes it (§14.138).
+PROMPT_SUGGESTION_PROMPT = (
+    "Write the message the user will most likely send next in this conversation, "
+    "exactly as they would type it: one short request or instruction (15 words at most) "
+    "that moves their work forward, in the language the user writes in. Reply with that "
+    "message only, without quotes or preamble. Reply with nothing only if the user has "
+    "clearly ended the conversation."
+)
+
+
 # ── Thread writer lock ───────────────────────────────────────────────────────
 # Codex lets ONE process write a thread: a flock under
 # ``$CODEX_HOME/thread-writer-locks`` that lives exactly as long as the
@@ -867,6 +879,14 @@ class CodexSession:
         self._thread: Any = None            # AsyncThread
         # The service tier the thread holds: an override outlives its turn.
         self._thread_service_tier: str | None = None
+        # Same for the effort: Persistent left on the thread must be replaced
+        # by a named effort when the switch goes off (`_effort_wire`).
+        self._thread_effort: str | None = None
+        # {model id: (efforts, default effort)} + "" → default id, read once
+        # from this session's app-server (`_model_catalog`).
+        self._catalog: dict[str, Any] | None = None
+        # The root thread's last finished turn: `thread/sample` forks there.
+        self._last_turn_id: str | None = None
         self._active_turn: Any = None       # AsyncTurnHandle (live turn)
         self._main_task: asyncio.Task | None = None
         self._global_task: asyncio.Task | None = None
@@ -1296,6 +1316,28 @@ class CodexSession:
         return {"ok": True, "skills": skills, "skill_errors": errors,
                 "apps": apps, "apps_error": apps_error}
 
+    async def prompt_suggestion(self) -> dict[str, Any]:
+        """The user's likely next message, for the composer's grey suggestion:
+        one low-effort response on an ephemeral fork of the finished turn
+        (`thread/sample`, experimental), sharing the thread's prompt cache.
+        Nothing is written into the thread. Never on a custom endpoint (the
+        user pays per request there)."""
+        if self._client is None or endpoint_of(self.codex_config):
+            return {"ok": False, "reason": "unavailable"}
+        tid, turn = self.claude_session_id, self._last_turn_id
+        if self.status == "thinking" or not tid or not turn or getattr(self, "_thread_unmaterialized", False):
+            return {"ok": False, "reason": "busy"}
+        try:
+            result = await asyncio.wait_for(self._client._client.request(
+                "thread/sample",
+                {"threadId": tid, "expectedTurnId": turn, "prompt": PROMPT_SUGGESTION_PROMPT, "effort": "low"},
+                response_model=codex_compat.RawResponse,
+            ), timeout=90)
+        except Exception as e:
+            return {"ok": False, "error": f"{type(e).__name__}: {e}"[:300]}
+        text = result.get("text") if isinstance(result, dict) else None
+        return {"ok": True, "text": text.strip()[:500] if isinstance(text, str) else ""}
+
     async def set_goal(self, objective: str | None, token_budget: int | None = None) -> dict[str, Any]:
         """Set (or clear, `objective=None`) the thread's goal: Codex keeps
         working toward it across turns until met or its budget is spent."""
@@ -1546,9 +1588,10 @@ class CodexSession:
         )
         await self._save_state()
 
-    async def set_effort(self, effort: str | None, service_tier: Any = _UNSET) -> None:
-        """Effort and the speed tier beside it: both are sent with every turn,
-        so both apply at the next one. `service_tier` absent = unchanged."""
+    async def set_effort(self, effort: str | None, service_tier: Any = _UNSET,
+                         persistent: Any = _UNSET) -> None:
+        """Effort and the switches beside it (speed tier, Persistent): all are
+        sent with every turn, so all apply at the next one. Absent = unchanged."""
         if endpoint_of(self.codex_config):
             selected_params(endpoint_of(self.codex_config), "codex", self.model or "", effort)
         elif effort is not None and effort not in self.VALID_EFFORTS:
@@ -1557,10 +1600,13 @@ class CodexSession:
         self.effort = effort or None
         if service_tier is not _UNSET:
             self.codex_config["service_tier"] = _service_tier_id(service_tier)
+        if isinstance(persistent, bool):
+            self.codex_config["persistent"] = persistent
         self._emit(
             "effort_changed",
             effort=self.effort,
             service_tier=self.codex_config.get("service_tier"),
+            persistent=bool(self.codex_config.get("persistent")),
             applied_at_next_start=False,
         )
         await self._save_state()
@@ -1651,6 +1697,8 @@ class CodexSession:
         # Thread totals restart with the new thread (`_begin_turn` deltas).
         self._last_thread_usage = None
         self._thread_service_tier = None
+        self._thread_effort = None
+        self._last_turn_id = None
         return {"from_thread": tid, "thread_provider": bound,
                 "provider": self._model_provider() or "default"}
 
@@ -1670,6 +1718,8 @@ class CodexSession:
             "summary": cfg.get("summary") if cfg.get("summary") in ("auto", "concise", "detailed", "none") else None,
             "personality": cfg.get("personality") if cfg.get("personality") in ("friendly", "pragmatic", "none") else None,
             "service_tier": _service_tier_id(cfg.get("serviceTier")),
+            # Persistent reasoning, a switch beside effort (§14.59).
+            "persistent": cfg.get("persistent") is True,
             "ephemeral": bool(cfg.get("ephemeral")),
             "model_provider": cfg.get("modelProvider") if isinstance(cfg.get("modelProvider"), str) else None,
             "env": {str(k): str(v)[:8192] for k, v in (cfg.get("env") or {}).items()}
@@ -2039,6 +2089,7 @@ class CodexSession:
             from openai_codex.api import AsyncThread
             new_thread = AsyncThread(self._client, result.thread.id)
             self._thread_service_tier = getattr(result, "service_tier", None)
+            self._thread_effort = _enum_val(getattr(result, "reasoning_effort", None))
             response_thread = result.thread
         else:
             new_thread = await self._sdk_thread_start(self._client, resume=False)
@@ -2781,6 +2832,7 @@ class CodexSession:
             return AsyncThread(client, await self._thread_resume(client, params))
         result = await client._client.thread_start(params)
         self._thread_service_tier = getattr(result, "service_tier", None)
+        self._thread_effort = _enum_val(getattr(result, "reasoning_effort", None))
         return AsyncThread(client, result.thread.id)
 
     async def _thread_resume(self, client: Any, params: dict[str, Any]) -> str:
@@ -2811,6 +2863,8 @@ class CodexSession:
             )
         tier = result.raw.get("serviceTier")
         self._thread_service_tier = tier if isinstance(tier, str) else None
+        effort = result.raw.get("reasoningEffort")
+        self._thread_effort = effort if isinstance(effort, str) else None
         return result.thread.id
 
     async def _sdk_turn(self, thread: Any, content: Any) -> Any:
@@ -2828,8 +2882,9 @@ class CodexSession:
             params["sandboxPolicy"] = _sandbox_policy_wire(self.permission_mode)
         if self.model:
             params["model"] = self.model
-        if self.effort and not endpoint_of(self.codex_config):
-            params["effort"] = self.effort
+        effort = await self._effort_wire()
+        if effort is not None:
+            params["effort"] = effort
         for src, dst in (
             ("output_schema", "outputSchema"),
             ("personality", "personality"),
@@ -2846,7 +2901,56 @@ class CodexSession:
         result = await self._client._client.turn_start(thread.id, content, params=params)
         if tier is not None:
             self._thread_service_tier = tier
+        if effort is not None:
+            self._thread_effort = effort
         return AsyncTurnHandle(self._client, thread.id, result.turn.id)
+
+    async def _effort_wire(self) -> str | None:
+        """The effort to send; None inherits. Persistent is a switch beside
+        effort that REPLACES it, on a model whose catalog offers it (elsewhere
+        the switch waits, unused). Like the tier, a sent effort outlives its
+        turn: leaving Persistent with no effort of our own must name one."""
+        if endpoint_of(self.codex_config):
+            return None
+        efforts, default = await self._model_efforts()
+        if self.codex_config.get("persistent") and "persistent" in efforts:
+            return "persistent"
+        if self.effort:
+            return self.effort
+        if self._thread_effort == "persistent":
+            return default if default and default != "persistent" else "medium"
+        return None
+
+    async def _model_efforts(self) -> tuple[list[str], str | None]:
+        """The current model's efforts and default effort, from this session's
+        own app-server catalog (read once; a failure retries next turn)."""
+        if self._catalog is None and self._client is not None:
+            try:
+                resp = await self._client.models(include_hidden=True)
+                raw = getattr(resp, "data", None)
+                if raw is None:
+                    raw = getattr(resp, "models", None) or []
+                catalog: dict[str, Any] = {}
+                for m in raw:
+                    mid = getattr(m, "id", None) or getattr(m, "model", None)
+                    if not isinstance(mid, str):
+                        continue
+                    efforts = [_enum_val(getattr(e, "reasoning_effort", e))
+                               for e in (getattr(m, "supported_reasoning_efforts", None) or [])]
+                    catalog[mid] = ([e for e in efforts if isinstance(e, str)],
+                                    _enum_val(getattr(m, "default_reasoning_effort", None)))
+                    if getattr(m, "is_default", False):
+                        catalog.setdefault("", mid)
+                self._catalog = catalog
+            except Exception:
+                return [], None
+        catalog = self._catalog or {}
+        model = self.model or self._effective_model or catalog.get("")
+        found = catalog.get(model) if isinstance(model, str) else None
+        if not isinstance(found, tuple):
+            self._catalog = None    # a model newer than our read: read again next turn
+            return [], None
+        return found
 
     def to_info(self) -> dict[str, Any]:
         return {
@@ -2994,6 +3098,7 @@ class CodexSession:
             "summary": self.codex_config.get("summary"),
             "personality": self.codex_config.get("personality"),
             "serviceTier": self.codex_config.get("service_tier"),
+            "persistent": bool(self.codex_config.get("persistent")),
             "ephemeral": self.codex_config.get("ephemeral", False),
             "modelProvider": self._model_provider(),
             "env": self.codex_config.get("env", {}),
@@ -3289,6 +3394,8 @@ class CodexSession:
                 turn = getattr(payload, "turn", None)
                 status = getattr(turn, "status", None)
                 status = getattr(status, "value", status)
+                if isinstance(getattr(turn, "id", None), str):
+                    self._last_turn_id = turn.id
                 # Final usage
                 final = dict(self._last_usage or {"output_tokens": 0, "input_tokens": 0})
                 final["final"] = True

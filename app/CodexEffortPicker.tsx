@@ -3,7 +3,7 @@ import PickerControl from './PickerControl';
 import { useEffect, useState } from 'react';
 import type { CodexModelPick } from '@/lib/types/api';
 import { CODEX_CANONICAL_EFFORTS } from '@/lib/types/api';
-import { getCodexModels, peekCodexModels } from './codexModelsCache';
+import { CODEX_PERSISTENT, getCodexModels, peekCodexModels } from './codexModelsCache';
 
 type Props = {
   presentation?: 'select' | 'list';
@@ -52,9 +52,11 @@ export default function CodexEffortPicker({
 
   const model = modelId ? models.find((m) => m.id === modelId) : undefined;
   const perModel = model && Array.isArray(model.efforts) ? model.efforts : null;
-  const baseOptions = perModel && perModel.length
+  // Persistent is a switch beside effort (the effort popover's own row),
+  // never a rung of this ladder.
+  const baseOptions = (perModel && perModel.length
     ? perModel
-    : (globalEfforts.length ? globalEfforts : [...CODEX_CANONICAL_EFFORTS]);
+    : (globalEfforts.length ? globalEfforts : [...CODEX_CANONICAL_EFFORTS])).filter((e) => e !== CODEX_PERSISTENT);
 
   // Faithfully show a current value the computed list doesn't include.
   const options = value && !baseOptions.includes(value)

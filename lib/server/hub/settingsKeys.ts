@@ -53,6 +53,9 @@ export const SETTINGS_WRITE_ALLOWLIST = [
   'codex.default_service_tier',
   // 'false' = no recap under each finished turn (§14.122); default on.
   'claude.auto_recap',
+  // 'false' = no grey next-prompt suggestion in the composer (§14.138).
+  'claude.prompt_suggestions',
+  'codex.prompt_suggestions',
   // Auto-compact window in tokens, fleet-wide, read at every start: '400000'
   // or '' (= 1M, the default). The CLI caps it at the model's own window.
   'claude.auto_compact_window',

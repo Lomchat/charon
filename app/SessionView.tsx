@@ -48,7 +48,7 @@ import ScheduledTasksBar from './ScheduledTasksBar';
 import GoalBar from './GoalBar';
 import { fmtDuration, fmtMoment } from './taskTime';
 import Switch from './Switch';
-import { codexSpeedOf, useCodexSpeeds } from './codexModelsCache';
+import { codexSpeedOf, useCodexPersistent, useCodexSpeeds } from './codexModelsCache';
 import { SpeedRow, SwitchRow, fastModeBlocker, fastModeOffered } from './EffortSwitches';
 import { CLAUDE_FAST_BILLING, CLAUDE_FAST_HINT, CLAUDE_FAST_PRICE, CLAUDE_FAST_SPEED } from '@/lib/speedCosts';
 import { tipAttrs } from './tooltipText';
@@ -384,13 +384,13 @@ export default function SessionView({
   const {
     messages, currentAssistant, streamingInto, status, compacting: liveCompacting, held, waiting, pending, runtimeOutdated, runtimeVersions, permissionMode,
     liveActivity,
-    model, fallbackModel, effort, ultracode, fastMode, fastModeVerdict, serviceTier, modelPendingApply, effortPendingApply,
+    model, fallbackModel, effort, ultracode, fastMode, fastModeVerdict, serviceTier, persistent, modelPendingApply, effortPendingApply,
     effectiveModel, liveUsage, tokenUsage, responseSpeed,
     toolCalls, toolCallCount, edits, editsMissing, loadEditContents, bgTasks, bgOlderEnded,
     permQueue, questionQueue, exitPlanQueue,
     prefillInput, restoredInput, clearRestoredInput, error, isLoadingHistory, isSyncing, historyReady,
     hasMore, isLoadingMore, view: transcriptView, windowInFlight, requestWindow,
-    send: streamSend, sendNow, cancelInput, interrupt, forceStop, setMode, setModel, setEffort, setUltracode, setFastMode, setServiceTier,
+    send: streamSend, sendNow, cancelInput, interrupt, forceStop, setMode, setModel, setEffort, setUltracode, setFastMode, setServiceTier, setPersistent,
     doSleep, doResume, doRestart,
     respondPermission, respondQuestion, respondExitPlan,
     clearPrefillInput, loadMoreHistory, trimHistory, setHistoryHold, clearError,
@@ -551,6 +551,20 @@ export default function SessionView({
     () => recapToShow(recap, messages, status === 'thinking' || status === 'starting' || !!currentAssistant),
     [recap, messages, status, currentAssistant],
   );
+  // The next-prompt suggestion (§14.138), same rule, grey in the empty
+  // composer. Escape drops it for that answer (this view only). Not in the
+  // desk's compact composer, where Tab in an empty box is the desk's own key.
+  const promptSuggestion = selected.promptSuggestion ?? null;
+  const shownSuggestion = useMemo(
+    () => recapToShow(promptSuggestion, messages, status === 'thinking' || status === 'starting' || !!currentAssistant),
+    [promptSuggestion, messages, status, currentAssistant],
+  );
+  const [dismissedSuggestion, setDismissedSuggestion] = useState<number | null>(null);
+  const suggestionText = !compact && shownSuggestion && shownSuggestion.afterRowId !== dismissedSuggestion
+    ? shownSuggestion.text : null;
+  const dismissSuggestion = useCallback(() => {
+    setDismissedSuggestion(shownSuggestion?.afterRowId ?? null);
+  }, [shownSuggestion]);
   // ── Charon's own `/` commands (lib/slashCommands.ts) ──────────────────────
   // The note under the composer says why one did nothing; its text then stays
   // in the box (the handler answers false).
@@ -613,6 +627,10 @@ export default function SessionView({
           }
           if (sessionKind === 'codex' && /^(standard|fast|ultrafast)$/.test(word)) {
             await setServiceTier(word === 'standard' ? 'default' : word === 'fast' ? 'priority' : word);
+            return true;
+          }
+          if (sessionKind === 'codex' && /^persistent(\s+(on|off))?$/.test(word)) {
+            await setPersistent(word === 'persistent' ? !persistent : word.endsWith('on'));
             return true;
           }
           if (!isSessionEffort(sessionKind, word)) {
@@ -1575,6 +1593,7 @@ export default function SessionView({
             ultracode={ultracode} onSetUltracode={sessionKind === 'claude' ? setUltracode : undefined}
             fastMode={fastMode} fastModeVerdict={fastModeVerdict} onSetFastMode={sessionKind === 'claude' ? setFastMode : undefined}
             serviceTier={serviceTier} onSetServiceTier={sessionKind === 'codex' ? setServiceTier : undefined}
+            persistent={persistent} onSetPersistent={sessionKind === 'codex' ? setPersistent : undefined}
             modelPendingApply={modelPendingApply} effortPendingApply={effortPendingApply}
             effectiveModel={effectiveModel}
             onSetModel={setModel} onSetEffort={setEffort}
@@ -2022,6 +2041,8 @@ export default function SessionView({
             textareaRef={composerRef}
             onEmptyKey={onEmptyComposerKey}
             onNowEmpty={sendFirstNow}
+            suggestion={suggestionText}
+            onDismissSuggestion={dismissSuggestion}
           />
           </>
         )}
@@ -2215,7 +2236,7 @@ type InsertRequest = { text: string; nonce: number; block?: boolean };
 
 /** The recap to draw under the last answer (§14.122): none while a turn runs
  *  (`busy`), nor once the row it follows is no longer the last word. */
-export function recapToShow(recap: SessionRecap | null, messages: Msg[], busy: boolean): SessionRecap | null {
+export function recapToShow<T extends { afterRowId: number } = SessionRecap>(recap: T | null, messages: Msg[], busy: boolean): T | null {
   if (!recap || busy) return null;
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]!;
@@ -2269,7 +2290,12 @@ const ChatInputBar = memo(function ChatInputBar({
   sessionId, kind, permissionMode, onSetMode, onSend, prefillInput, clearPrefillInput, restoredInput, clearRestoredInput,
   pending, onUploadFiles, onDismissPending, insertRequest, clearInsertRequest, siblings, cwd, compacting = false,
   onAside, slashKey, onSlashAction, compact = false, textareaRef, onEmptyKey, onNowEmpty,
+  suggestion = null, onDismissSuggestion,
 }: {
+  /** The user's likely next message (§14.138): grey in the EMPTY box, Tab
+   *  (or its keycap) writes it, Escape drops it. */
+  suggestion?: string | null;
+  onDismissSuggestion?: () => void;
   /** Ctrl/⌘+⇧+↵ in an empty box: send the oldest waiting message now
    *  (true = there was one). */
   onNowEmpty?: () => boolean;
@@ -2464,6 +2490,39 @@ const ChatInputBar = memo(function ChatInputBar({
       try { ta.setSelectionRange(caret, caret); } catch { /* detached */ }
     });
   }, [setInput, compact]);
+
+  // The next-prompt suggestion (§14.138): shown while the box is empty.
+  const ghost = suggestion && !input ? suggestion : null;
+  const acceptSuggestion = useCallback(() => {
+    if (!suggestion || inputRef.current) return;
+    inputRef.current = suggestion;
+    caretRef.current = suggestion.length;
+    setInput(suggestion);
+    requestAnimationFrame(() => {
+      const ta = taRef.current;
+      if (!ta) return;
+      ta.focus();
+      try { ta.setSelectionRange(suggestion.length, suggestion.length); } catch { /* detached */ }
+    });
+  }, [suggestion, setInput]);
+  // Its keycap sits in the text box's bottom-right corner (a tap target on
+  // touch screens, which have no Tab key).
+  const [ghostKeyAt, setGhostKeyAt] = useState<{ right: number; bottom: number } | null>(null);
+  useLayoutEffect(() => {
+    const ta = taRef.current;
+    const bar = footerRef.current;
+    if (!ghost || !ta || !bar) { setGhostKeyAt(null); return; }
+    const place = () => {
+      const t = ta.getBoundingClientRect();
+      const b = bar.getBoundingClientRect();
+      setGhostKeyAt({ right: Math.round(b.right - t.right + 6), bottom: Math.round(b.bottom - t.bottom + 6) });
+    };
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(ta);
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, [ghost]);
 
   /** A quote: on its own lines, the caret on the line right below it. */
   const insertBlockAtCaret = useCallback((block: string) => {
@@ -2864,11 +2923,17 @@ const ChatInputBar = memo(function ChatInputBar({
         onKeyUp={rememberCaret}
         onBlur={rememberCaret}
         placeholder={compacting ? providerText.composerCompacting(kind)
+          : ghost ? ghost
           : touchInput
           ? providerText.composerHint(kind, true)
           : providerText.composerHint(kind, false)}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
+          // The grey suggestion: Tab writes it out, Escape drops it.
+          if (ghost && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            if (e.key === 'Tab') { e.preventDefault(); acceptSuggestion(); return; }
+            if (e.key === 'Escape') { e.preventDefault(); onDismissSuggestion?.(); return; }
+          }
           // Mobile Enter always inserts a newline, even with the @ menu open.
           if (e.key === 'Enter' && window.matchMedia?.('(pointer: coarse)').matches) return;
           // An open `/` menu owns the same keys: Enter/Tab writes the command
@@ -2927,6 +2992,8 @@ const ChatInputBar = memo(function ChatInputBar({
           send();
         }}
         rows={3}
+        // An attribute, not a class: motion.ts toggles classes on this node.
+        data-suggestion={ghost ? '' : undefined}
         // Inline: a user-chosen value must outrank every density/breakpoint
         // min-height. Clamped to the same viewport share the grip allows.
         style={{
@@ -2934,6 +3001,13 @@ const ChatInputBar = memo(function ChatInputBar({
           ...(sized ? { minHeight: `min(${shownSize.height}px, ${COMPOSER_MAX_VIEWPORT_SHARE * 100}dvh)` } : null),
         } as CSSProperties}
       />
+      {ghost && ghostKeyAt && (
+        <button type="button" className="ci-suggest-key" style={{ right: ghostKeyAt.right, bottom: ghostKeyAt.bottom }}
+          title="Write the suggestion" aria-label="Write the suggestion"
+          onMouseDown={(e) => e.preventDefault()} onClick={acceptSuggestion}>
+          <kbd>Tab</kbd>
+        </button>
+      )}
       <div className="ci-send-col">
         <button
           type="button"
@@ -3192,11 +3266,14 @@ function LiveUsageRings({ vpsId, profile, kind, ...rest }: {
   return <UsageRings usage={usage} kind={kind} {...rest} />;
 }
 
+/** Codex's Persistent reasoning, in its tooltip. */
+const CODEX_PERSISTENT_HINT = 'Keeps working until the task is done, with a clock and a time budget';
+
 /** Direct choices use the same provider catalogs as the creation/settings forms. */
 function SessionRuntimePanel({
   tokenUsage, vpsName, onUsageRefresh, usageAccountLabel, kind, accountProfile = "default", profileNumber, vpsId, model, fallbackModel, effort,
   ultracode = false, onSetUltracode, fastMode = false, fastModeVerdict = null, onSetFastMode,
-  serviceTier = null, onSetServiceTier,
+  serviceTier = null, onSetServiceTier, persistent = false, onSetPersistent,
   modelPendingApply, effortPendingApply, effectiveModel,
   onSetModel, onSetEffort, onApplyNow, sessionId, endpoint, onEndpointChanged, context, accountSwitch,
   openRequest,
@@ -3216,6 +3293,10 @@ function SessionRuntimePanel({
    *  tiers; no setter = no control. */
   serviceTier?: string | null;
   onSetServiceTier?: (tier: string | null) => Promise<void>;
+  /** Codex's Persistent reasoning (§14.59), offered on the models whose
+   *  catalog lists it; no setter = no switch. */
+  persistent?: boolean;
+  onSetPersistent?: (on: boolean) => Promise<void>;
   accountSwitch: AccountSwitchTarget;
   profileNumber?: number;
   accountProfile?: string;
@@ -3243,6 +3324,7 @@ function SessionRuntimePanel({
   // The account gauges come from the usage store HERE (app/usageStore.ts).
   const usage = useUsage(vpsId, asSessionProvider(kind), accountProfile);
   const speeds = useCodexSpeeds(vpsId, accountProfile, model || effectiveModel || '', !!onSetServiceTier);
+  const persistentOffered = useCodexPersistent(vpsId, accountProfile, model || effectiveModel || '', !!onSetPersistent);
   const [endpointOpen, setEndpointOpen] = useState(false);
   const [open, setOpen] = useState<'model' | 'effort' | null>(null);
   const [saving, setSaving] = useState(false);
@@ -3343,6 +3425,11 @@ function SessionRuntimePanel({
   const speedTier = speeds?.tiers.find((t) => t.id === speed);
   const speedRow = !!onSetServiceTier && !endpoint.active && (!!speeds || speed !== 'default');
   const speedTag = speedRow && speed !== 'default' && !!speedTier ? speedTier.name : null;
+  // Persistent (Codex): offered only where the model's catalog lists it; a
+  // switch left on for a model without it keeps its row (to turn it off) and
+  // loses its tag — the agent sends the plain effort there.
+  const persistentRow = !!onSetPersistent && !endpoint.active && (persistentOffered === true || persistent);
+  const showPersistent = persistent && persistentRow && persistentOffered === true;
   // A switch saves in place: the popover stays open on its row.
   const saveInPlace = async (run: () => Promise<void>) => {
     if (saving) return;
@@ -3375,7 +3462,7 @@ function SessionRuntimePanel({
             fills from the selection beside it. */}
         {hasEffortAxis(kind) && (!endpoint.active || customEfforts.length > 0) && (
           <button ref={effortButton} type="button" className={`runtime-cell runtime-effort${anyPending ? ' has-pending' : ''}`}
-            onClick={() => toggle('effort')} disabled={saving} title={`Effort: ${effort ?? 'default'}${showUltracode ? ' · ultracode on' : ''}${showFast ? ' · fast on' : ''}${fastBlocked ? ` · fast refused: ${fastBlocked}` : ''}${speedTag ? ` · speed: ${speedTag}` : ''}`} aria-label="Change effort" aria-haspopup="menu" aria-expanded={open === 'effort'}>
+            onClick={() => toggle('effort')} disabled={saving} title={`Effort: ${effort ?? 'default'}${showUltracode ? ' · ultracode on' : ''}${showFast ? ' · fast on' : ''}${fastBlocked ? ` · fast refused: ${fastBlocked}` : ''}${speedTag ? ` · speed: ${speedTag}` : ''}${showPersistent ? ' · persistent on' : ''}`} aria-label="Change effort" aria-haspopup="menu" aria-expanded={open === 'effort'}>
             <span className="runtime-value">
               <span className="runtime-effort-symbol" aria-hidden="true">✦</span>
               {endpoint.active ? <EndpointEffortSummary endpoint={endpoint.active} kind={kind} model={model || ''} effort={customEffort} /> : EffortSummary
@@ -3390,6 +3477,7 @@ function SessionRuntimePanel({
             {fastBlocked && <span className="runtime-switch-tag tone-info is-blocked" title="Fast refused"
               {...tipAttrs({ detail: [fastBlocked, 'Running at standard speed'] })}>fast</span>}
             {speedTag && <span className="runtime-switch-tag tone-info" title={speedTier?.hint}>{speedTag.toLowerCase()}</span>}
+            {showPersistent && <span className="runtime-switch-tag" title={CODEX_PERSISTENT_HINT}>persistent</span>}
           </button>
         )}
         {/* The popover kit (app.css § Popover kit): a head, then one tile per
@@ -3448,6 +3536,12 @@ function SessionRuntimePanel({
               value={speed} disabled={saving}
               hint={speed !== 'default' && speeds && !speedTier ? 'Not offered by this model' : undefined}
               onChange={(tier) => void saveInPlace(() => onSetServiceTier(tier === speeds?.defaultTier ? null : tier))} />
+          )}
+          {open === 'effort' && persistentRow && onSetPersistent && (
+            <SwitchRow className="pop-tile runtime-switch" label="Persistent" glyph="∞" on={persistent} disabled={saving}
+              title={CODEX_PERSISTENT_HINT}
+              hint={persistentOffered === true ? 'Replaces the effort' : 'Not offered by this model'}
+              onFlip={(on) => void saveInPlace(() => onSetPersistent(on))} />
           )}
           {open === 'effort' && EffortSwitches && (
             <EffortSwitches vpsId={vpsId} modelId={model || effectiveModel || ''} value={effort ?? ''} disabled={saving}

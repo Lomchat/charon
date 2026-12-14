@@ -110,8 +110,8 @@ const NAV_KEYWORDS: Partial<Record<Cat, string>> = {
   commands: 'slash prompt command',
   updates: 'auto-update sdk version release',
   ...Object.fromEntries(SESSION_PROVIDERS.map((p) => [p, 'model effort speed fast mode default']) as [Cat, string][]),
-  claude: 'model fallback effort speed fast ultracode recap mode settings files catalog api key',
-  codex: 'model effort speed fast ultrafast mode approve reviewer',
+  claude: 'model fallback effort speed fast ultracode recap suggest next prompt tab complete mode settings files catalog api key',
+  codex: 'model effort speed fast ultrafast persistent suggest next prompt tab complete mode approve reviewer',
   cursor: 'model effort speed fast thinking context mode usage',
   antigravity: 'agy gemini google model thinking mode plan',
 };
@@ -549,6 +549,10 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                         <Toggle checked={s['claude.auto_recap'] !== 'false'} size="sm"
                           onChange={(v) => set('claude.auto_recap', v ? '' : 'false')} label="Recap after each turn" />
                       </SetRow>
+                      <SetRow label="Suggest next prompt" hint="Grey in the message box · Tab · from each session's next start">
+                        <Toggle checked={s['claude.prompt_suggestions'] !== 'false'} size="sm"
+                          onChange={(v) => set('claude.prompt_suggestions', v ? '' : 'false')} label="Suggest the next prompt" />
+                      </SetRow>
                       <SetRow label="Compact at" hint="From each session's next start">
                         <Segmented label="Auto-compact window"
                           value={s['claude.auto_compact_window'] === '400000' ? '400k' : '1m'}
@@ -657,6 +661,10 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                         <Toggle checked={(s['codex.default_approvals_reviewer'] ?? 'auto_review') === 'auto_review'} size="sm"
                           onChange={(v) => set('codex.default_approvals_reviewer', v ? 'auto_review' : 'user')}
                           label={providerText.autoReviewDefault('codex')} />
+                      </SetRow>
+                      <SetRow label="Suggest next prompt" hint="Grey in the message box · Tab">
+                        <Toggle checked={s['codex.prompt_suggestions'] !== 'false'} size="sm"
+                          onChange={(v) => set('codex.prompt_suggestions', v ? '' : 'false')} label="Suggest the next prompt" />
                       </SetRow>
                     </SetCard>
                     {usageCard('codex')}

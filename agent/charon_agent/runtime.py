@@ -97,7 +97,7 @@ EXIT_ALREADY_RUNNING = 4
 _NO_STATE_EVENTS = frozenset({
     "assistant_text", "thinking", "usage", "generation_progress", "tool_progress",
     "edit_progress", "plan_progress", "bg_task_progress", "codex_signal",
-    "tool_activity", "endpoint_usage", "rate_limit",
+    "tool_activity", "endpoint_usage", "rate_limit", "prompt_suggestion",
 })
 
 # Provider SDK packages imported whole at boot (see module docstring).

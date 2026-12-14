@@ -116,7 +116,7 @@ async function saveInPlace(session: SessionRow, body: Body): Promise<Response> {
 
 function afterRowsChanged(id: string): void {
   // The recap described the old last answer.
-  db.update(agentSessions).set({ recapJson: null }).where(eq(agentSessions.id, id)).run();
+  db.update(agentSessions).set({ recapJson: null, promptSuggestionJson: null }).where(eq(agentSessions.id, id)).run();
   emitGlobalTranscriptReset(id, 'edit');
   forgetFirstUserMessage(id);
   markSummaryDirty(id);

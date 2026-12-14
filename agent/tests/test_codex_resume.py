@@ -236,6 +236,26 @@ class TestCodexResume(unittest.TestCase):
         s._configure({"serviceTier": "flex"})
         self.assertEqual(s._service_tier_wire(), "flex")
 
+    def test_persistent_replaces_effort_only_where_offered_and_never_sticks(self):
+        # §14.59: Persistent is a switch beside effort, sent as the effort
+        # `persistent` only on a model whose catalog lists it. Like the tier,
+        # a sent effort outlives its turn: switching it off with no effort of
+        # our own must name one, or every later turn stays Persistent.
+        s = _make_session(THREAD_ID)
+        s._catalog = {"astra": (["low", "medium", "persistent"], "medium"),
+                      "sol": (["low", "medium"], "low"), "": "astra"}
+        asyncio.run(s.set_effort("low", persistent=True))
+        self.assertTrue(_events(s, "effort_changed")[-1]["persistent"])
+        self.assertEqual(asyncio.run(s._effort_wire()), "persistent")   # default model offers it
+        s.model = "sol"
+        self.assertEqual(asyncio.run(s._effort_wire()), "low")          # this one does not
+        s.model = "astra"
+        s._thread_effort = "persistent"
+        asyncio.run(s.set_effort(None, persistent=False))
+        self.assertEqual(asyncio.run(s._effort_wire()), "medium")       # the model's default
+        s._thread_effort = "medium"
+        self.assertIsNone(asyncio.run(s._effort_wire()))
+
     def test_a_thread_is_dropped_only_when_codex_would_refuse_its_provider(self):
         # §14.131: Codex binds a thread to the model provider that created it.
         # The handle is dropped (fresh thread, the hub hands the history over)

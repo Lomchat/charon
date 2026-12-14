@@ -74,6 +74,20 @@ export function useCodexSpeeds(vpsId: string, profile: string, modelId: string, 
   };
 }
 
+/** Does this model offer Persistent reasoning (an effort its catalog lists,
+ *  shown as a switch beside effort, §14.59)? `modelId` empty = the catalog
+ *  default. null while unknown. */
+export function useCodexPersistent(vpsId: string, profile: string, modelId: string, enabled = true): boolean | null {
+  const catalog = useCodexCatalog(vpsId, profile, enabled);
+  if (!enabled || !catalog?.ok) return null;
+  const m = modelId ? catalog.models.find((x) => x.id === modelId) : catalog.models.find((x) => x.isDefault);
+  return !!m?.efforts?.includes(CODEX_PERSISTENT);
+}
+
+/** The catalog's effort value behind the Persistent switch: never a rung of
+ *  the effort ladder itself. */
+export const CODEX_PERSISTENT = 'persistent';
+
 /** Every tier any model of the catalog offers, beyond standard: the choices
  *  of the fleet default (a model without the tier runs at standard speed). */
 export function useCodexSpeedChoices(vpsId: string | null, profile = 'default'): CodexSpeedTier[] | null {

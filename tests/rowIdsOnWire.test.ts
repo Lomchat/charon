@@ -170,6 +170,7 @@ const FIXTURES: { [K in AgentEvent['event']]: Scenario } = {
   peer_spawn_request: { events: [{ event: 'peer_spawn_request', request_id: '', task: 't', seq: null }] },
   peer_kill_request: { events: [{ event: 'peer_kill_request', request_id: '', handle: 'kid', seq: null }] },
   peer_wake: { events: [{ event: 'peer_wake', message_id: 'm', seq: null }] },
+  prompt_suggestion: { events: [{ event: 'prompt_suggestion', text: 'run the tests', seq: null }] },
   shell_idle: { events: [{ event: 'shell_idle', shell_id: 's1', idle_seconds: 1, burst_seconds: 1, burst_bytes: 1, seq: null }] },
 };
 

@@ -250,7 +250,7 @@ def _peer_read_entries(events: list[dict[str, Any]]) -> list[str]:
 _PEER_HOLD_QUIET_EVENTS = frozenset({
     "assistant_text", "thinking", "usage", "generation_progress", "tool_progress",
     "edit_progress", "plan_progress", "bg_task_progress", "codex_signal",
-    "rate_limit", "endpoint_usage", "tool_activity",
+    "rate_limit", "endpoint_usage", "tool_activity", "prompt_suggestion",
 })
 # Idle: a peer turn of its own starts now.
 _PEER_RECEIVE_STATUSES = frozenset({"active", "failed"})
@@ -1332,6 +1332,8 @@ class Server:
             "session_runtime",
             # A peer answer waits for this sleeping session: the hub wakes it.
             "peer_wake",
+            # The next-prompt guess after a turn: stale once missed (§14.138).
+            "prompt_suggestion",
         )
         if not transient:
             # 1. durable log (mutates payload to add seq, ts)
@@ -2528,7 +2530,7 @@ class Server:
     _SESSION_METHODS = frozenset({
         "start_session", "subscribe", "unsubscribe", "send_input", "interrupt",
         "set_permission_mode", "set_model", "set_effort", "set_session_name",
-        "side_question", "set_goal",
+        "side_question", "set_goal", "prompt_suggestion",
         "set_session_handle",
         "fork_session", "compact_session", "rollback_session", "review_session",
         "codex_fork_points",
