@@ -10043,11 +10043,6 @@ html:not([data-file-icons='mono']) .tt-row:not(.ignored) > .tt-ico.fi { opacity:
   .du-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(160px, 44%) minmax(0, 1fr); }
   .du-row { padding: 7px 6px; font-size: 12px; }
 }
-.streaming-plain {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 /* ⚠ `content-visibility: auto` on chat bubbles is REMOVED and must not come
    back — it is what made scrolling back through history crawl and snap
    backwards (CLAUDE.md §14.92). It was here to keep a long transcript cheap;
