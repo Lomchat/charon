@@ -2509,9 +2509,9 @@ const ChatInputBar = memo(function ChatInputBar({
       try { ta.setSelectionRange(suggestion.length, suggestion.length); } catch { /* detached */ }
     });
   }, [suggestion, setInput]);
-  // Its keycap sits in the text box's bottom-right corner (a tap target on
-  // touch screens, which have no Tab key).
-  const [ghostKeyAt, setGhostKeyAt] = useState<{ right: number; bottom: number } | null>(null);
+  // Its Tab keycap sits where the text starts, on the first line (app.css
+  // indents that line for it); a click or tap on it writes the suggestion.
+  const [ghostKeyAt, setGhostKeyAt] = useState<{ left: number; top: number; height: number } | null>(null);
   useLayoutEffect(() => {
     const ta = taRef.current;
     const bar = footerRef.current;
@@ -2519,7 +2519,14 @@ const ChatInputBar = memo(function ChatInputBar({
     const place = () => {
       const t = ta.getBoundingClientRect();
       const b = bar.getBoundingClientRect();
-      setGhostKeyAt({ right: Math.round(b.right - t.right + 6), bottom: Math.round(b.bottom - t.bottom + 6) });
+      const cs = getComputedStyle(ta);
+      const px = (v: string) => parseFloat(v) || 0;
+      const line = px(cs.lineHeight) || px(cs.fontSize) * 1.2;
+      setGhostKeyAt({
+        left: Math.round(t.left - b.left + px(cs.borderLeftWidth) + px(cs.paddingLeft)),
+        top: Math.round(t.top - b.top + px(cs.borderTopWidth) + px(cs.paddingTop)),
+        height: Math.round(line),
+      });
     };
     place();
     const ro = new ResizeObserver(place);
@@ -3006,7 +3013,7 @@ const ChatInputBar = memo(function ChatInputBar({
         } as CSSProperties}
       />
       {ghost && ghostKeyAt && (
-        <button type="button" className="ci-suggest-key" style={{ right: ghostKeyAt.right, bottom: ghostKeyAt.bottom }}
+        <button type="button" className="ci-suggest-key" style={{ left: ghostKeyAt.left, top: ghostKeyAt.top, height: ghostKeyAt.height }}
           title="Write the suggestion" aria-label="Write the suggestion"
           onMouseDown={(e) => e.preventDefault()} onClick={acceptSuggestion}>
           <kbd>Tab</kbd>
