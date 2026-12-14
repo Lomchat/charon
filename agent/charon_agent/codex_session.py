@@ -224,6 +224,84 @@ async def _close_codex_client(client: Any) -> None:
         pass
 
 
+# ── Thread writer lock ───────────────────────────────────────────────────────
+# Codex lets ONE process write a thread: a flock under
+# ``$CODEX_HOME/thread-writer-locks`` that lives exactly as long as the
+# app-server holding it. The next owner (a resume, the new runtime of a hot
+# update, §14.117) is refused with "already has an active writer" until that
+# process has EXITED, so a stop answers only once it has, and a resume that
+# still meets the lock (a predecessor still dying) waits it out, bounded.
+CODEX_WRITER_WAIT_S = 20.0
+CODEX_WRITER_RETRY_S = 1.0
+
+
+def _held_by_another_writer(exc: BaseException) -> bool:
+    return "already has an active writer" in str(exc)
+
+
+# ── Instruction budget ───────────────────────────────────────────────────────
+# Codex reads AGENTS.md files only up to `project_doc_max_bytes` (32 KiB by
+# default, Charon's own developer instructions included) and silently drops
+# the rest; Claude reads CLAUDE.md whole. Charon raises it for every session,
+# to a ceiling that still keeps a runaway file from filling the context. A
+# box's own config.toml value and a session's own override both win.
+CODEX_PROJECT_DOC_MAX_BYTES = 256 * 1024
+_TOP_LEVEL_DOC_BUDGET = re.compile(r"^\s*project_doc_max_bytes\s*=")
+
+
+def _instruction_budget_overrides(codex_home: str) -> list[str]:
+    try:
+        with open(os.path.join(codex_home, "config.toml"), encoding="utf-8") as f:
+            for line in f:
+                if line.lstrip().startswith("["):
+                    break           # tables begin: the key is top-level only
+                if _TOP_LEVEL_DOC_BUDGET.match(line):
+                    return []
+    except OSError:
+        pass
+    return [f"project_doc_max_bytes={CODEX_PROJECT_DOC_MAX_BYTES}"]
+
+
+def _app_server_process(client: Any) -> Any:
+    """The ``codex app-server`` child behind an AsyncCodex, or None."""
+    sync = getattr(getattr(client, "_client", None), "_sync", None)
+    proc = getattr(sync, "_proc", None)
+    return proc if callable(getattr(proc, "poll", None)) else None
+
+
+async def _process_exited(proc: Any, timeout: float) -> bool:
+    deadline = time.monotonic() + timeout
+    while proc.poll() is None:
+        if time.monotonic() >= deadline:
+            return False
+        await asyncio.sleep(0.05)
+    return True
+
+
+async def _reap_app_server(proc: Any) -> None:
+    """Return once a stopped session's app-server has exited (TERM, then KILL).
+
+    The orderly close runs in a worker thread, and a stop that times out
+    cancels ``_run`` mid-finally: that close can still be running, or never
+    start. Only the process itself says the writer lock is free. Polled on the
+    loop: no executor thread, no blocking wait.
+    """
+    if proc is None:
+        return
+    try:
+        if proc.poll() is not None:
+            return
+        proc.terminate()
+        if await _process_exited(proc, 2.0):
+            return
+        proc.kill()
+        if not await _process_exited(proc, 2.0):
+            print(f"codex: app-server {proc.pid} still alive after SIGKILL",
+                  file=sys.stderr, flush=True)
+    except Exception as e:
+        print(f"codex: reaping the app-server failed: {e}", file=sys.stderr, flush=True)
+
+
 def _coerce_effort(effort: str | None):
     """Return a ReasoningEffort enum for `effort`, or None if unset/unknown.
 
@@ -875,6 +953,8 @@ class CodexSession:
         self._main_task = asyncio.create_task(self._run(), name=f"codex-{self.session_id}")
 
     async def stop(self, *, mark: str = "sleeping") -> None:
+        # Before `_run`'s finally drops it: the writer lock dies with it.
+        app_server = _app_server_process(self._client)
         if self._endpoint_proxy:
             self._endpoint_proxy.stop()
             self._endpoint_proxy = None
@@ -900,6 +980,7 @@ class CodexSession:
             except (asyncio.TimeoutError, asyncio.CancelledError):
                 self._main_task.cancel()
         self._main_task = None
+        await _reap_app_server(app_server)
         self._stopped.set()
         await self._save_state()
 
@@ -910,6 +991,7 @@ class CodexSession:
         self._cancel_pending_requests()
         old_task = self._main_task
         client = self._client
+        app_server = _app_server_process(client)
         external = getattr(self, "_external_turn_task", None)
         if external is not None and not external.done():
             external.cancel()
@@ -944,6 +1026,7 @@ class CodexSession:
                     await asyncio.wait_for(res, timeout=5.0)
             except Exception:
                 pass
+        await _reap_app_server(app_server)
         self._external_turn_task = None
         self._external_probe_task = None
         self._main_task = None
@@ -1604,7 +1687,9 @@ class CodexSession:
 
     def _session_sdk_config(self) -> Any:
         """Build the SDK config shared by the resident and transient clients."""
-        overrides = list(self.codex_config.get("config_overrides") or ())
+        # First: a session's own `config_overrides` come later and win.
+        overrides = _instruction_budget_overrides(self._codex_home())
+        overrides.extend(self.codex_config.get("config_overrides") or ())
         peer_mcp = getattr(self, "peer_mcp", None)
         if peer_mcp:
             # `config_overrides` is the supported SDK escape hatch for
@@ -2636,6 +2721,16 @@ class CodexSession:
         await asyncio.to_thread(raw._sync.notify, "initialized", None)
         client._init = validate_initialize_metadata(payload)
         client._initialized = True
+        # The SDK's own initialize records the CLI version, and its request()
+        # REFUSES runtime-gated fields (thread/resume `excludeTurns`, …) while
+        # it is unknown. Same parse as `CodexClient.initialize`.
+        try:
+            from openai_codex._initialize_metadata import _split_user_agent
+            _, version = _split_user_agent(getattr(payload, "userAgent", None) or "")
+            raw._sync._runtime_version = (
+                version.split()[0] if version and version.strip() else None)
+        except Exception:
+            pass
 
     async def _sdk_thread_start(self, client: Any, *, resume: bool) -> Any:
         params: dict[str, Any] = {
@@ -2696,12 +2791,24 @@ class CodexSession:
         outrun, and a single item it cannot type made the thread permanently
         unresumable (``codex_compat``). Everything else about this call — the
         params, the JSON-RPC errors it raises — is unchanged.
+
+        ``excludeTurns``: nothing here reads the history, and hydrating a
+        paginated thread whole is deprecated (a notice on every resume).
         """
-        result = await client._client.request(
-            "thread/resume",
-            {"threadId": self.claude_session_id, **params},
-            response_model=ResumedThread,
-        )
+        body = {"threadId": self.claude_session_id, **params}
+        try:
+            result = await client._client.request(
+                "thread/resume", {**body, "excludeTurns": True},
+                response_model=ResumedThread,
+            )
+        except Exception as e:
+            # The SDK gate (unknown CLI version) or an older CLI refusing
+            # the field: never let an optimisation cost the resume.
+            if "excludeTurns" not in str(e):
+                raise
+            result = await client._client.request(
+                "thread/resume", body, response_model=ResumedThread,
+            )
         tier = result.raw.get("serviceTier")
         self._thread_service_tier = tier if isinstance(tier, str) else None
         return result.thread.id
@@ -3751,9 +3858,11 @@ class CodexSession:
             return
         try:
             from openai_codex.generated.v2_all import FsUnwatchResponse
-            await request(
+            # Bounded: it runs in `_run`'s finally, BEFORE the client close,
+            # inside stop()'s 5 s budget. The process dies right after anyway.
+            await asyncio.wait_for(request(
                 "fs/unwatch", {"watchId": watch_id}, response_model=FsUnwatchResponse,
-            )
+            ), timeout=2.0)
         except Exception:
             pass
 
@@ -3825,9 +3934,13 @@ class CodexSession:
                 # lost all its context, with only one `error` line as evidence.
                 # Retry only typed transient transport/overload failures, then
                 # fail LOUDLY and keep the id. Invalid params, auth and missing
-                # threads must not incur a blind 1.5-second retry.
+                # threads must not incur a blind 1.5-second retry. A writer
+                # lock still held is waited out (CODEX_WRITER_WAIT_S): its
+                # previous owner frees it as it exits, a real orphan never.
                 last_err: Exception | None = None
-                for attempt in (1, 2, 3):
+                attempt = 0
+                writer_deadline: float | None = None
+                while True:
                     try:
                         thread = await self._sdk_thread_start(client, resume=True)
                         last_err = None
@@ -3835,6 +3948,15 @@ class CodexSession:
                     except Exception as e:
                         last_err = e
                         thread = None
+                        if _held_by_another_writer(e):
+                            now = time.monotonic()
+                            if writer_deadline is None:
+                                writer_deadline = now + CODEX_WRITER_WAIT_S
+                            if now >= writer_deadline:
+                                break
+                            await asyncio.sleep(CODEX_WRITER_RETRY_S)
+                            continue
+                        attempt += 1
                         retryable = bool(is_retryable_error(e)) or isinstance(
                             e, TransportClosedError
                         )

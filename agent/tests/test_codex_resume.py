@@ -322,6 +322,19 @@ class TestCodexResume(unittest.TestCase):
         # A waiter on ready must be released, not left hanging.
         self.assertTrue(s._ready_evt.is_set())
 
+    def test_resume_waits_out_a_writer_lock_still_held(self):
+        # A hot update or restart resumes the thread while the previous
+        # app-server is still exiting: its lock frees within seconds (§14.97).
+        s = _make_session(THREAD_ID)
+        held = RuntimeError(f"JSON-RPC error -32600: thread {THREAD_ID} already has an active writer")
+        c = FakeClient(resume_failures=4, resume_exc=held)
+        with mock.patch.object(cs, "CODEX_WRITER_RETRY_S", 0):
+            _run(s, c)
+        self.assertEqual(c.resume_calls, 5)
+        self.assertEqual(c.start_calls, 0)
+        self.assertEqual(s.claude_session_id, THREAD_ID)
+        self.assertNotEqual(s.status, "error")
+
     def test_fatal_resume_failure_is_not_retried(self):
         s = _make_session(THREAD_ID)
         c = FakeClient(resume_failures=99, resume_exc=ValueError("bad thread id"))
