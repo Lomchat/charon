@@ -1047,6 +1047,13 @@ export class SessionStream {
    *  the window GET serves the known ones, so a view whose SSE missed the
    *  `starting` frame (a resync gap) drops a stale "apply now" badge. */
   readonly pendingApply: { model: boolean | null; effort: boolean | null } = { model: null, effort: null };
+  /** Codex: the speed tier the RUNNING turn started with, kept once the tier
+   *  is changed under it (§14.59: a turn never changes speed). Ends with it. */
+  private turnTier: { tier: string | null } | null = null;
+  /** The chosen speed waits for the next turn. */
+  get speedNextTurn(): boolean {
+    return this.turnTier !== null && this.turnTier.tier !== this.serviceTier;
+  }
 
   // ── Replay exactness (P0.2/P0.3) ──────────────────────────────────────
   // `currentEventSeq`: seq of the event being dispatched RIGHT NOW (null
@@ -1966,6 +1973,7 @@ export class SessionStream {
           this.interruptManual = false;
           this.interruptSeen = false;
         }
+        if (ev.status !== 'thinking') this.turnTier = null;
         // A new SDK client applies the queued config (the reducer's rule).
         if (ev.status === 'starting') { this.pendingApply.model = false; this.pendingApply.effort = false; }
         // The Claude daemon returns to idle after ResultMessage even when the
@@ -2684,7 +2692,7 @@ export class SessionStream {
           appliedAtNextStart: !!ev.applied_at_next_start,
         };
         if (this.kind === 'claude') { effortFrame.ultracode = this.ultracode; effortFrame.fastMode = this.fastMode; }
-        if (this.kind === 'codex') { effortFrame.serviceTier = this.serviceTier; effortFrame.persistent = this.persistent; }
+        if (this.kind === 'codex') { effortFrame.serviceTier = this.serviceTier; effortFrame.speedNextTurn = this.speedNextTurn; effortFrame.persistent = this.persistent; }
         this._broadcast(effortFrame);
         break;
       case 'effective_model':
@@ -3084,6 +3092,7 @@ export class SessionStream {
         // turn, handled already: it neither finalizes nor resets the live
         // turn, and no `stop` frame cuts the answer streaming now.
         if (this._replayPrecedesOpenAssistant()) break;
+        this.turnTier = null;
         this.liveToolOutput.clear();
         if (!this.isReplaying) { this._setCompacting(false); this._endCompactRequest(); }
         this.peerDrivenFinish = ev.peer_request_id !== undefined
@@ -4026,6 +4035,7 @@ export class SessionStream {
       }
     }
     if (this.kind === 'codex' && serviceTier !== undefined) {
+      if (this.status === 'thinking') this.turnTier ??= { tier: this.serviceTier };
       setEffortSwitch(this.id, 'serviceTier', serviceTier);
       this.serviceTier = serviceTier;
       params.service_tier = serviceTier;

@@ -559,12 +559,13 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
 }
 
 /** The stream's known pending-apply flags (null = unknown: omitted). */
-function pendingApplyOf(stream: { pendingApply?: { model: boolean | null; effort: boolean | null } }):
-  { pendingApply?: { model?: boolean; effort?: boolean } } {
+function pendingApplyOf(stream: { pendingApply?: { model: boolean | null; effort: boolean | null }; speedNextTurn?: boolean }):
+  { pendingApply?: { model?: boolean; effort?: boolean; speed?: boolean } } {
   const p = stream.pendingApply;
   if (!p) return {};
-  const out: { model?: boolean; effort?: boolean } = {};
+  const out: { model?: boolean; effort?: boolean; speed?: boolean } = {};
   if (p.model != null) out.model = p.model;
   if (p.effort != null) out.effort = p.effort;
+  if (stream.speedNextTurn !== undefined) out.speed = stream.speedNextTurn;
   return Object.keys(out).length ? { pendingApply: out } : {};
 }

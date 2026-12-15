@@ -137,6 +137,8 @@ export type SessionStreamState = {
   fastModeVerdict: FastModeVerdict | null;
   /** Codex's speed tier (§14.59); applies at the next turn, like effort. */
   serviceTier: string | null;
+  /** That tier was chosen under the running turn: the next one takes it. */
+  speedNextTurn: boolean;
   /** Codex's Persistent reasoning switch (§14.59); next turn, like effort. */
   persistent: boolean;
   modelPendingApply: boolean;
@@ -920,7 +922,7 @@ export function useSessionStream(
     streamingInto: state.buf.streamingInto,
     status, compacting: state.compacting && status === 'thinking', held: state.held, waiting: state.waiting, pending, runtimeOutdated: state.runtimeOutdated, runtimeVersions: state.runtimeVersions, permissionMode,
     liveActivity: status === 'thinking' ? state.activity : null,
-    model: modelPair.model, fallbackModel: modelPair.fallbackModel, effort, ultracode: state.meta.ultracode, fastMode: state.meta.fastMode, fastModeVerdict: state.meta.fastModeVerdict, serviceTier: state.meta.serviceTier, persistent: state.meta.persistent,
+    model: modelPair.model, fallbackModel: modelPair.fallbackModel, effort, ultracode: state.meta.ultracode, fastMode: state.meta.fastMode, fastModeVerdict: state.meta.fastModeVerdict, serviceTier: state.meta.serviceTier, speedNextTurn: state.meta.speedNextTurn, persistent: state.meta.persistent,
     modelPendingApply: state.meta.modelPendingApply, effortPendingApply: state.meta.effortPendingApply,
     effectiveModel: state.meta.effectiveModel,
     liveUsage: state.liveUsage, tokenUsage: state.tokenUsage, responseSpeed,

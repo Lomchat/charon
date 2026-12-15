@@ -24,6 +24,10 @@ export function messageFileTarget(href: string, vpsId?: string, cwd?: string | n
       if (url.hostname && url.hostname !== 'localhost') return null;
       local = url.pathname + url.hash;
     } catch { return null; }
+  } else if (/^sandbox:\//i.test(local)) {
+    // ChatGPT's scheme for the files it hands over, written by Codex models
+    // here too: `sandbox:/mnt/data/film.mp4` is that path on the VPS.
+    local = local.slice('sandbox:'.length).replace(/^\/+/, '/');
   } else if (/^[a-z][a-z\d+.-]*:/i.test(local)) {
     return null;
   }

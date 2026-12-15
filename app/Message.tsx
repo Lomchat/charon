@@ -508,7 +508,10 @@ export function MessageLink({ href, vpsId, cwd, ...props }: React.ComponentProps
   vpsId?: string; cwd?: string | null;
 }) {
   const links = React.useContext(FileLinkContext);
-  const file = messageFileTarget(href ?? '', vpsId, cwd);
+  // Its address was dropped (a scheme react-markdown refuses): an empty href
+  // would open this very page.
+  if (!href) return <span className={props.className} title={props.title}>{props.children}</span>;
+  const file = messageFileTarget(href, vpsId, cwd);
   if (!file) return <a {...props} href={href} target="_blank" rel="noopener noreferrer" />;
   const abs = `${file.root.replace(/\/$/, '')}/${file.path}${file.line ? `:${file.line}` : ''}`;
   if (links) {

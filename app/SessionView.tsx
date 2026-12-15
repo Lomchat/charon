@@ -384,7 +384,7 @@ export default function SessionView({
   const {
     messages, currentAssistant, streamingInto, status, compacting: liveCompacting, held, waiting, pending, runtimeOutdated, runtimeVersions, permissionMode,
     liveActivity,
-    model, fallbackModel, effort, ultracode, fastMode, fastModeVerdict, serviceTier, persistent, modelPendingApply, effortPendingApply,
+    model, fallbackModel, effort, ultracode, fastMode, fastModeVerdict, serviceTier, speedNextTurn, persistent, modelPendingApply, effortPendingApply,
     effectiveModel, liveUsage, tokenUsage, responseSpeed,
     toolCalls, toolCallCount, edits, editsMissing, loadEditContents, bgTasks, bgOlderEnded,
     permQueue, questionQueue, exitPlanQueue,
@@ -1598,7 +1598,7 @@ export default function SessionView({
             model={model} fallbackModel={fallbackModel} effort={effort}
             ultracode={ultracode} onSetUltracode={sessionKind === 'claude' ? setUltracode : undefined}
             fastMode={fastMode} fastModeVerdict={fastModeVerdict} onSetFastMode={sessionKind === 'claude' ? setFastMode : undefined}
-            serviceTier={serviceTier} onSetServiceTier={sessionKind === 'codex' ? setServiceTier : undefined}
+            serviceTier={serviceTier} speedNextTurn={speedNextTurn} onSetServiceTier={sessionKind === 'codex' ? setServiceTier : undefined}
             persistent={persistent} onSetPersistent={sessionKind === 'codex' ? setPersistent : undefined}
             modelPendingApply={modelPendingApply} effortPendingApply={effortPendingApply}
             effectiveModel={effectiveModel}
@@ -3284,7 +3284,7 @@ const CODEX_PERSISTENT_HINT = 'Keeps working until the task is done, with a cloc
 function SessionRuntimePanel({
   tokenUsage, vpsName, onUsageRefresh, usageAccountLabel, kind, accountProfile = "default", profileNumber, vpsId, model, fallbackModel, effort,
   ultracode = false, onSetUltracode, fastMode = false, fastModeVerdict = null, onSetFastMode,
-  serviceTier = null, onSetServiceTier, persistent = false, onSetPersistent,
+  serviceTier = null, speedNextTurn = false, onSetServiceTier, persistent = false, onSetPersistent,
   modelPendingApply, effortPendingApply, effectiveModel,
   onSetModel, onSetEffort, onApplyNow, sessionId, endpoint, onEndpointChanged, context, accountSwitch,
   openRequest,
@@ -3303,6 +3303,8 @@ function SessionRuntimePanel({
   /** Codex's speed tier (§14.59), offered when the model's catalog lists
    *  tiers; no setter = no control. */
   serviceTier?: string | null;
+  /** That tier was chosen under the running turn: the next one takes it. */
+  speedNextTurn?: boolean;
   onSetServiceTier?: (tier: string | null) => Promise<void>;
   /** Codex's Persistent reasoning (§14.59), offered on the models whose
    *  catalog lists it; no setter = no switch. */
@@ -3473,7 +3475,7 @@ function SessionRuntimePanel({
             fills from the selection beside it. */}
         {hasEffortAxis(kind) && (!endpoint.active || customEfforts.length > 0) && (
           <button ref={effortButton} type="button" className={`runtime-cell runtime-effort${anyPending ? ' has-pending' : ''}`}
-            onClick={() => toggle('effort')} disabled={saving} title={`Effort: ${effort ?? 'default'}${showUltracode ? ' · ultracode on' : ''}${showFast ? ' · fast on' : ''}${fastBlocked ? ` · fast refused: ${fastBlocked}` : ''}${speedTag ? ` · speed: ${speedTag}` : ''}${showPersistent ? ' · persistent on' : ''}`} aria-label="Change effort" aria-haspopup="menu" aria-expanded={open === 'effort'}>
+            onClick={() => toggle('effort')} disabled={saving} title={`Effort: ${effort ?? 'default'}${showUltracode ? ' · ultracode on' : ''}${showFast ? ' · fast on' : ''}${fastBlocked ? ` · fast refused: ${fastBlocked}` : ''}${speedTag ? ` · speed: ${speedTag}${speedNextTurn ? ' (next turn)' : ''}` : ''}${showPersistent ? ' · persistent on' : ''}`} aria-label="Change effort" aria-haspopup="menu" aria-expanded={open === 'effort'}>
             <span className="runtime-value">
               <span className="runtime-effort-symbol" aria-hidden="true">✦</span>
               {endpoint.active ? <EndpointEffortSummary endpoint={endpoint.active} kind={kind} model={model || ''} effort={customEffort} /> : EffortSummary
@@ -3487,7 +3489,7 @@ function SessionRuntimePanel({
               {...tipAttrs({ detail: [CLAUDE_FAST_PRICE], section: { lines: [CLAUDE_FAST_BILLING], color: 'var(--attention)' } })}>fast</span>}
             {fastBlocked && <span className="runtime-switch-tag tone-info is-blocked" title="Fast refused"
               {...tipAttrs({ detail: [fastBlocked, 'Running at standard speed'] })}>fast</span>}
-            {speedTag && <span className="runtime-switch-tag tone-info" title={speedTier?.hint}>{speedTag.toLowerCase()}</span>}
+            {speedTag && <span className="runtime-switch-tag tone-info" title={speedTier?.hint}>{speedNextTurn && 'next: '}{speedTag.toLowerCase()}</span>}
             {showPersistent && <span className="runtime-switch-tag" title={CODEX_PERSISTENT_HINT}>persistent</span>}
           </button>
         )}
@@ -3545,7 +3547,7 @@ function SessionRuntimePanel({
           {open === 'effort' && speedRow && onSetServiceTier && (
             <SpeedRow className="pop-tile runtime-switch" tiers={speeds?.tiers ?? [{ id: 'default', name: 'Standard' }]}
               value={speed} disabled={saving}
-              hint={speed !== 'default' && speeds && !speedTier ? 'Not offered by this model' : undefined}
+              hint={speed !== 'default' && speeds && !speedTier ? 'Not offered by this model' : speedNextTurn ? 'Next turn' : undefined}
               onChange={(tier) => void saveInPlace(() => onSetServiceTier(tier === speeds?.defaultTier ? null : tier))} />
           )}
           {open === 'effort' && persistentRow && onSetPersistent && (

@@ -1599,8 +1599,9 @@ export type AgentSessionDetailResponse = {
   // §14.124); null when idle. Optional: older hubs omit it.
   liveActivity?: import('@/lib/liveActivity').LiveActivity | null;
   // "Applies at next start" flags the hub knows (window mode; a key is absent
-  // when unknown since the hub's boot — keep the view's own value).
-  pendingApply?: { model?: boolean; effort?: boolean };
+  // when unknown since the hub's boot — keep the view's own value). `speed`:
+  // Codex's tier was changed under the running turn, the next one takes it.
+  pendingApply?: { model?: boolean; effort?: boolean; speed?: boolean };
   subscribers: number;
   // Window of the last `limit` "chat" messages (user/assistant/tool_use/
   // tool_result/user_question/exit_plan_request/thinking) + all the
