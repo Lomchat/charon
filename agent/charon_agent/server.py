@@ -83,7 +83,7 @@ def _compute_pyz_sha() -> str:
 
 
 _PYZ_SHA = _compute_pyz_sha()
-from . import protocol
+from . import blocking_pool, protocol
 from .protocol import (
     ERR_INTERNAL,
     ERR_INVALID_PARAMS,
@@ -3889,6 +3889,7 @@ class Server:
                 pass
 
     async def serve(self) -> None:
+        blocking_pool.install()
         # ⚠ A socket FILE is NOT proof of a dead daemon, and unlinking it
         # blind (what we did before 0.72.0) is how ONE box ends up with TWO
         # daemons on one state.json: both restore the same sessions, both

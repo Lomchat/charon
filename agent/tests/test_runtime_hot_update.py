@@ -9,6 +9,7 @@ What this protects — each one a way to lose a user's work:
      it stop, and the drained runtime retires.
   3. A background task blocks the move (the move would kill it).
   4. A runtime that dies (OOM, kill -9): its sessions come back in a new one.
+  5. Many idle sessions, each holding a thread, never freeze the others.
 
 Uses the built .pyz and the test-only "echo" provider
 (fixtures/echo_provider.py); skips when the environment cannot run it.
@@ -234,6 +235,15 @@ class HotUpdateTest(unittest.TestCase):
         c.call("subscribe", {"session_id": SID, "after_seq": 10**9})
         c.call("send_input", {"session_id": SID, "content": "back"})
         c.wait_event(lambda e: e.get("text", "").endswith("echo=back"))
+        c.close()
+
+    def test_threads_held_by_idle_sessions_freeze_nothing(self):
+        c = self._start_daemon("gen-a")
+        c.call("start_session", {"session_id": SID, "cwd": self.home, "kind": "echo"})
+        self._wait_status(c, "active")
+        c.call("subscribe", {"session_id": SID, "after_seq": 0})
+        c.call("send_input", {"session_id": SID, "content": "park:100"})
+        c.wait_event(lambda e: e.get("text", "").endswith("echo=park:100"), timeout=10)
         c.close()
 
 

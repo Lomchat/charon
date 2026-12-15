@@ -3898,7 +3898,8 @@ class CodexSession:
         AsyncTurnHandle.stream() owns turn-scoped events. The SDK router puts
         account, thread-status, MCP, skills and fs notifications in a separate
         FIFO; leaving it unread made those supported signals disappear and let
-        the queue grow for the lifetime of the session.
+        the queue grow for the lifetime of the session. The wait holds one
+        thread of the loop's pool all along (`blocking_pool`).
         """
         raw = getattr(self._client, "_client", None)
         next_notification = getattr(raw, "next_notification", None)

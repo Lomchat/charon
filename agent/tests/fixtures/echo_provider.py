@@ -4,13 +4,15 @@ Registered as kind "echo" only when CHARON_TEST_PROVIDER points at this file.
 It honours the session contract `server.py` / `session_ops.py` drive, without
 any SDK: input `slow:N` streams N numbered chunks 0.1 s apart (a turn long
 enough to restart the daemon in the middle of), `bg` reports a background task
-that never ends, anything else answers at once. Every answer names the PID of
+that never ends, `park:N` holds N threads for good (what N idle Codex sessions
+do) then answers from one more, anything else answers at once. Every answer names the PID of
 the process running it, so the test can tell which runtime served a turn.
 """
 from __future__ import annotations
 
 import asyncio
 import os
+import threading
 from typing import Any
 
 
@@ -46,6 +48,7 @@ class EchoSession:
         self._connection_changing = False
         self._pending_perms: dict[str, asyncio.Future] = {}
         self._bg = 0
+        self._parked: list[asyncio.Task] = []
 
     def _emit(self, event: str, **fields: Any) -> None:
         self._emit_cb({"event": event, "session_id": self.session_id, **fields})
@@ -83,6 +86,11 @@ class EchoSession:
             elif text == "bg":
                 self._bg += 1
                 self._emit("bg_task", kind="started", task_id=f"t{self._bg}")
+            elif text.startswith("park:"):
+                self._parked += [asyncio.create_task(asyncio.to_thread(threading.Event().wait))
+                                 for _ in range(int(text[5:]))]
+                await asyncio.sleep(0)
+                await asyncio.to_thread(os.getpid)
             self._emit("assistant_text", text=f"pid={os.getpid()} echo={text}")
             self._emit("stop", reason="end_turn")
             self.status = "active"
