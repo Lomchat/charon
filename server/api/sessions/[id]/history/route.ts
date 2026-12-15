@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto';
-import { eq, sql } from 'drizzle-orm';
+import { eq, max } from 'drizzle-orm';
 import { accountProfileId, accountProfileNumber } from '@/lib/accountProfiles';
 import { db, agentSessions, sessionMessages } from '@/lib/db';
 import { requireApiSession } from '@/lib/server/session';
@@ -11,6 +11,7 @@ import {
   nextSessionPosition, peekStream, resumeSession,
 } from '@/lib/server/agent/sessionOps';
 import { copySessionNotificationSettings } from '@/lib/server/hub/sessionNotifications';
+import { copyTranscript, reserveCopyBlock } from '@/lib/server/hub/transcriptCopy';
 import { applyHistoryChangesToRows, type HistoryChange } from '@/lib/server/hub/historyEdit';
 import { agentFailure, historyAgentParams, rewriteNativeHistory } from '@/lib/server/hub/nativeHistoryRewrite';
 import { forgetFirstUserMessage, syncAfter } from '@/lib/server/sync/sessionSummaries';
@@ -123,23 +124,6 @@ function afterRowsChanged(id: string): void {
   invalidateSessionRowCaches(id);
 }
 
-/** The source's visible rows, copied for the new session (like a fork).
- *  Anchors stay until the changes are matched, then go: they name the
- *  SOURCE's native entries. */
-function copyRows(sourceId: string, newId: string): void {
-  db.run(sql`
-    INSERT INTO session_messages
-      (session_id, role, content, wire_content, model, seq, cli_uuid, ts_ms, created_at, edited_at,
-       assistant_final, snapshot_file_path, snapshot_phase, snapshot_tool_use_id, snapshot_truncated)
-    SELECT ${newId}, role, content, wire_content, model, NULL, cli_uuid, ts_ms, created_at, edited_at,
-       assistant_final, snapshot_file_path, snapshot_phase, snapshot_tool_use_id, snapshot_truncated
-      FROM session_messages
-     WHERE session_id = ${sourceId}
-       AND NOT (role = 'event' AND (content LIKE '%"type":"endpoint_usage"%' OR content LIKE '%"type":"turn_usage"%'))
-     ORDER BY id
-  `);
-}
-
 async function saveAsNew(source: SessionRow, body: Body): Promise<Response> {
   const client = getAgentClientForVpsId(source.vpsId);
   const name = body.name ?? `${source.name || 'session'} (edited)`;
@@ -161,14 +145,16 @@ async function saveAsNew(source: SessionRow, body: Body): Promise<Response> {
     model: source.model, fallbackModel: source.fallbackModel, effort: source.effort,
     providerConfig: source.providerConfig, position: nextSessionPosition(source.vpsId),
   }).run();
-  copyRows(source.id, newId);
+  // The source's visible rows, as a fork copies them (§14.94), native anchors
+  // included until the changes are matched; then they go: they name the
+  // SOURCE's native entries.
+  const boundId = db.select({ id: max(sessionMessages.id) }).from(sessionMessages)
+    .where(eq(sessionMessages.sessionId, source.id)).get()?.id ?? 0;
+  const topId = reserveCopyBlock(source.id, boundId, newId, JSON.stringify({ type: 'fork_point',
+    fromId: source.id, fromName: source.name || null, targetKind: source.kind, edited: true }));
+  await copyTranscript({ from: source.id, to: newId, boundId, topId, full: true }).done;
   const rows = applyHistoryChangesToRows(newId, applied.changes ?? []);
   db.update(sessionMessages).set({ cliUuid: null }).where(eq(sessionMessages.sessionId, newId)).run();
-  db.insert(sessionMessages).values({
-    sessionId: newId, role: 'event', tsMs: Date.now(),
-    content: JSON.stringify({ type: 'fork_point', fromId: source.id, fromName: source.name || null,
-      targetKind: source.kind, edited: true }),
-  }).run();
   if (copySessionNotificationSettings(source.id, newId)) emitGlobalSettingsChanged();
   let started = false;
   try { await resumeSession(newId); started = true; } catch {}

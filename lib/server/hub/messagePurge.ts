@@ -22,12 +22,15 @@ type PurgeState = {
   children: Child[] | null;
   del: Database.Statement | null;
   exists: Database.Statement | null;
+  /** Sessions a copy still reads (transcriptCopy.ts), counted: their purge
+   *  waits for it. */
+  held: Map<string, number>;
 };
 
 const g = globalThis as typeof globalThis & { __charonMessagePurge?: PurgeState };
 
 function state(): PurgeState {
-  const st = g.__charonMessagePurge ??= { queue: [], running: false, handle: null, children: null, del: null, exists: null };
+  const st = g.__charonMessagePurge ??= { queue: [], running: false, handle: null, children: null, del: null, exists: null, held: new Map() };
   const handle = rawSqlite();
   if (st.handle !== handle) {
     st.handle = handle;
@@ -98,10 +101,27 @@ function purgeSlice(st: PurgeState, sessionId: string): boolean {
   })();
 }
 
+/** A copy reads this session's rows: deleted meanwhile, they stay until
+ *  `releaseMessagePurge`. */
+export function holdMessagePurge(sessionId: string): void {
+  const { held } = state();
+  held.set(sessionId, (held.get(sessionId) ?? 0) + 1);
+}
+
+export function releaseMessagePurge(sessionId: string): void {
+  const st = state();
+  const n = (st.held.get(sessionId) ?? 0) - 1;
+  if (n > 0) { st.held.set(sessionId, n); return; }
+  st.held.delete(sessionId);
+  if (st.queue.includes(sessionId) && !st.running) { st.running = true; setImmediate(pump); }
+}
+
 function pump(): void {
   const st = state();
-  const sessionId = st.queue[0];
-  if (sessionId == null) { st.running = false; return; }
+  const at = st.queue.findIndex((id) => !st.held.has(id));
+  if (at === -1) { st.running = false; return; }
+  const [sessionId] = st.queue.splice(at, 1) as [string];
+  st.queue.unshift(sessionId);
   let done: boolean;
   try {
     done = timeSection('purge:messages', () => purgeSlice(st, sessionId));

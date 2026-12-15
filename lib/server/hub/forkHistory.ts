@@ -92,20 +92,16 @@ export function codexItemsFromForkHistory(rows: ForkHistoryRow[]): CodexHistoryI
 export function splitUtf8(text: string, maxBytes: number): string[] {
   if (!text) return [];
   if (!Number.isFinite(maxBytes) || maxBytes < 4) throw new Error('maxBytes must be at least 4');
+  if (text.length * 3 <= maxBytes || Buffer.byteLength(text, 'utf8') <= maxBytes) return [text];
+  const buf = Buffer.from(text, 'utf8');
   const out: string[] = [];
-  let chars: string[] = [];
-  let bytes = 0;
-  for (const ch of text) {
-    const n = Buffer.byteLength(ch, 'utf8');
-    if (chars.length && bytes + n > maxBytes) {
-      out.push(chars.join(''));
-      chars = [];
-      bytes = 0;
-    }
-    chars.push(ch);
-    bytes += n;
+  for (let at = 0; at < buf.length;) {
+    let end = Math.min(at + maxBytes, buf.length);
+    // Back off a continuation byte: never inside a code point.
+    while (end < buf.length && (buf[end]! & 0xc0) === 0x80) end--;
+    out.push(buf.toString('utf8', at, end));
+    at = end;
   }
-  if (chars.length) out.push(chars.join(''));
   return out;
 }
 
@@ -118,19 +114,18 @@ export function batchCodexHistoryItems(
 ): CodexHistoryItem[][] {
   const batches: CodexHistoryItem[][] = [];
   let batch: CodexHistoryItem[] = [];
-  const size = (xs: CodexHistoryItem[]) => Buffer.byteLength(
-    JSON.stringify({ session_id: sessionId, items: xs }), 'utf8',
-  );
+  const envelope = Buffer.byteLength(JSON.stringify({ session_id: sessionId, items: [] }), 'utf8');
+  let size = envelope;
   for (const item of items) {
-    const candidate = [...batch, item];
-    if (candidate.length <= FORK_RPC_BATCH_ITEMS && size(candidate) <= maxBytes) {
-      batch = candidate;
-      continue;
+    const bytes = Buffer.byteLength(JSON.stringify(item), 'utf8') + 1;   // its comma
+    if (envelope + bytes > maxBytes) throw new Error('one history item exceeds the RPC batch limit');
+    if (batch.length === FORK_RPC_BATCH_ITEMS || size + bytes > maxBytes) {
+      batches.push(batch);
+      batch = [];
+      size = envelope;
     }
-    if (!batch.length) throw new Error('one history item exceeds the RPC batch limit');
-    batches.push(batch);
-    batch = [item];
-    if (size(batch) > maxBytes) throw new Error('one history item exceeds the RPC batch limit');
+    batch.push(item);
+    size += bytes;
   }
   if (batch.length) batches.push(batch);
   return batches;

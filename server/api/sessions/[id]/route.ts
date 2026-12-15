@@ -1,4 +1,5 @@
 import { ultracodeOf, fastModeOf, serviceTierOf, persistentOf } from '@/lib/providerConfigFlags';
+import { publicFork } from '@/lib/forkJob';
 import { parseHeldInputs, publicHeldInputs } from '@/lib/heldInputs';
 import { parseWaitingInputs, publicWaitingInputs } from '@/lib/waitingInputs';
 import { accountProfileId, accountProfileNumber } from '@/lib/accountProfiles';
@@ -335,7 +336,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     // The session's cross-session fact as the list/SSE carry it (§14.108);
     // null when archived. Window mode only.
     ...(since == null ? { summary: buildSessionSummary(id) } : {}),
-    session: { ...row, providerConfig: undefined, goalJson: undefined, contextReadingJson: undefined, heldInputsJson: undefined, waitingInputsJson: undefined, ultracode: ultracodeOf(row.providerConfig), fastMode: fastModeOf(row.providerConfig), serviceTier: serviceTierOf(row.providerConfig), persistent: persistentOf(row.providerConfig), accountProfile: accountProfileId(row.providerConfig), accountProfileNumber: accountProfileNumber(row.providerConfig), endpoint: publicConnection(row.providerConfig) },
+    session: { ...row, providerConfig: undefined, goalJson: undefined, contextReadingJson: undefined, heldInputsJson: undefined, waitingInputsJson: undefined, forkJobJson: undefined, fork: publicFork(row.forkJobJson), ultracode: ultracodeOf(row.providerConfig), fastMode: fastModeOf(row.providerConfig), serviceTier: serviceTierOf(row.providerConfig), persistent: persistentOf(row.providerConfig), accountProfile: accountProfileId(row.providerConfig), accountProfileNumber: accountProfileNumber(row.providerConfig), endpoint: publicConnection(row.providerConfig) },
     liveStatus: stream ? stream.status : row.status,
     liveCompacting: stream?.compacting === true,
     // Inputs a compaction holds (§14.125): the stream's list, else the column.
@@ -533,7 +534,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   // the summary dirty and makes legacy tabs refetch the list.
   emitGlobalSessionListChanged(id);
 
-  const publicRow = { ...row, providerConfig: undefined, goalJson: undefined, contextReadingJson: undefined, heldInputsJson: undefined, waitingInputsJson: undefined, ultracode: ultracodeOf(row.providerConfig), fastMode: fastModeOf(row.providerConfig), serviceTier: serviceTierOf(row.providerConfig), persistent: persistentOf(row.providerConfig), accountProfile: accountProfileId(row.providerConfig), accountProfileNumber: accountProfileNumber(row.providerConfig), endpoint: publicConnection(row.providerConfig) };
+  const publicRow = { ...row, providerConfig: undefined, goalJson: undefined, contextReadingJson: undefined, heldInputsJson: undefined, waitingInputsJson: undefined, forkJobJson: undefined, fork: publicFork(row.forkJobJson), ultracode: ultracodeOf(row.providerConfig), fastMode: fastModeOf(row.providerConfig), serviceTier: serviceTierOf(row.providerConfig), persistent: persistentOf(row.providerConfig), accountProfile: accountProfileId(row.providerConfig), accountProfileNumber: accountProfileNumber(row.providerConfig), endpoint: publicConnection(row.providerConfig) };
   const sync = syncAfter([id]);
   return Response.json({ ...publicRow, sync });
 }

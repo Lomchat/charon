@@ -1,0 +1,1 @@
+ALTER TABLE `agent_sessions` ADD `fork_job` text;

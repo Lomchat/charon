@@ -1683,10 +1683,12 @@ export default function SessionView({
           <div className="app-disconnect-banner-wrap">
             <div className="app-disconnect-banner" onClick={() => doResume()} role="button">
               <span className="msg">
-                inactive session — click to reconnect
+                {selected.fork?.state === 'failed'
+                  ? <>the fork failed<em className="why"> · {selected.fork.error}</em></>
+                  : 'inactive session — click to reconnect'}
                 {error?.msg ? <em className="why"> · {error.msg.split('\n')[0].slice(0, 160)}</em> : null}
               </span>
-              <span className="resume-chip">↺ resume</span>
+              <span className="resume-chip">↺ {selected.fork?.state === 'failed' ? 'retry' : 'resume'}</span>
             </div>
             {error?.msg && (
               <div className="app-error-details">
@@ -1876,7 +1878,7 @@ export default function SessionView({
           scrollerRef={chatBodyRef} windowRef={chatWindowRef} enabled={!detached} />
 
         <PendingInputs items={pendingItems} turnRunning={status === 'thinking'}
-          compacting={liveCompacting} onSendNow={sendNow} onCancel={cancelInput} />
+          compacting={liveCompacting} forking={!!selected.fork} onSendNow={sendNow} onCancel={cancelInput} />
 
         {/* Opens and closes by height (§14.132): the chat above follows. */}
         <HeightPresence show={status === 'thinking'} className="thinking-slot">
@@ -1949,7 +1951,7 @@ export default function SessionView({
         }>
         {(status === 'sleeping' || status === 'error') && !dozing ? (
           <div className="app-disconnect-cta">
-            <button onClick={() => doResume()}>↺ RESUME THIS SESSION</button>
+            <button onClick={() => doResume()}>↺ {selected.fork?.state === 'failed' ? 'RETRY THE FORK' : 'RESUME THIS SESSION'}</button>
           </div>
         ) : oldestPending && oldestPending.kind !== 'permission' ? (
           <PendingZone
@@ -1985,6 +1987,15 @@ export default function SessionView({
                   respondPermission(oldestPending.perm.id, allow, always, suggestion)}
               />
             </PendingZone>
+          )}
+          {selected.fork?.state === 'running' && (
+            <div className="doze-strip is-forking" role="status">
+              <span className="doze-ring" aria-hidden />
+              <span className="doze-text">
+                <b>Forking{selected.fork.from ? ` “${selected.fork.from}”` : ''}</b>
+                <span className="doze-why"> · what you send leaves when it is ready</span>
+              </span>
+            </div>
           )}
           {promptCache?.phase === 'cold' && status === 'active' && (() => {
             // The next message re-sends everything without the cache (§14.119):

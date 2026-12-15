@@ -1401,6 +1401,8 @@ export type SessionListItem = AgentSession & {
   /** The prompt cache the last turn left (lib/promptCache.ts); null = none
    *  reported. The countdown runs on the browser's clock. */
   promptCache?: import('@/lib/promptCache').PromptCacheState | null;
+  /** A branch still being made, or whose fork failed (§14.94); null = none. */
+  fork?: import('@/lib/forkJob').ForkInfo | null;
   /** The session's goal (lib/sessionGoal.ts, §14.119); null = none. */
   goal?: import('@/lib/sessionGoal').SessionGoal | null;
   /** The recap after the last finished turn (lib/sessionRecap.ts, §14.122). */

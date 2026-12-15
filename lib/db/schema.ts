@@ -373,6 +373,9 @@ export const agentSessions = sqliteTable('agent_sessions', {
   // persisted user rows the agent has not received yet, in send order.
   // NULL = none. Never sent as a column (the window GET's `heldInputs`).
   heldInputsJson: text('held_inputs'),
+  // A fork still being made (lib/forkJob.ts, §14.94): the branch exists at once,
+  // its native transcript and copied rows follow. NULL = an ordinary session.
+  forkJobJson: text('fork_job'),
   // Inputs the provider has not read yet (lib/waitingInputs.ts): JSON
   // `WaitingEntry[]`, oldest first. NULL = none. The window GET's
   // `waitingInputs`.

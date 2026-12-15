@@ -65,9 +65,9 @@ const PROVIDER_OWNED = [
   'lib/server/hub/knownModels.ts', 'lib/server/hub/modelSync.ts',
   'lib/server/hub/sessionInsightCompat.ts', 'lib/server/hub/forkHistory.ts',
   'lib/server/hub/reviewPrompt.ts',
-  // Bootstrap names each runtime's PACKAGE per install phase, and the fork
-  // route names the pair a transport is for — both are mechanism, not chrome.
-  'lib/server/hub/bootstrap.ts',
+  // Bootstrap names each runtime's PACKAGE per install phase, and the forks
+  // name the pair a transport is for — both are mechanism, not chrome.
+  'lib/server/hub/bootstrap.ts', 'lib/server/hub/forkTransports.ts',
   'server/api/sessions/[id]/fork/route.ts',
   'server/api/sessions/[id]/review/route.ts',
   // Claude-specific auth-expiry prose detection (§14.65) and its bubble copy.

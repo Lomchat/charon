@@ -43,11 +43,13 @@ function clock(ms: number): string {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-export const PendingInputs = memo(function PendingInputs({ items, turnRunning, compacting, onSendNow, onCancel }: {
+export const PendingInputs = memo(function PendingInputs({ items, turnRunning, compacting, forking = false, onSendNow, onCancel }: {
   items: PendingItem[];
   /** A turn runs: it is read at its next step (else: the next turn). */
   turnRunning: boolean;
   compacting: boolean;
+  /** The branch is still being made (§14.94): what is held waits for it. */
+  forking?: boolean;
   onSendNow: (clientMessageId: string) => Promise<void>;
   /** → true once withdrawn. */
   onCancel: (clientMessageId: string) => Promise<boolean>;
@@ -147,10 +149,10 @@ export const PendingInputs = memo(function PendingInputs({ items, turnRunning, c
     <HeightPresence show={live} className="pending-shell">
       <div className="pending-inputs" aria-live="polite">
         {rows.map(({ item, gone, dropped }) => {
-          // Held: by a compaction, or while a stopped input leaves the
-          // provider's history (§14.127).
+          // Held: by a compaction, by a fork, or while a stopped input leaves
+          // the provider's history (§14.127).
           const when = item.state === 'held'
-            ? (item.error ? 'not sent · retrying' : compacting ? 'after compaction' : 'queued')
+            ? (item.error ? 'not sent · retrying' : forking ? 'after the fork' : compacting ? 'after compaction' : 'queued')
             : item.state === 'sending' ? 'sending'
             : compacting ? 'after compaction'
             : turnRunning ? 'next step' : 'next turn';

@@ -1,4 +1,5 @@
 import 'server-only';
+import { publicFork } from '@/lib/forkJob';
 import { parseSessionRecap } from '@/lib/sessionRecap';
 import { parsePromptSuggestion, promptSuggestionSetting } from '@/lib/promptSuggestion';
 import { getSetting } from '@/lib/server/hub/settings';
@@ -154,6 +155,8 @@ export function annotateSessionRows(
       promptSuggestion: suggestionsOff(r.kind) ? null : parsePromptSuggestion(r.promptSuggestionJson),
       contextReadingJson: undefined as unknown as AgentSession['contextReadingJson'],
       heldInputsJson: undefined as unknown as AgentSession['heldInputsJson'],
+      forkJobJson: undefined as unknown as AgentSession['forkJobJson'],
+      fork: publicFork(r.forkJobJson),
       waitingInputsJson: undefined as unknown as AgentSession['waitingInputsJson'],
       ultracode: ultracodeOf(r.providerConfig),
       accountProfile: accountProfileId(r.providerConfig), accountProfileNumber: accountProfileNumber(r.providerConfig),

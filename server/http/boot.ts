@@ -3,6 +3,7 @@ import { seedInitialData } from '@/lib/server/seed';
 import { startLoopLagMonitor } from '@/lib/server/perf/loopLag';
 import { warmSessionFoldsAtBoot } from '@/lib/server/hub/sessionFoldWarmup';
 import { startWalCheckpointer } from '@/lib/db/walCheckpointer';
+import { resumeForkCopies } from '@/lib/server/hub/forkJobs';
 import { resumeMessagePurges } from '@/lib/server/hub/messagePurge';
 
 // Process boot, BEFORE the first request (§14.45): the agents connect and
@@ -35,6 +36,14 @@ export function bootHub(): void {
     warmSessionFoldsAtBoot();
   } catch (e) {
     console.error('[charon] boot: fold warm-up failed', e);
+  }
+  // Forks whose history was still being copied: before the purges, a copy
+  // reads its source's rows even once that source is deleted.
+  try {
+    const n = resumeForkCopies();
+    if (n) console.log(`[charon] boot: ${n} fork(s) still copying their history`);
+  } catch (e) {
+    console.error('[charon] boot: fork copies failed', e);
   }
   // Deleted sessions' messages a restart left behind, in slices.
   try {

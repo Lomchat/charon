@@ -92,6 +92,7 @@ import { PROMPT_SUGGESTION_MAX_CHARS, promptSuggestionSetting, type PromptSugges
 import { markAsyncQuestionDelivering } from '@/lib/server/agent/asyncQuestionDelivery';
 import { providerText, providerName } from '@/lib/providerText';
 import { parseHeldInputs, publicHeldInputs, type HeldInput, type HeldInputState } from '@/lib/heldInputs';
+import { forkPending, parseForkJob } from '@/lib/forkJob';
 import { parseWaitingInputs, publicWaitingInputs, type TakenInput, type WaitingEntry } from '@/lib/waitingInputs';
 import {
   allowRulesOf, offeredSuggestions, parsePermissionPrompt, parseSuggestions, type PermissionPrompt, type PermissionSuggestion,
@@ -700,9 +701,10 @@ export function emitGlobalSessionListChanged(sessionId: string): void {
   emitGlobalSession({ type: 'session_list_changed', sessionId });
 }
 
-/** A rewind deleted a suffix of this session's rows, or the history editor
- *  changed some (§14.133): every view of it re-windows (focused frame; C13). */
-export function emitGlobalTranscriptReset(sessionId: string, reason: 'rollback' | 'edit'): void {
+/** A rewind deleted a suffix of this session's rows, the history editor
+ *  changed some (§14.133), or a fork's older rows all arrived (§14.94): every
+ *  view of it re-windows (focused frame; C13). */
+export function emitGlobalTranscriptReset(sessionId: string, reason: 'rollback' | 'edit' | 'fork'): void {
   emitGlobalSession({ type: 'transcript_reset', reason, sessionId });
 }
 
@@ -818,6 +820,8 @@ function resetFromCodexLimits(detail: unknown): number | null {
 // partly evaluated copy under vite-node (TDZ on its `inflight`). A failed load
 // is retried by the next caller.
 let endpointOpsLoad: Promise<typeof import('./endpointOps')> | null = null;
+const loadForkJobs = (): Promise<typeof import('@/lib/server/hub/forkJobs')> => import('@/lib/server/hub/forkJobs');
+
 function loadEndpointOps(): Promise<typeof import('./endpointOps')> {
   if (!endpointOpsLoad) {
     endpointOpsLoad = import('./endpointOps');
@@ -1133,6 +1137,8 @@ export class SessionStream {
   private retract: RetractState | null = null;
   // Sends wait while the provider's own history drops a taken-back input.
   private retractHold = false;
+  /** A branch whose native session is not made yet (§14.94): sends wait. */
+  private forkHold = false;
   private compactRequestTimer: ReturnType<typeof setTimeout> | null = null;
   private releasingHeld = false;
   // The held input `_releaseHeld` is handing to the agent right now: a
@@ -1282,6 +1288,7 @@ export class SessionStream {
     customEndpoint?: boolean;
     heldInputs?: HeldInput[];
     waitingInputs?: WaitingEntry[];
+    forkHold?: boolean;
   }) {
     this.id = opts.id;
     this.vpsId = opts.vpsId;
@@ -1309,6 +1316,7 @@ export class SessionStream {
     this.persistent = opts.persistent === true;
     this.effectiveModel = opts.effectiveModel ?? null;
     this.held = opts.heldInputs ?? [];
+    this.forkHold = opts.forkHold === true;
     this.waiting = opts.waitingInputs ?? [];
     // Delta providers' reasoning coalesces hub-side (one row per block).
     this.coalesceThinking = PROVIDERS[this.kind]?.thinkingDelivery === 'delta';
@@ -3806,10 +3814,27 @@ export class SessionStream {
   }
 
   // ── Inputs held by a compaction (§14.125) ─────────────────────────────────
-  /** Sends wait: a compaction runs, the hub just asked for one, or the
-   *  provider's history is dropping a taken-back input. */
+  /** Sends wait: a compaction runs, the hub just asked for one, the
+   *  provider's history is dropping a taken-back input, or the branch is
+   *  still being made. */
   holdsInputs(): boolean {
-    return this.compacting || this.compactRequestedAt > 0 || this.retractHold;
+    return this.compacting || this.compactRequestedAt > 0 || this.retractHold || this.forkHold;
+  }
+
+  /** The branch can talk (§14.94): what waited leaves, behind `first` (a
+   *  handoff's own opening message). `release: false`: it was paused
+   *  meanwhile, its next start releases them. */
+  endForkHold(first?: string, release = true): void {
+    if (first) {
+      const clientMessageId = crypto.randomUUID();
+      const rowId = this._persist('user', first) || null;
+      this.held.unshift({ rowId, clientMessageId, content: first });
+      this._broadcast(withRowId({ type: 'user_echo' as const, content: first,
+        createdAt: Math.floor(Date.now() / 1000), clientMessageId }, rowId));
+      this._saveHeld();
+    }
+    this.forkHold = false;
+    if (release) this._scheduleRelease();
   }
 
   /** The window GET's `heldInputs` (the `held_inputs` frame's list). */
@@ -6163,6 +6188,7 @@ export function getOrCreateStream(sessionId: string): SessionStream | null {
     // Inputs the provider had not read when the hub went down: the replayed
     // `inputs_taken` settles them.
     waitingInputs: parseWaitingInputs(row.waitingInputsJson),
+    forkHold: forkPending(parseForkJob(row.forkJobJson)),
   });
   streams.set(sessionId, s);
   return s;
@@ -6342,6 +6368,8 @@ export async function startNewSession(opts: {
   unattended?: boolean;
   /** Born strict (§14.118): no fallback model; another model stops the turn. */
   strictModel?: boolean;
+  /** A branch (§14.94): its `fork_job`. The row only: the job starts it. */
+  forkJob?: string;
 }): Promise<SessionStream> {
   const [vps] = db.select().from(vpsTable).where(eq(vpsTable.id, opts.vpsId)).all();
   if (!vps) throw new Error(`vps ${opts.vpsId} not found`);
@@ -6453,7 +6481,9 @@ export async function startNewSession(opts: {
     hidden: opts.hidden ? 1 : 0,
     unattended: opts.unattended ? 1 : 0,
     strictModel: opts.strictModel ? 1 : 0,
+    forkJobJson: opts.forkJob ?? null,
   }).run();
+  if (opts.forkJob) return getOrCreateStream(sessionId)!;
   // Out of other agents' `list_sessions` before it can answer anyone.
   if (opts.hidden) void import('@/lib/server/hub/hiddenSessions').then((m) => m.pushPeerHidden(opts.vpsId)).catch(() => {});
 
@@ -6530,10 +6560,21 @@ const _resumeInflight = resumeGlobal._sessionResumes ??= new Map<string, Promise
  * Idempotent concurrency-side too: two simultaneous calls for the same
  * session share the same promise (cf. `_resumeInflight`).
  */
-export async function resumeSession(sessionId: string): Promise<SessionStream> {
+/** `fork`: the fork job's own start of a branch that has no native session yet. */
+export async function resumeSession(sessionId: string, opts: { fork?: boolean } = {}): Promise<SessionStream> {
   const existing = _resumeInflight.get(sessionId);
   if (existing) {
     return existing;
+  }
+  // A branch still being made has no native id: resuming it here would start
+  // an EMPTY conversation under its history. The job (re)starts it (§14.94).
+  if (!opts.fork) {
+    const fork = db.select({ job: agentSessions.forkJobJson }).from(agentSessions).where(eq(agentSessions.id, sessionId)).get();
+    if (forkPending(parseForkJob(fork?.job))) {
+      await (await loadForkJobs()).completeFork(sessionId);
+      const concurrent = _resumeInflight.get(sessionId);
+      if (concurrent) return concurrent;
+    }
   }
   // Apply before owning the resume lock: applying an idle connection may itself
   // resume the session. Holding both promises would make them await each other.
@@ -6554,27 +6595,9 @@ export async function resumeSession(sessionId: string): Promise<SessionStream> {
     if (!vps) throw new Error('vps no longer exists');
 
     const kind: AgentKind = (row.kind as AgentKind) ?? 'claude';
-    let stream = streams.get(sessionId);
-    if (!stream) {
-      stream = new SessionStream({
-        id: row.id, vpsId: row.vpsId,
-        name: row.name, status: row.status as WorkerStatus,
-        kind,
-        accountProfile: accountProfileId(row.providerConfig),
-        permissionMode: row.permissionMode as SessionMode,
-        nativeSessionId: row.nativeSessionId,
-        cwd: row.cwd,
-        lastSeenSeq: row.lastSeenSeq ?? null,
-        lastStopNotifiedSeq: row.lastStopNotifiedSeq ?? null,
-        model: row.model ?? null,
-        fallbackModel: row.fallbackModel ?? null,
-        effectiveModel: row.effectiveModel ?? null,
-        effort: row.effort ?? null,
-        customEndpoint: !!connectionConfig(row.providerConfig).customEndpoint,
-      });
-      streams.set(sessionId, stream);
-    } else {
-    }
+    // Held and waiting inputs included: a boot's resume may come first.
+    const stream = getOrCreateStream(sessionId);
+    if (!stream) throw new Error(`session ${sessionId} not found`);
 
     const client = getAgentClientForVpsId(row.vpsId);
     if (accountProfileId(row.providerConfig) !== 'default') {
@@ -6707,10 +6730,9 @@ export async function resumeSession(sessionId: string): Promise<SessionStream> {
     // Before anyone sends: the fresh thread gets the conversation first. A
     // failure puts the session back to sleep, still owed it (§14.131).
     if (rethreaded) {
-      const live = stream;
       try {
         await handOverCodexHistory({ sessionId, client, rethreaded, previous: handover,
-          notice: (n) => live.noteProviderNotice(n) });
+          notice: (n) => stream.noteProviderNotice(n) });
       } catch (e) {
         await client.call('sleep_session', { session_id: sessionId }).catch(() => {});
         await sleepSession(sessionId);

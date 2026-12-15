@@ -4099,6 +4099,10 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
 }
 .doze-ring { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 1.5px dashed var(--lavender); box-sizing: border-box; }
 .doze-text { flex: 1; min-width: 0; }
+/* A branch being made (§14.94): the same strip, its ring turning. */
+.doze-strip.is-forking { border-top-color: color-mix(in srgb, var(--accent) 30%, transparent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.doze-strip.is-forking .doze-ring { border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent); border-top-color: var(--accent-strong); animation: ci-spin 0.9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .doze-strip.is-forking .doze-ring { animation-duration: 2.4s; } }
 .doze-text b { color: var(--text); font-weight: 600; }
 .doze-wake {
   flex: none; border: 1px solid var(--lavender); border-radius: var(--radius-md);

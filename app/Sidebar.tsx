@@ -2003,7 +2003,7 @@ const SessionRow = memo(function SessionRow({
         )}
         {!deleting && <SessionCacheMark reading={cache} />}
         <span className={`cs-state ${deleting ? 'deleting' : effective === 'question' ? 'waiting' : effective}`}>
-          {deleting ? 'deleting…' : (STATUS_TEXT[effective] ?? effective)}
+          {deleting ? 'deleting…' : s.fork ? (s.fork.state === 'failed' ? 'fork failed' : 'forking') : (STATUS_TEXT[effective] ?? effective)}
         </span>
       </div>
       {showDetails && showPreview && <div className="cs-card-preview">{preview}</div>}
