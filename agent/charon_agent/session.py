@@ -1684,7 +1684,8 @@ class AgentSession:
         self._pv_open = False
         self._pv_index: int | None = None
         self._pv_text = ""
-        self._pv_sent = 0
+        self._pv_sent = 0       # characters of `_pv_text` sent (a Python index)
+        self._pv_sent_u16 = 0   # the same, in UTF-16 code units: the wire offset
         self._pv_last_emit = float("-inf")  # the first delta goes out at once
 
     def _preview_retract(self, out: list[dict[str, Any]]) -> None:
@@ -1695,9 +1696,14 @@ class AgentSession:
         self._preview_reset()
 
     def _preview_frame(self) -> dict[str, Any]:
-        ev = {"event": "assistant_preview", "offset": self._pv_sent,
-              "delta": self._pv_text[self._pv_sent:]}
+        # `offset` is counted in UTF-16 code units, as the browser measures
+        # the text it holds (JS `length`): an emoji outside the BMP is ONE
+        # Python character but TWO units there, and a code-point offset made
+        # every later frame of the block look like a gap (dropped).
+        delta = self._pv_text[self._pv_sent:]
+        ev = {"event": "assistant_preview", "offset": self._pv_sent_u16, "delta": delta}
         self._pv_sent = len(self._pv_text)
+        self._pv_sent_u16 += len(delta.encode("utf-16-le")) // 2
         self._pv_last_emit = time.monotonic()
         return ev
 

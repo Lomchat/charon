@@ -135,6 +135,18 @@ class PreviewTest(unittest.TestCase):
         out = self.run_events(_stream({"type": "content_block_stop", "index": 0}))
         self.assertEqual(out, [])
 
+    def test_offsets_count_utf16_units_like_the_browser(self):
+        # 🚀 is one Python character but two UTF-16 units (JS `length`).
+        out = self.run_events(_start(), _block(0), _delta("Deployed 🚀"), _delta(" and done"),
+                              _delta(" 👍🏽!"), _delta(" é"))
+        frames = [e for e in out if e["event"] == "assistant_preview"]
+        self.assertEqual([f["offset"] for f in frames], [0, 11, 20, 26])
+        shown = ""
+        for f in frames:   # the browser's rule: a frame lands at the end of what it holds
+            self.assertEqual(f["offset"], len(shown.encode("utf-16-le")) // 2)
+            shown += f["delta"]
+        self.assertEqual(shown, "Deployed 🚀 and done 👍🏽! é")
+
     def test_turn_end_resets(self):
         result = ResultMessage()
         result.subtype, result.usage, result.is_error = "success", {}, False

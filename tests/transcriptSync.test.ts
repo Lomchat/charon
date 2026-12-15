@@ -405,6 +405,16 @@ describe('assistant_preview (Claude live text, display only)', () => {
     expect(s.retryBanner).toBe(false);
   });
 
+  it('an emoji does not stall the preview (the agent counts offsets in UTF-16 units, as here)', () => {
+    let s = snapshot(win(R));
+    s = frames(s, [
+      [f({ type: 'assistant_preview', offset: 0, delta: 'Deployed 🚀' }), null],
+      [f({ type: 'assistant_preview', offset: 11, delta: ' and done 👍🏽!' }), null],
+      [f({ type: 'assistant_preview', offset: 26, delta: ' é' }), null],
+    ]);
+    expect(live(s)).toBe('Deployed 🚀 and done 👍🏽! é');
+  });
+
   it('drops a frame past a gap, restarts at offset 0, and ends with the turn', () => {
     let s = snapshot(win(R));
     s = frames(s, [
