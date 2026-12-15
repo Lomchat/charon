@@ -55,7 +55,7 @@ import type {
   RevertEditResponse, SessionSearchResponse,
   AppSettingsMap, PushVapidKeyResponse, PushSubscribeBody,
   PushSubscribeResponse,
-  SessionAttachmentsResponse, UploadSessionAttachmentResponse,
+  SessionAttachmentsResponse, UploadSessionAttachmentResponse, ReserveAttachmentsBody, ReserveAttachmentsResponse,
   OkResponse, OkOrErrorResponse,
   SendAgentInputBody, SendAgentInputResponse, ActionSyncStamp, CancelInputResponse, InterruptResponse,
   SessionWindowQuery, SessionProbeResponse, AgentSessionToolCallsResponse, CachedUsageBatchResponse,
@@ -830,53 +830,54 @@ export const api = {
       timeoutMessage: 'Sending the message timed out after 90s. It may already have been accepted; the transcript will reconcile automatically.',
     }),
   // ── Session attachments (drag & drop / paperclip) ───────────────────────
-  // Upload is the ONE call that can't go through `send()`: that helper always
-  // sets `content-type: application/json`, and a multipart body needs the
-  // browser to generate its own boundary — so it has a bespoke fetch below.
   listSessionAttachments: (id: string, opts?: { signal?: AbortSignal }) =>
     send<SessionAttachmentsResponse>('GET', `/api/sessions/${id}/attachments`, undefined, opts),
-  uploadSessionAttachment: async (
+  /** The final path of each file, before its bytes travel. */
+  reserveSessionAttachments: (id: string, files: ReserveAttachmentsBody['files']) =>
+    send<ReserveAttachmentsResponse>('POST', `/api/sessions/${id}/attachments/reserve`, { files } satisfies ReserveAttachmentsBody),
+  // The ONE call that can't go through `send()`: multipart (the browser writes
+  // its own boundary, so no content-type here), and an XHR because `fetch`
+  // reports no upload progress. `onProgress`: 0..1 of the bytes that reached
+  // the HUB; the answer comes once the file is on the VPS.
+  uploadSessionAttachment: (
     id: string,
     file: File,
-    opts?: { signal?: AbortSignal },
-  ): Promise<UploadSessionAttachmentResponse> => {
+    reserved: { id: string; name: string },
+    opts: { signal: AbortSignal; onProgress: (fraction: number) => void },
+  ): Promise<UploadSessionAttachmentResponse> => new Promise((resolve, reject) => {
     const fd = new FormData();
+    fd.append('reservation', reserved.id);
+    fd.append('name', reserved.name);
     fd.append('file', file);
-    const ac = new AbortController();
-    const onAbort = () => ac.abort();
-    if (opts?.signal) {
-      if (opts.signal.aborted) ac.abort();
-      else opts.signal.addEventListener('abort', onAbort, { once: true });
-    }
-    // Generous, size-aware timeout: 25 MB over a slow uplink plus the hub's own
-    // ssh push to the VPS can legitimately take minutes. The default 30s of
-    // `send()` would abort a perfectly healthy upload — and unlike a GET, a
-    // retry here is expensive and user-visible.
-    const timeoutMs = 120_000 + Math.ceil(file.size / (1024 * 1024)) * 8_000;
-    const timer = setTimeout(() => ac.abort(), timeoutMs);
-    let res: Response;
-    try {
-      res = await fetch(`/api/sessions/${id}/attachments`, {
-        method: 'POST',
-        // NO content-type header: the browser must set it WITH the multipart
-        // boundary. Setting it by hand yields an unparseable body server-side.
-        body: fd,
-        signal: ac.signal,
-      });
-    } finally {
-      clearTimeout(timer);
-      if (opts?.signal) opts.signal.removeEventListener('abort', onAbort);
-    }
-    if (!res.ok) {
-      let detail = '';
-      try {
-        const txt = await res.text();
-        try { detail = JSON.parse(txt)?.error || txt; } catch { detail = txt; }
-      } catch { /* body already consumed or unreadable */ }
-      throw new Error(detail || `upload failed → ${res.status}`);
-    }
-    return res.json() as Promise<UploadSessionAttachmentResponse>;
-  },
+    const xhr = new XMLHttpRequest();
+    const onAbort = () => xhr.abort();
+    const fail = (message: string) => {
+      opts.signal.removeEventListener('abort', onAbort);
+      reject(new Error(message));
+    };
+    xhr.open('POST', `/api/sessions/${id}/attachments`);
+    xhr.responseType = 'text';
+    // Generous, size-aware: 25 MB over a slow uplink plus the hub's own ssh
+    // push can legitimately take minutes.
+    xhr.timeout = 120_000 + Math.ceil(file.size / (1024 * 1024)) * 8_000;
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) opts.onProgress(e.loaded / e.total); };
+    xhr.onerror = () => fail('connection lost');
+    xhr.ontimeout = () => fail('timed out');
+    xhr.onabort = () => fail('cancelled');
+    xhr.onload = () => {
+      let body: (Partial<UploadSessionAttachmentResponse> & { error?: string }) | null = null;
+      try { body = JSON.parse(xhr.responseText); } catch { /* a proxy's own page */ }
+      if (xhr.status < 200 || xhr.status >= 300 || !body?.attachment) {
+        fail(body?.error || `upload failed → ${xhr.status}`);
+        return;
+      }
+      opts.signal.removeEventListener('abort', onAbort);
+      resolve({ attachment: body.attachment });
+    };
+    if (opts.signal.aborted) { fail('cancelled'); return; }
+    opts.signal.addEventListener('abort', onAbort, { once: true });
+    xhr.send(fd);
+  }),
   deleteSessionAttachment: (id: string, attId: string) =>
     send<OkResponse>('DELETE', `/api/sessions/${id}/attachments/${attId}`),
   // `inline` opens the file in a browser tab (images / PDF / audio / video /

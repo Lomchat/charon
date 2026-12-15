@@ -3731,7 +3731,7 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
   border-top: 1px solid var(--border);
   background: color-mix(in srgb, var(--bg-raised) 50%, transparent);
   align-items: stretch;
-  /* Wrap so the upload chips (flex-basis:100%) get their own line above the
+  /* Wrap so the file chips (flex-basis:100%) get their own line above the
      input row. The three real items each carry their own basis/shrink, so
      enabling wrap doesn't move anything as long as they fit — which they do. */
   flex-wrap: wrap;
@@ -3861,7 +3861,7 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
 /* Hidden: the bar keeps its paddings (so density and the phone safe area stay
    right) and shows only the grip, stretched over the whole strip. The overlays
    stay — a drop still lands, and brings the composer back (revealComposer). */
-.app-input-bar.is-collapsed > :not(.ci-grip, .ci-drop-overlay, .ci-upload-overlay) { display: none; }
+.app-input-bar.is-collapsed > :not(.ci-grip, .ci-drop-overlay) { display: none; }
 .app-input-bar.is-collapsed .ci-grip {
   inset: 0; width: auto; height: auto;
   transform: none;
@@ -3951,30 +3951,75 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
 .app-input-bar .mode-switch.ci-mode,
 .app-input-bar .send-icon { display: none; }
 
-/* ── In-flight upload chips ─────────────────────────────────────────────── */
-.app-input-bar .ci-pending {
-  flex-basis: 100%;
+/* ── Attached files (app/AttachmentChips.tsx) ───────────────────────────── */
+.app-input-bar .ci-files {
+  flex-basis: 100%; min-width: 0;
   display: flex; flex-wrap: wrap; gap: 6px;
   order: -1;                    /* own line ABOVE the input row */
 }
-.app-input-bar .ci-chip {
-  display: inline-flex; align-items: center; gap: 8px;
-  max-width: 100%;
+.app-input-bar .ci-file {
+  position: relative; overflow: hidden;
+  display: flex; align-items: center; gap: 8px;
+  width: 178px; height: 40px; padding: 0 0 0 4px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
   background: var(--bg-inset);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  font-size: 11px;
-  padding: 4px 8px;
 }
-.app-input-bar .ci-chip.err { border-color: var(--danger-deep); color: var(--danger); }
-.app-input-bar .ci-chip-name {
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px;
+.app-input-bar .ci-file-thumb {
+  flex: none; width: 40px; height: 30px; object-fit: cover;
+  display: grid; place-items: center; overflow: hidden;
+  border-radius: var(--radius-sm); background: var(--bg-high);
+  color: var(--accent-strong); font: 600 9.5px/1 var(--mono); text-transform: uppercase;
 }
-.app-input-bar .ci-chip-spin { color: var(--accent); font-size: 10px; letter-spacing: 0.1em; }
-.app-input-bar .ci-chip-x {
-  background: none; border: 0; color: inherit; cursor: pointer;
-  font-size: 12px; line-height: 1; padding: 2px 4px;
+.app-input-bar .ci-file-text { flex: 1; min-width: 0; line-height: 1.3; }
+.app-input-bar .ci-file-name,
+.app-input-bar .ci-file-state { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-input-bar .ci-file-name { color: var(--text); font-size: 12px; }
+.app-input-bar .ci-file-state { color: var(--text-muted); font: 10px/1.3 var(--mono); font-variant-numeric: tabular-nums; }
+.app-input-bar .ci-file-state button {
+  padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 2px;
 }
+.app-input-bar .ci-file-x {
+  flex: none; align-self: stretch; padding: 0 9px 0 5px;
+  border: 0; background: none; color: var(--text-muted); cursor: pointer; font-size: 12px; line-height: 1;
+}
+.app-input-bar .ci-file-x:hover { color: var(--text-strong); }
+.app-input-bar .ci-file-bar {
+  position: absolute; left: 0; bottom: 0; height: 2px;
+  background: var(--success); transition: width 0.2s linear;
+}
+.app-input-bar .ci-file.is-uploading { border-color: color-mix(in srgb, var(--success) 45%, transparent); }
+.app-input-bar .ci-file.is-uploading .ci-file-state { color: var(--success); }
+/* On the hub, crossing to the VPS: nothing to measure, so the bar breathes. */
+.app-input-bar .ci-file.is-landing .ci-file-bar { animation: cpulse 1.2s infinite ease-in-out; }
+.app-input-bar .ci-file.is-waiting .ci-file-thumb,
+.app-input-bar .ci-file.is-waiting .ci-file-name { opacity: 0.5; }
+.app-input-bar .ci-file.is-failed {
+  border-color: var(--danger-deep);
+  background: color-mix(in srgb, var(--danger) 9%, var(--bg-inset));
+}
+.app-input-bar .ci-file.is-failed .ci-file-state { color: var(--danger); }
+
+/* Enter before 100%: the message waits, its button is the gauge (a click, Esc
+   or a key takes it back). */
+.app-input-bar.is-armed textarea {
+  border: 1px dashed var(--success);
+  color: color-mix(in srgb, var(--text) 62%, transparent);
+}
+.app-input-bar .send.is-armed {
+  position: relative; overflow: hidden;
+  border-color: color-mix(in srgb, var(--success) 65%, transparent);
+  color: var(--success); letter-spacing: 0;
+}
+.app-input-bar .send.is-armed:hover { background: color-mix(in srgb, var(--success) 10%, transparent); }
+.app-input-bar .send-fill {
+  position: absolute; inset: 0 auto 0 0;
+  background: color-mix(in srgb, var(--success) 32%, transparent); transition: width 0.2s linear;
+}
+.app-input-bar .send-pct { position: relative; font: 12px/1 var(--mono); font-variant-numeric: tabular-nums; }
+/* On the text's bottom edge (never over the text, which scrolls), on the
+   desktop grid only: elsewhere the gauge says it. */
+.app-input-bar .ci-armed { display: none; }
 
 /* ── Drop overlay ───────────────────────────────────────────────────────── */
 /* Covers the viewport while a file is dragged over the page. pointer-events
@@ -4018,31 +4063,7 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
 }
 .app-input-bar .ci-drop-overlay.is-elsewhere .ci-drop-card > * { opacity: 0.45; }
 
-/* ── Upload gate ────────────────────────────────────────────────────────────
-   Same card as the drop overlay, but this one deliberately does NOT set
-   pointer-events:none — it BLOCKS the screen. The hub has to push the bytes
-   over ssh (seconds, not milliseconds) and the path is spliced in at the
-   remembered caret when that returns; typing or sending in the meantime lands
-   the insert somewhere the user no longer expects. */
-.app-input-bar .ci-upload-overlay {
-  position: fixed; inset: 0;
-  z-index: 950;
-  display: flex; align-items: center; justify-content: center;
-  background: color-mix(in srgb, var(--bg) 72%, transparent);
-  backdrop-filter: blur(2px);
-  cursor: progress;
-}
-.app-input-bar .ci-spinner {
-  width: 18px; height: 18px; flex-shrink: 0;
-  border: 2px solid var(--border);
-  border-top-color: var(--accent-strong);
-  border-radius: 50%;
-  animation: ci-spin 0.7s linear infinite;
-}
 @keyframes ci-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) {
-  .app-input-bar .ci-spinner { animation-duration: 2.4s; }
-}
 
 /* Big resume button in place of the input bar when the session is disconnected */
 .app-disconnect-cta {
@@ -6583,7 +6604,15 @@ button.mem-by:hover { color: var(--accent-strong); text-decoration: underline; }
   .app-input-bar .ci-attach svg,
   .app-input-bar .aside svg,
   .app-input-bar .send-icon { width: 18px; height: 18px; }
-  .app-input-bar .ci-chip-name { max-width: 150px; }
+  /* One scrolling line of files, edge to edge. */
+  .app-input-bar .ci-files {
+    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+    margin: 0 -12px; padding: 0 12px; flex-basis: calc(100% + 24px);
+  }
+  .app-input-bar .ci-files::-webkit-scrollbar { display: none; }
+  .app-input-bar .ci-file { flex: none; width: 170px; gap: 7px; }
+  .app-input-bar .ci-file-thumb { width: 32px; }
+  .app-input-bar .ci-file-x { padding: 0 12px 0 6px; }
   .app-input-bar .ci-drop-card { padding: 20px 22px; font-size: 11px; }
 }
 
@@ -6603,11 +6632,11 @@ button.mem-by:hover { color: var(--accent-strong); text-decoration: underline; }
     grid-template-areas: "mode text send" "attach text aside";
     column-gap: 8px; row-gap: 4px;
   }
-  .app-input-bar:not(.is-compact):not(.is-collapsed):has(> .ci-pending) {
+  .app-input-bar:not(.is-compact):not(.is-collapsed):has(> .ci-files) {
     grid-template-rows: auto 1fr auto;
-    grid-template-areas: "pending pending pending" "mode text send" "attach text aside";
+    grid-template-areas: "files files files" "mode text send" "attach text aside";
   }
-  .app-input-bar:not(.is-compact):not(.is-collapsed) > .ci-pending { grid-area: pending; }
+  .app-input-bar:not(.is-compact):not(.is-collapsed) > .ci-files { grid-area: files; margin-bottom: 4px; }
   .app-input-bar:not(.is-compact):not(.is-collapsed) .mode-switch:not(.ci-mode) { display: none; }
   .app-input-bar:not(.is-compact):not(.is-collapsed) .mode-switch.ci-mode { display: flex; grid-area: mode; align-self: end; min-width: 0; }
   .app-input-bar:not(.is-compact):not(.is-collapsed) .ci-mode .m-btn { flex: 1 1 auto; width: 100%; min-width: 0; height: 30px; padding: 0 9px; gap: 7px; letter-spacing: 0.1em; }
@@ -6622,6 +6651,16 @@ button.mem-by:hover { color: var(--accent-strong); text-decoration: underline; }
     --ci-max-h: min(calc(var(--ci-max-lines, 3) * 1lh + var(--ci-chrome)), 60dvh);
     max-height: var(--ci-max-h);
     min-height: min(64px, var(--ci-max-h));
+  }
+  .app-input-bar:not(.is-compact):not(.is-collapsed) .ci-armed {
+    grid-area: text; align-self: end; justify-self: end; z-index: 1; pointer-events: none;
+    display: flex; align-items: center; gap: 6px; margin: 0 8px -8px 0; padding: 0 6px;
+    background: var(--bg-raised); color: var(--success); font: 11px/16px var(--body);
+  }
+  .app-input-bar .ci-armed kbd {
+    font: 9.5px/12px var(--mono); padding: 0 4px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm); color: var(--text-muted); background: var(--bg);
   }
   .app-input-bar:not(.is-compact):not(.is-collapsed) .ci-send-col { display: contents; }
   .app-input-bar:not(.is-compact):not(.is-collapsed) .ci-attach {

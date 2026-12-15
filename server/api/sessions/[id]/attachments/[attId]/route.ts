@@ -3,12 +3,13 @@ import { eq } from 'drizzle-orm';
 import { db, agentSessions, vps as vpsTable } from '@/lib/db';
 import { requireApiSession } from '@/lib/server/session';
 import {
-  attachmentBlobPath, getAttachment, removeAttachment, unlinkRemoteAttachment,
+  attachmentBlobPath, cancelReservation, getAttachment, removeAttachment, unlinkRemoteAttachment,
 } from '@/lib/server/hub/attachments';
 import { previewMimeFor } from '@/lib/server/hub/attachmentNames';
 
 // GET    /api/sessions/[id]/attachments/[attId]  → download the hub copy
-// DELETE /api/sessions/[id]/attachments/[attId]  → forget the attachment
+// DELETE /api/sessions/[id]/attachments/[attId]  → forget the attachment, or
+//        call off its upload (the id a reservation answered)
 //
 // The download serves the HUB copy, never a re-fetch over SSH: the point of
 // keeping a local blob is that "download what I sent" must work even when the
@@ -70,7 +71,10 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   const { id, attId } = await params;
 
   const att = getAttachment(id, attId);
-  if (!att) return Response.json({ error: 'attachment not found' }, { status: 404 });
+  if (!att) {
+    if (cancelReservation(id, attId)) return Response.json({ ok: true });
+    return Response.json({ error: 'attachment not found' }, { status: 404 });
+  }
 
   try {
     await removeAttachment(id, attId);

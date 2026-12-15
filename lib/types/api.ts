@@ -2101,6 +2101,13 @@ export type SessionAttachment = {
 };
 export type SessionAttachmentsResponse = { attachments: SessionAttachment[] };
 export type UploadSessionAttachmentResponse = { attachment: SessionAttachment };
+/** POST …/attachments/reserve: the path of each file before its bytes travel,
+ *  or the short reason it cannot go (nothing to retry). */
+export type ReserveAttachmentsBody = { files: { name: string; size: number }[] };
+export type AttachmentReservation =
+  | { id: string; name: string; remotePath: string; error?: undefined }
+  | { error: string };
+export type ReserveAttachmentsResponse = { files: AttachmentReservation[] };
 
 // ── Generic response helpers ─────────────────────────────────────────────────
 

@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { and, asc, eq } from 'drizzle-orm';
-import { db, sessionAttachments, type AgentSession, type AgentSessionAttachment, type Vps } from '@/lib/db';
+import { agentSessions, db, sessionAttachments, type AgentSession, type AgentSessionAttachment, type Vps } from '@/lib/db';
+import type { AttachmentReservation } from '@/lib/types/api';
+import { listAgentClients } from '../agent/AgentClientPool';
 import { sshExec, shQuote } from './sshExec';
 // Naming rules live in a PLAIN module so they stay unit-testable (this file
 // imports lib/db → server-only → unloadable under vitest). cf. verifyParse.ts.
@@ -79,6 +81,114 @@ export function attachmentBlobPath(att: AgentSessionAttachment): string | null {
   return abs;
 }
 
+// ── Names handed out before the bytes ───────────────────────────────────────
+// The composer writes the path at the DROP, while the upload runs behind it:
+// the final name is settled first and held until the row exists. Two sessions
+// of one folder share `.charon/uploads/`, so a name is taken by ANY session of
+// that folder, by a live reservation, or by a file already on the disk (a
+// deleted session's, another hub's) — `mv -f` would replace it silently.
+type Reservation = {
+  id: string; sessionId: string; vpsId: string; dir: string; name: string;
+  at: number; uploading: boolean; cancelled: boolean;
+};
+const g = globalThis as unknown as { __charonAttachmentNames?: Map<string, Reservation> };
+const reservations = (g.__charonAttachmentNames ??= new Map<string, Reservation>());
+/** An abandoned one (tab closed) frees its name after this. */
+const RESERVATION_TTL_MS = 6 * 3600_000;
+/** The disk is asked through the live agent, never waited for. */
+const DISK_NAMES_TIMEOUT_MS = 1_500;
+
+function uploadsDir(session: AgentSession): string {
+  const cwd = String(session.cwd || '').replace(/\/+$/, '');
+  if (!cwd) throw new Error('session has no cwd');
+  return `${cwd}/${CHARON_UPLOADS_DIR}`;
+}
+
+/** Names no new file may take in that folder (the disk excepted). */
+function takenNames(vpsId: string, dir: string): Set<string> {
+  const taken = new Set<string>();
+  for (const r of reservations.values()) {
+    if (!r.uploading && Date.now() - r.at > RESERVATION_TTL_MS) reservations.delete(r.id);
+    else if (r.vpsId === vpsId && r.dir === dir) taken.add(r.name);
+  }
+  const rows = db.select({ remotePath: sessionAttachments.remotePath }).from(sessionAttachments)
+    .innerJoin(agentSessions, eq(agentSessions.id, sessionAttachments.sessionId))
+    .where(eq(agentSessions.vpsId, vpsId)).all();
+  for (const { remotePath } of rows) {
+    if (path.posix.dirname(remotePath) === dir) taken.add(path.posix.basename(remotePath));
+  }
+  return taken;
+}
+
+async function namesOnDisk(session: AgentSession, vps: Vps): Promise<string[]> {
+  const client = listAgentClients().find((c) => c.vps.id === vps.id && c.status === 'connected');
+  if (!client) return [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), DISK_NAMES_TIMEOUT_MS); });
+  const listed = client
+    .call<{ ok?: boolean; entries?: { name: string }[] }>('fs_list',
+      { root: session.cwd, path: CHARON_UPLOADS_DIR, with_git: false }, { timeoutMs: DISK_NAMES_TIMEOUT_MS })
+    .catch(() => null);
+  const res = await Promise.race([listed, late]);
+  clearTimeout(timer);
+  return res?.ok && Array.isArray(res.entries) ? res.entries.map((e) => e.name) : [];
+}
+
+function hold(session: AgentSession, dir: string, name: string, id: string = randomUUID()): Reservation {
+  const r: Reservation = {
+    id, sessionId: session.id, vpsId: session.vpsId, dir, name, at: Date.now(), uploading: false, cancelled: false,
+  };
+  reservations.set(id, r);
+  return r;
+}
+
+/** One answer per file, in order: its id and path, or why it cannot go. */
+export async function reserveAttachments(
+  session: AgentSession, vps: Vps, files: { name: string; size: number }[],
+): Promise<AttachmentReservation[]> {
+  const dir = uploadsDir(session);
+  const onDisk = await namesOnDisk(session, vps);
+  // No await from here on: two drops can never be handed the same name.
+  const taken = takenNames(session.vpsId, dir);
+  for (const n of onDisk) taken.add(n);
+  return files.map((f) => {
+    if (f.size <= 0) return { error: 'empty file' };
+    if (f.size > MAX_ATTACHMENT_BYTES) return { error: `over ${MAX_ATTACHMENT_BYTES / (1024 * 1024)} MB` };
+    const name = uniqueRemoteName(taken, sanitizeAttachmentName(f.name));
+    taken.add(name);
+    const r = hold(session, dir, name);
+    return { id: r.id, name, remotePath: `${dir}/${name}` };
+  });
+}
+
+/** The upload was called off. One already on its way to the VPS rolls itself
+ *  back when it lands (createAttachment). False = no such reservation. */
+export function cancelReservation(sessionId: string, id: string): boolean {
+  const r = reservations.get(id);
+  if (!r || r.sessionId !== sessionId) return false;
+  r.cancelled = true;
+  if (!r.uploading) reservations.delete(id);
+  return true;
+}
+
+/** The name this upload writes to. A reservation the hub no longer holds (it
+ *  restarted) is taken again under the SAME name — its path is already in the
+ *  message — or refused. */
+function claimName(session: AgentSession, fileName: string, reserved?: { id: string; name: string }): Reservation {
+  const dir = uploadsDir(session);
+  if (!reserved) return hold(session, dir, uniqueRemoteName(takenNames(session.vpsId, dir), sanitizeAttachmentName(fileName)));
+  const held = reservations.get(reserved.id);
+  if (held) {
+    if (held.sessionId !== session.id || held.name !== reserved.name) throw new Error('reservation mismatch');
+    if (held.uploading) throw new Error('already uploading');
+    return held;
+  }
+  if (sanitizeAttachmentName(reserved.name) !== reserved.name || takenNames(session.vpsId, dir).has(reserved.name)) {
+    throw new Error('its name was taken meanwhile: attach the file again');
+  }
+  return hold(session, dir, reserved.name, reserved.id);
+}
+
 /**
  * Store a file for a session: hub copy + VPS copy + DB row.
  *
@@ -88,26 +198,46 @@ export function attachmentBlobPath(att: AgentSessionAttachment): string | null {
  * LAST, so a row always means "this file really is on the VPS at this path".
  * A half-uploaded attachment showing up in the Files tab, pointing at a path
  * the agent would fail to read, is worse than a clean error.
+ *
+ * `reserved` (reserveAttachments): the id and name the composer already wrote;
+ * the id becomes the row's, so a POST retried after an ambiguous failure
+ * answers the file that landed.
  */
 export async function createAttachment(
   session: AgentSession,
   vps: Vps,
   file: { name: string; mime: string; bytes: Buffer },
+  reserved?: { id: string; name: string },
 ): Promise<AgentSessionAttachment> {
+  const landed = reserved && getAttachment(session.id, reserved.id);
+  if (landed) return landed;
   if (file.bytes.length === 0) throw new Error('empty file');
   if (file.bytes.length > MAX_ATTACHMENT_BYTES) {
     throw new Error(`file too large (${fmtBytes(file.bytes.length)} > ${fmtBytes(MAX_ATTACHMENT_BYTES)})`);
   }
-  const cwd = String(session.cwd || '').replace(/\/+$/, '');
-  if (!cwd) throw new Error('session has no cwd');
+  const claim = claimName(session, file.name, reserved);
+  claim.uploading = true;
+  try {
+    const row = await pushAttachment(session, vps, file, claim);
+    reservations.delete(claim.id);
+    return row;
+  } catch (e) {
+    // A reserved name outlives the failure (its retry needs it); one taken
+    // for this call only, or called off, does not.
+    if (!reserved || claim.cancelled) reservations.delete(claim.id);
+    throw e;
+  } finally {
+    claim.uploading = false;
+    claim.at = Date.now();
+  }
+}
 
-  const id = randomUUID();
-  const safeName = sanitizeAttachmentName(file.name);
-  const existing = listAttachments(session.id);
-  const taken = new Set(existing.map((a) => path.posix.basename(a.remotePath)));
-  const remoteName = uniqueRemoteName(taken, safeName);
-  const remoteDir = `${cwd}/${CHARON_UPLOADS_DIR}`;
-  const remotePath = `${remoteDir}/${remoteName}`;
+async function pushAttachment(
+  session: AgentSession, vps: Vps, file: { mime: string; bytes: Buffer }, claim: Reservation,
+): Promise<AgentSessionAttachment> {
+  const { id, dir, name: remoteName } = claim;
+  const cwd = dir.slice(0, -CHARON_UPLOADS_DIR.length - 1);
+  const remotePath = `${dir}/${remoteName}`;
 
   // 1. Hub copy.
   const relDir = path.join(session.id);
@@ -135,6 +265,12 @@ export async function createAttachment(
     await fs.rm(path.join(uploadsRoot(), relPath), { force: true }).catch(() => {});
     const detail = (res.stderr || '').trim().split('\n').slice(-2).join(' ').slice(0, 300);
     throw new Error(`upload to ${vps.name} failed${detail ? ': ' + detail : ''}`);
+  }
+  // Called off while it crossed: gone from both sides BEFORE its name is free.
+  if (claim.cancelled) {
+    await fs.rm(path.join(uploadsRoot(), relPath), { force: true }).catch(() => {});
+    await unlinkRemoteAttachment(vps, remotePath);
+    throw new Error('upload cancelled');
   }
 
   // 3. Row.

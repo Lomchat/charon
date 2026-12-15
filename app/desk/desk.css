@@ -1624,7 +1624,6 @@
 .desk .dk-sv .app-input-bar.is-compact .ci-attach svg,
 .desk .dk-sv .app-input-bar.is-compact .aside svg,
 .desk .dk-sv .app-input-bar.is-compact .send-icon { width: 15px; height: 15px; }
-.desk .dk-sv .app-input-bar.is-compact .ci-chip-name { max-width: 150px; }
 .desk .dk-sv .app-input-bar.is-compact .ci-drop-card { padding: 14px 16px; font-size: 11px; }
 /* The `/` and `@` menus open upward over the conversation, inside the pane. */
 .desk .dk-sv .app-input-bar.is-compact .ci-mentions { left: 6px; right: 6px; max-height: 50cqh; }

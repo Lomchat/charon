@@ -8,7 +8,8 @@ import { previewMimeFor } from '@/lib/server/hub/attachmentNames';
 import type { SessionAttachment } from '@/lib/types/api';
 
 // GET  /api/sessions/[id]/attachments  → list
-// POST /api/sessions/[id]/attachments  → upload (multipart, field `file`)
+// POST /api/sessions/[id]/attachments  → upload (multipart: `file`, and the
+//      `reservation` id + `name` that POST …/reserve answered)
 //
 // This is the ONLY multipart route in the app: `lib/api.ts § send()` is
 // JSON-only by construction, so the client uses a dedicated helper.
@@ -80,13 +81,22 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     );
   }
 
+  // The path this upload was promised (absent: a page older than the route).
+  const reservation = form.get('reservation');
+  const reservedName = form.get('name');
+  const reserved = typeof reservation === 'string' && typeof reservedName === 'string'
+    ? { id: reservation, name: reservedName } : undefined;
+  if (reserved && !/^[0-9a-f-]{36}$/.test(reserved.id)) {
+    return Response.json({ error: 'invalid reservation' }, { status: 400 });
+  }
+
   try {
     const bytes = Buffer.from(await file.arrayBuffer());
     const att = await createAttachment(sess, v, {
       name: file.name || 'file',
       mime: file.type || '',
       bytes,
-    });
+    }, reserved);
     return Response.json({ attachment: toPayload(att) });
   } catch (e: any) {
     const msg = e?.message ?? String(e);

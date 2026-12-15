@@ -20,6 +20,7 @@ import { coldResumeShare, fmtTokens as fmtDriverTokens } from '@/lib/usageDriver
 import type { InsightUsage } from './SessionInsight';
 import type { TurnLedger } from '@/lib/promptCache';
 import { Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type Ref, type RefObject, type SyntheticEvent } from 'react';
+import { flushSync } from 'react-dom';
 import type { Vps } from '@/lib/db/schema';
 import { addOverlay, getSummary, subscribeSummaries } from './sync/summaryStore';
 import { getFocusTicket } from './globalEventStream';
@@ -100,9 +101,12 @@ import PendingZone from './PendingZone';
 import { isPathDrag, readPathDrag } from './pathDrag';
 import { toolPanelLeft, uploadZoneOf } from './fileDropZones';
 import { IconInsert } from './fileIcons';
+import { useSessionAttachments } from './sessionAttachments';
 import {
-  useSessionAttachments, type PendingUpload,
-} from './sessionAttachments';
+  armSend, attachFiles, disarmSend, dropUpload, holdsSend, inMessage, namesPath, registerComposer, retryUpload,
+  settleSentUploads, useAttachmentUploads,
+} from './attachmentUploads';
+import AttachmentChips from './AttachmentChips';
 import { IconPaperclip, IconSend, IconUpload } from './icons';
 import { chatBubbleAbove } from './chatScroll';
 import { shouldShowChatRole, transcriptViewFor } from './chatVisibility';
@@ -474,13 +478,10 @@ export default function SessionView({
   }, [status, refreshContext]);
 
   // ── Session attachments ───────────────────────────────────────────────────
-  // One list, two consumers: <ChatInputBar> (underline + insert on upload) and
-  // the ToolPanel "files" tab (re-download / copy / re-insert). Held here so
-  // they can never disagree. cf. app/sessionAttachments.ts.
-  const {
-    attachments, pending: pendingUploads, upload: uploadAttachments,
-    remove: removeAttachment, dismissPending: dismissPendingUpload,
-  } = useSessionAttachments(sessionId);
+  // One list, two consumers: <ChatInputBar> (a chip per file its text names)
+  // and the ToolPanel "files" tab (re-download / copy / re-insert). Held here
+  // so they can never disagree. cf. app/sessionAttachments.ts.
+  const { attachments, remove: removeAttachment } = useSessionAttachments(sessionId);
   // "Insert this path into the message" from the Files tab. Carries a nonce so
   // inserting the SAME path twice in a row still fires (a plain string would
   // be === the previous value and the drain effect would skip it).
@@ -1364,12 +1365,6 @@ export default function SessionView({
     exitDetached(true);
     return streamSend(...args);
   }, [exitDetached, streamSend]);
-  // Under a permission card: the message goes in, then the hub denies it.
-  const sendDecliningFromComposer = useCallback(
-    (content: string, codexInputs?: Array<Record<string, unknown>>, now?: boolean) => {
-      exitDetached(true);
-      return streamSend(content, codexInputs, now, true);
-    }, [exitDetached, streamSend]);
   const onPillClick = useCallback(() => {
     setNewCount(0);
     // In a window around a hit, ↓ is "back to the present".
@@ -2029,15 +2024,15 @@ export default function SessionView({
             kind={sessionKind}
             permissionMode={permissionMode}
             onSetMode={setMode}
-            onSend={oldestPending?.kind === 'permission' ? sendDecliningFromComposer : sendFromComposer}
+            onSend={sendFromComposer}
+            permissionId={oldestPending?.kind === 'permission' ? oldestPending.perm.id : null}
             placeholder={oldestPending?.kind === 'permission' ? 'Deny, and say what to do instead…' : undefined}
             prefillInput={prefillInput}
             clearPrefillInput={clearPrefillInput}
             restoredInput={restoredInput}
             clearRestoredInput={clearRestoredInput}
-            pending={pendingUploads}
-            onUploadFiles={uploadAttachments}
-            onDismissPending={dismissPendingUpload}
+            vpsId={vpsId}
+            attachments={attachments}
             insertRequest={insertRequest}
             clearInsertRequest={clearInsertRequest}
             siblings={siblings}
@@ -2297,7 +2292,7 @@ const ParentChip = memo(function ParentChip({ parentId, onOpen, beforeHandle }: 
 
 const ChatInputBar = memo(function ChatInputBar({
   sessionId, kind, permissionMode, onSetMode, onSend, prefillInput, clearPrefillInput, restoredInput, clearRestoredInput,
-  pending, onUploadFiles, onDismissPending, insertRequest, clearInsertRequest, siblings, cwd, compacting = false,
+  vpsId, attachments, permissionId, insertRequest, clearInsertRequest, siblings, cwd, compacting = false,
   onAside, slashKey, onSlashAction, compact = false, textareaRef, onEmptyKey, onNowEmpty,
   suggestion = null, onDismissSuggestion, placeholder,
 }: {
@@ -2329,15 +2324,18 @@ const ChatInputBar = memo(function ChatInputBar({
   kind: AgentKind;
   permissionMode: SessionMode;
   onSetMode: (mode: SessionMode) => void;
-  onSend: (content: string, codexInputs?: Array<Record<string, unknown>>, now?: boolean) => Promise<void>;
+  /** `declines`: written under a permission card, which it denies (§14.18). */
+  onSend: (content: string, codexInputs?: Array<Record<string, unknown>>, now?: boolean, declines?: boolean) => Promise<void>;
+  /** The permission card over the composer, or null. */
+  permissionId: string | null;
   prefillInput: string | null;
   clearPrefillInput: () => void;
   /** A stopped input given back (§14.127): put before what is typed. */
   restoredInput: string | null;
   clearRestoredInput: () => void;
-  pending: PendingUpload[];
-  onUploadFiles: (files: File[], onEach?: (att: SessionAttachment) => void) => Promise<void>;
-  onDismissPending: (key: string) => void;
+  vpsId: string;
+  /** The session's files: the ones this text names show as chips. */
+  attachments: SessionAttachment[];
   // "Insert this path" request coming from the Files tab. Same drain pattern as
   // prefillInput: the parent holds it until this bar is mounted to consume it,
   // so clicking + in the tab while a permission card is showing isn't lost.
@@ -2414,16 +2412,18 @@ const ChatInputBar = memo(function ChatInputBar({
   useEffect(() => {
     if (prefillInput !== null) {
       if (!compact) revealComposer();
+      disarmSend(sessionId);
       setInput(prefillInput);
       clearPrefillInput();
     }
-  }, [prefillInput, clearPrefillInput, setInput, compact]);
+  }, [sessionId, prefillInput, clearPrefillInput, setInput, compact]);
 
   // A stopped input given back (§14.127): before what is typed, a blank line
   // between, the caret at its end. Same drain as prefillInput.
   useEffect(() => {
     if (restoredInput === null) return;
     if (!compact) revealComposer();
+    disarmSend(sessionId);
     const typed = inputRef.current;
     const next = typed.trim() ? `${restoredInput}\n\n${typed}` : restoredInput;
     setInput(next);
@@ -2439,7 +2439,7 @@ const ChatInputBar = memo(function ChatInputBar({
       ta.focus();
       ta.setSelectionRange(restoredInput.length, restoredInput.length);
     });
-  }, [restoredInput, clearRestoredInput, setInput, compact]);
+  }, [sessionId, restoredInput, clearRestoredInput, setInput, compact]);
 
   // Focus on desktop session entry/remount, after pane transitions. Touch
   // devices keep the keyboard closed until the user taps the composer.
@@ -2471,7 +2471,7 @@ const ChatInputBar = memo(function ChatInputBar({
    * gets glued to an adjacent word (`voir/tmp/a.png` would be unreadable to
    * the model AND break the exact-match underline).
    */
-  const insertAtCaret = useCallback((text: string) => {
+  const spliceAtCaret = useCallback((text: string): number => {
     const cur = inputRef.current;
     const pos = Math.min(caretRef.current ?? cur.length, cur.length);
     const before = cur.slice(0, pos);
@@ -2485,6 +2485,10 @@ const ChatInputBar = memo(function ChatInputBar({
     setInput(next);
     const caret = before.length + chunk.length;
     caretRef.current = caret;
+    return caret;
+  }, [setInput, compact]);
+  const insertAtCaret = useCallback((text: string) => {
+    const caret = spliceAtCaret(text);
     // After React commits the new value — setting the selection before that
     // would be overwritten by the controlled re-render.
     requestAnimationFrame(() => {
@@ -2493,7 +2497,17 @@ const ChatInputBar = memo(function ChatInputBar({
       ta.focus();
       try { ta.setSelectionRange(caret, caret); } catch { /* detached */ }
     });
-  }, [setInput, compact]);
+  }, [spliceAtCaret]);
+  // The same, between two keystrokes: text, commit and caret in one go. A key
+  // landing before the commit would overwrite the path, one landing before a
+  // later caret fix would end up behind it.
+  const insertWhileTyping = useCallback((text: string) => {
+    const caret = flushSync(() => spliceAtCaret(text));
+    const ta = taRef.current;
+    if (!ta) return;
+    ta.focus();
+    try { ta.setSelectionRange(caret, caret); } catch { /* detached */ }
+  }, [spliceAtCaret]);
 
   // The next-prompt suggestion (§14.138): shown while the box is empty.
   const ghost = suggestion && !input ? suggestion : null;
@@ -2658,17 +2672,49 @@ const ChatInputBar = memo(function ChatInputBar({
   // Drain "insert this path" (Files tab) and "quote this" (chat selection).
   useEffect(() => {
     if (!insertRequest) return;
+    disarmSend(sessionId);
     if (insertRequest.block) insertBlockAtCaret(insertRequest.text);
     else insertAtCaret(insertRequest.text);
     clearInsertRequest();
-  }, [insertRequest, insertAtCaret, insertBlockAtCaret, clearInsertRequest]);
+  }, [sessionId, insertRequest, insertAtCaret, insertBlockAtCaret, clearInsertRequest]);
+
+  // ── Attached files (attachmentUploads.ts, §14.73) ─────────────────────────
+  // The path goes in at the drop, the bytes follow while the user types on. A
+  // file belongs to the message as long as the text names it.
+  const { uploads, armed } = useAttachmentUploads(sessionId);
+  const named = uploads.filter((u) => inMessage(u, input));
+  const namedFiles = attachments.filter((a) => namesPath(input, a.remotePath) && !uploads.some((u) => u.path === a.remotePath));
+  const travelling = named.some((u) => holdsSend(u, input));
+  const uploadFailed = named.some((u) => u.state === 'failed');
+  const uploadPct = named.length === 0 ? 100 : Math.floor(100
+    * named.reduce((n, u) => n + u.sent * u.size, 0) / Math.max(1, named.reduce((n, u) => n + u.size, 0)));
 
   const handleFiles = useCallback((files: File[]) => {
-    if (files.length === 0) return;
-    // The path is appended as each upload lands, so the user sees progress
-    // rather than a frozen bar followed by a burst of paths.
-    void onUploadFiles(files, (att) => insertAtCaret(att.remotePath));
-  }, [onUploadFiles, insertAtCaret]);
+    attachFiles(sessionId, vpsId, files, insertWhileTyping);
+  }, [sessionId, vpsId, insertWhileTyping]);
+
+  /** ✕ on a chip: the file leaves the message, path included. */
+  const removeFile = useCallback((path: string | null, uploadKey: string | null) => {
+    disarmSend(sessionId);
+    const cur = inputRef.current;
+    const at = path === null ? -1 : cur.indexOf(path);
+    if (path !== null && at !== -1) {
+      const end = at + path.length;
+      const next = cur.slice(0, at) + cur.slice(cur[end] === ' ' ? end + 1 : end);
+      inputRef.current = next;
+      caretRef.current = at;
+      setInput(next);
+    }
+    if (uploadKey !== null) dropUpload(uploadKey);
+    if (window.matchMedia?.('(pointer: coarse)').matches) return;
+    requestAnimationFrame(() => {
+      const ta = taRef.current;
+      if (!ta) return;
+      ta.focus();
+      const caret = caretRef.current;
+      if (caret !== null) ta.setSelectionRange(caret, caret);
+    });
+  }, [sessionId, setInput]);
 
   // ── Window-level drag & drop ──────────────────────────────────────────────
   // Listeners go on the window, not the textarea: the requirement is to drop
@@ -2746,8 +2792,8 @@ const ChatInputBar = memo(function ChatInputBar({
         if (e.target instanceof Element && e.target.closest('.tool-panel')) return;
         const p = readPathDrag(e.dataTransfer);
         // No upload: this path already exists on the VPS, so it goes straight
-        // to the caret and `pending` stays empty (no blocking upload overlay).
-        if (p) insertAtCaret(p);
+        // to the caret.
+        if (p) { disarmSend(sessionId); insertAtCaret(p); }
         return;
       }
       // Released over the right panel: its explorer uploads into a folder
@@ -2766,7 +2812,7 @@ const ChatInputBar = memo(function ChatInputBar({
       window.removeEventListener('dragleave', onLeave);
       window.removeEventListener('drop', onDrop);
     };
-  }, [handleFiles, insertAtCaret]);
+  }, [sessionId, handleFiles, insertAtCaret]);
 
   // Paste a screenshot straight into the message (Cmd/Ctrl+V). Same pipeline as
   // a drop — on desktop this is how screenshots actually reach a chat.
@@ -2778,17 +2824,10 @@ const ChatInputBar = memo(function ChatInputBar({
     handleFiles(files);
   }, [handleFiles, rememberCaret]);
 
-  // An upload is in flight (an entry with an `error` is a finished failure, not
-  // progress). Drives the blocking overlay: the ssh push to the VPS takes a few
-  // seconds, and without a visible gate the user types into a textarea that is
-  // about to have a path spliced into it at a caret that has since moved.
-  const uploading = pending.filter((p) => !p.error);
-
   // A compaction leaves the box open: what it sends waits for the end
   // (hub-held, §14.125) and its bubble says so.
-  // `now`: Ctrl/⌘+Shift+Enter — mid-turn, the CLI reads it at once.
-  const send = useCallback(async (now = false) => {
-    const content = input.trim();
+  const dispatch = useCallback(async (now: boolean, declines: boolean) => {
+    const content = inputRef.current.trim();
     if (!content) return;
     const command = parseCharonCommand(content, slashItems);
     // The text leaves the field as its bubble comes in (§14.132).
@@ -2797,6 +2836,7 @@ const ChatInputBar = memo(function ChatInputBar({
     inputRef.current = '';
     caretRef.current = 0;
     setSlash(null);
+    settleSentUploads(sessionId);
     if (command) {
       let done = false;
       try { done = await onSlashAction(command.item.action!, command.arg); } catch { done = false; }
@@ -2806,25 +2846,49 @@ const ChatInputBar = memo(function ChatInputBar({
     // A user command goes out as the prompt it names (the transcript shows it).
     const text = expandUserCommand(content, slashItems) ?? content;
     const skills = skillInputItems(text, slashItems);
-    await onSend(text, skills.length ? [{ type: 'text', text }, ...skills] : undefined, now);
-  }, [input, onSend, setInput, slashItems, onSlashAction]);
+    await onSend(text, skills.length ? [{ type: 'text', text }, ...skills] : undefined, now, declines);
+  }, [sessionId, onSend, setInput, slashItems, onSlashAction]);
+
+  // `now`: Ctrl/⌘+Shift+Enter — mid-turn, the CLI reads it at once. With files
+  // still on their way the message is ARMED: it leaves by itself at 100%, even
+  // from another session (attachmentUploads.ts). A failed one holds it.
+  const send = useCallback((now = false) => {
+    const content = input.trim();
+    if (uploadFailed || (!content && !travelling)) return;
+    if (!travelling) { void dispatch(now, permissionId !== null); return; }
+    setSlash(null);
+    setMention(null);
+    armSend(sessionId, {
+      now, permissionId,
+      needsComposer: !!parseCharonCommand(content, slashItems),
+      prepare: (typed) => {
+        const text = expandUserCommand(typed, slashItems) ?? typed;
+        const skills = skillInputItems(text, slashItems);
+        return { text, codexInputs: skills.length ? [{ type: 'text', text }, ...skills] : undefined };
+      },
+    });
+  }, [sessionId, input, travelling, uploadFailed, dispatch, permissionId, slashItems]);
+  const dispatchRef = useLatest(dispatch);
+  useEffect(() => registerComposer(sessionId, (d) => { void dispatchRef.current(d.now, d.declines); }),
+    [sessionId, dispatchRef]);
 
   const aside = useCallback(async () => {
     const question = input.trim();
-    if (!question || !onAside) return;
+    if (!question || !onAside || travelling) return;
     setInput('');
     inputRef.current = '';
     caretRef.current = 0;
+    settleSentUploads(sessionId);
     try { await onAside(question); }
     catch { setInput(question); inputRef.current = question; }
-  }, [input, onAside, setInput]);
+  }, [sessionId, input, travelling, onAside, setInput]);
 
   return (
     <footer
       ref={footerRef}
       className={`app-input-bar${shownSize.hidden ? ' is-collapsed' : ''}${sized ? ' is-sized' : ''}${
         sizePreview ? ` is-resizing${!sizePreview.hidden && sizePreview.height == null ? ' at-detent' : ''}` : ''}${
-        compact ? ' is-compact' : ''}`}
+        compact ? ' is-compact' : ''}${armed ? ' is-armed' : ''}`}
     >
       {!compact && <ComposerGrip footerRef={footerRef} textRef={taRef} size={composerSize}
         onPreview={setSizePreview} onCommit={setComposerSize} />}
@@ -2924,7 +2988,9 @@ const ChatInputBar = memo(function ChatInputBar({
         enterKeyHint="enter"
         value={input}
         onChange={(e) => {
+          disarmSend(sessionId);
           setInput(e.target.value);
+          inputRef.current = e.target.value;
           caretRef.current = e.target.selectionStart;
           syncMention(e.target.value, e.target.selectionStart ?? 0);
         }}
@@ -2940,6 +3006,7 @@ const ChatInputBar = memo(function ChatInputBar({
           : ghost ?? undefined}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
+          if (armed && e.key === 'Escape') { e.preventDefault(); disarmSend(sessionId); return; }
           // The grey suggestion: Tab writes it out, Escape drops it.
           if (ghost && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
             if (e.key === 'Tab') { e.preventDefault(); acceptSuggestion(); return; }
@@ -2983,7 +3050,7 @@ const ChatInputBar = memo(function ChatInputBar({
             }
             if (e.key === 'Escape') { e.preventDefault(); setMention(null); return; }
           }
-          if (onEmptyKey && !input.trim() && uploading.length === 0
+          if (onEmptyKey && !input.trim() && !travelling
             && (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey))
             && onEmptyKey(e.key === 'Tab' ? 'Tab' : 'Enter', e.shiftKey)) { e.preventDefault(); return; }
           if (e.key !== 'Enter') return;
@@ -2994,8 +3061,8 @@ const ChatInputBar = memo(function ChatInputBar({
           }
           if (e.shiftKey && (e.ctrlKey || e.metaKey) && !e.altKey) {
             e.preventDefault();
-            if (!input.trim() && uploading.length === 0 && onNowEmpty?.()) return;
-            void send(true);
+            if (!input.trim() && !travelling && onNowEmpty?.()) return;
+            send(true);
             return;
           }
           if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -3030,17 +3097,23 @@ const ChatInputBar = memo(function ChatInputBar({
           <IconPaperclip /><span className="attach-label">attach</span>
         </button>
         {onAside && (
-          <button type="button" className="aside" onClick={() => void aside()} disabled={!input.trim()}
+          <button type="button" className="aside" onClick={() => void aside()} disabled={!input.trim() || travelling}
             aria-label="ask aside"
             title="Ask aside (Alt+Enter): answered now, from what the session knows, without stopping it — neither the question nor the answer enters the conversation">
             <IconChatSide /><span className="aside-label">aside</span>
           </button>
         )}
         {/* The word on a desktop, the icon on a phone (app.css). */}
-        <button className="send" onClick={() => void send()} disabled={!input.trim()} aria-label="send"
-          title={compacting ? providerText.composerCompacting(kind) : undefined}>
-          <span className="send-label">send</span><IconSend className="send-icon" />
-        </button>
+        {armed ? (
+          <button type="button" className="send is-armed" onClick={() => disarmSend(sessionId)} aria-label="take the message back">
+            <span className="send-fill" style={{ width: `${uploadPct}%` }} /><span className="send-pct">{uploadPct}%</span>
+          </button>
+        ) : (
+          <button type="button" className="send" onClick={() => send()} disabled={uploadFailed || !input.trim()} aria-label="send"
+            title={compacting ? providerText.composerCompacting(kind) : undefined}>
+            <span className="send-label">send</span><IconSend className="send-icon" />
+          </button>
+        )}
       </div>
       {/* No `accept` filter: any file type goes through, on purpose — whether
           the agent can do something with it is ITS verdict, not ours. */}
@@ -3056,17 +3129,11 @@ const ChatInputBar = memo(function ChatInputBar({
           handleFiles(files);
         }}
       />
-      {pending.length > 0 && (
-        <div className="ci-pending">
-          {pending.map((p) => (
-            <span key={p.key} className={`ci-chip${p.error ? ' err' : ''}`} title={p.error ?? undefined}>
-              <span className="ci-chip-name">{p.name}</span>
-              {p.error
-                ? <button type="button" className="ci-chip-x" onClick={() => onDismissPending(p.key)} aria-label="dismiss">✕</button>
-                : <span className="ci-chip-spin">uploading…</span>}
-            </span>
-          ))}
-        </div>
+      {/* Every file here, and a gate that came up after Enter: it waits. */}
+      {armed && <span className="ci-armed" role="status">{travelling ? 'leaves at 100%' : 'leaves after your answer'} <kbd>Esc</kbd></span>}
+      {(named.length > 0 || namedFiles.length > 0) && (
+        <AttachmentChips sessionId={sessionId} uploads={named} attachments={namedFiles}
+          onRemove={removeFile} onRetry={retryUpload} />
       )}
       {dragKind && (
         <div
@@ -3090,24 +3157,6 @@ const ChatInputBar = memo(function ChatInputBar({
                   <IconUpload />or drop it on a folder in the explorer to upload it there
                 </span>
               )}
-            </span>
-          </div>
-        </div>
-      )}
-      {/* Blocking gate while the upload runs. Same visual language as the drop
-          overlay, but this one INTERCEPTS pointer events on purpose: the hub
-          has to push the bytes to the VPS over ssh, which takes seconds, and
-          the path is spliced in at the remembered caret when it lands. Letting
-          the user keep typing or click send in the meantime means the insert
-          arrives somewhere they no longer expect — or after the message has
-          already gone. */}
-      {uploading.length > 0 && (
-        <div className="ci-upload-overlay" role="status" aria-live="polite">
-          <div className="ci-drop-card">
-            <span className="ci-spinner" aria-hidden="true" />
-            <span>
-              uploading {uploading.length > 1 ? `${uploading.length} files` : uploading[0].name}
-              {' — '}pushing to the session workspace…
             </span>
           </div>
         </div>

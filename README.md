@@ -73,9 +73,10 @@ subset their runtimes support.
   its native review; Claude a read-only review on a native fork.
 - **Session edits.** Claude keeps bounded before/after snapshots and can
   restore one file; Codex keeps its unified patches for inspection.
-- **Attachments** by drag & drop, 📎 or paste: the file is uploaded into the
-  session's working directory and its path inserted into your message. No mime
-  filter — the agent decides what it can use.
+- **Attachments** by drag & drop, 📎 or paste: the path goes into your message
+  at once and the file follows into the session's working directory while you
+  keep typing. Press Enter early and the message leaves by itself at 100%. No
+  mime filter — the agent decides what it can use.
 - **Tools inspector.** Context-window pressure, per-turn usage, effective model,
   MCP servers (health, tools, auth), sub-agent transcripts, background-task
   stop, Claude skills and slash commands, Codex skills and apps.
