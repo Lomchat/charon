@@ -4,12 +4,15 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { and, asc, eq } from 'drizzle-orm';
 import { agentSessions, db, sessionAttachments, type AgentSession, type AgentSessionAttachment, type Vps } from '@/lib/db';
-import type { AttachmentReservation } from '@/lib/types/api';
+import type { AttachmentReservation, SessionAttachment } from '@/lib/types/api';
 import { listAgentClients } from '../agent/AgentClientPool';
+import { FS_UPLOAD_AGENT_VERSION } from '@/lib/fsUpload';
+import { compareVersions } from '@/lib/version';
+import { beginUpload, cancelUpload, uploadReceived, writeUploadChunk } from './fsUpload';
 import { sshExec, shQuote } from './sshExec';
 // Naming rules live in a PLAIN module so they stay unit-testable (this file
 // imports lib/db → server-only → unloadable under vitest). cf. verifyParse.ts.
-import { sanitizeAttachmentName, uniqueRemoteName } from './attachmentNames';
+import { previewMimeFor, sanitizeAttachmentName, uniqueRemoteName } from './attachmentNames';
 import { CHARON_UPLOADS_DIR, charonDirCommand } from './charonDir';
 export { sanitizeAttachmentName } from './attachmentNames';
 
@@ -35,12 +38,12 @@ export { sanitizeAttachmentName } from './attachmentNames';
 // greppable place the user can delete wholesale, out of git (charonDir.ts).
 // Older rows keep their absolute `.charon-uploads/` path.
 
-// Hard cap per file. The blob crosses SSH base64-encoded (+33%), so 25 MB of
-// file is ~34 MB on the wire — comfortably inside a single `base64 -d` pipe,
-// and far below anything that would make the hub's memory footprint interesting.
-// This is NOT a type/kind restriction: any 25 MB file goes through, whatever it
-// contains.
-export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+// No size cap: the bytes ride the explorer's channel (fsUpload.ts), a chunk at
+// a time, so neither the hub nor the ssh command ever holds a whole file.
+// Up to this size the hub also keeps a COPY: "download what I sent" then works
+// with the VPS unreachable or the file deleted there. Beyond, the VPS has the
+// only one, and its downloads are streamed from it.
+export const HUB_COPY_MAX_BYTES = 25 * 1024 * 1024;
 
 // Hub-side blob root, derived from DATABASE_URL so it follows a relocated data
 // directory (Docker bind-mount, custom DATABASE_URL) instead of hard-coding
@@ -48,6 +51,21 @@ export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 function uploadsRoot(): string {
   const dbPath = process.env.DATABASE_URL || './data/charon.db';
   return path.resolve(path.dirname(dbPath), 'uploads');
+}
+
+/** A row as the browser may see it. */
+export function attachmentPayload(a: AgentSessionAttachment): SessionAttachment {
+  return {
+    id: a.id,
+    name: a.name,
+    remotePath: a.remotePath,
+    size: a.size,
+    mime: a.mime ?? '',
+    // Resolved here, not client-side: the client must not own the decision of
+    // what may be rendered inline (cf. attachmentNames.ts § PREVIEW_MIME).
+    previewMime: previewMimeFor(a.name),
+    createdAt: a.createdAt,
+  };
 }
 
 export function listAttachments(sessionId: string): AgentSessionAttachment[] {
@@ -89,7 +107,14 @@ export function attachmentBlobPath(att: AgentSessionAttachment): string | null {
 // deleted session's, another hub's) — `mv -f` would replace it silently.
 type Reservation = {
   id: string; sessionId: string; vpsId: string; dir: string; name: string;
-  at: number; uploading: boolean; cancelled: boolean;
+  at: number;
+  /** The live channel (fsUpload.ts) and what it carries. */
+  uploadId: string | null; size: number; mime: string;
+  /** The hub copy is being kept beside it. */
+  copy: boolean;
+  /** A begin or a chunk is in flight: a cancel lets it undo itself. */
+  busy: boolean;
+  cancelled: boolean;
 };
 const g = globalThis as unknown as { __charonAttachmentNames?: Map<string, Reservation> };
 const reservations = (g.__charonAttachmentNames ??= new Map<string, Reservation>());
@@ -108,7 +133,7 @@ function uploadsDir(session: AgentSession): string {
 function takenNames(vpsId: string, dir: string): Set<string> {
   const taken = new Set<string>();
   for (const r of reservations.values()) {
-    if (!r.uploading && Date.now() - r.at > RESERVATION_TTL_MS) reservations.delete(r.id);
+    if (Date.now() - r.at > RESERVATION_TTL_MS) release(r);
     else if (r.vpsId === vpsId && r.dir === dir) taken.add(r.name);
   }
   const rows = db.select({ remotePath: sessionAttachments.remotePath }).from(sessionAttachments)
@@ -136,7 +161,8 @@ async function namesOnDisk(session: AgentSession, vps: Vps): Promise<string[]> {
 
 function hold(session: AgentSession, dir: string, name: string, id: string = randomUUID()): Reservation {
   const r: Reservation = {
-    id, sessionId: session.id, vpsId: session.vpsId, dir, name, at: Date.now(), uploading: false, cancelled: false,
+    id, sessionId: session.id, vpsId: session.vpsId, dir, name, at: Date.now(),
+    uploadId: null, size: 0, mime: '', copy: false, busy: false, cancelled: false,
   };
   reservations.set(id, r);
   return r;
@@ -153,7 +179,6 @@ export async function reserveAttachments(
   for (const n of onDisk) taken.add(n);
   return files.map((f) => {
     if (f.size <= 0) return { error: 'empty file' };
-    if (f.size > MAX_ATTACHMENT_BYTES) return { error: `over ${MAX_ATTACHMENT_BYTES / (1024 * 1024)} MB` };
     const name = uniqueRemoteName(taken, sanitizeAttachmentName(f.name));
     taken.add(name);
     const r = hold(session, dir, name);
@@ -161,131 +186,167 @@ export async function reserveAttachments(
   });
 }
 
-/** The upload was called off. One already on its way to the VPS rolls itself
- *  back when it lands (createAttachment). False = no such reservation. */
+/** The name is free again; a half-written hub copy goes. */
+function release(r: Reservation): void {
+  reservations.delete(r.id);
+  if (r.copy) void fs.rm(partPath(r), { force: true }).catch(() => {});
+}
+
+/** The upload was called off. What is in flight (a begin, the last chunk's
+ *  commit) undoes itself. False = no such reservation. */
 export function cancelReservation(sessionId: string, id: string): boolean {
   const r = reservations.get(id);
   if (!r || r.sessionId !== sessionId) return false;
   r.cancelled = true;
-  if (!r.uploading) reservations.delete(id);
+  // The channel dies with a short stdin: the VPS keeps nothing (fsUpload.ts).
+  if (r.uploadId) cancelUpload(r.vpsId, r.uploadId);
+  if (!r.busy) release(r);
   return true;
 }
 
 /** The name this upload writes to. A reservation the hub no longer holds (it
  *  restarted) is taken again under the SAME name — its path is already in the
  *  message — or refused. */
-function claimName(session: AgentSession, fileName: string, reserved?: { id: string; name: string }): Reservation {
-  const dir = uploadsDir(session);
-  if (!reserved) return hold(session, dir, uniqueRemoteName(takenNames(session.vpsId, dir), sanitizeAttachmentName(fileName)));
+function claimName(session: AgentSession, reserved: { id: string; name: string }): Reservation {
   const held = reservations.get(reserved.id);
   if (held) {
     if (held.sessionId !== session.id || held.name !== reserved.name) throw new Error('reservation mismatch');
-    if (held.uploading) throw new Error('already uploading');
     return held;
   }
+  const dir = uploadsDir(session);
   if (sanitizeAttachmentName(reserved.name) !== reserved.name || takenNames(session.vpsId, dir).has(reserved.name)) {
-    throw new Error('its name was taken meanwhile: attach the file again');
+    throw new Error(NAME_TAKEN);
   }
   return hold(session, dir, reserved.name, reserved.id);
 }
 
+const NAME_TAKEN = 'its name was taken meanwhile: attach the file again';
+
+/** The hub no longer holds this upload (it restarted, the browser went quiet
+ *  for too long): the browser begins it again. */
+export class UploadGone extends Error { constructor() { super('the upload was interrupted'); } }
+/** The previous chunk is still being written: the browser asks again. */
+export class UploadBusy extends Error { constructor() { super('a chunk is already being written'); } }
+
+export type AttachmentProgress = { received: number; attachment?: undefined } | { attachment: AgentSessionAttachment };
+
 /**
- * Store a file for a session: hub copy + VPS copy + DB row.
- *
- * Order matters. The hub copy is written first (cheap, local, easy to roll
- * back), then the VPS push — because the VPS is the one that can fail for
- * interesting reasons (ssh down, disk full, cwd gone). The DB row is inserted
- * LAST, so a row always means "this file really is on the VPS at this path".
- * A half-uploaded attachment showing up in the Files tab, pointing at a path
- * the agent would fail to read, is worse than a clean error.
- *
- * `reserved` (reserveAttachments): the id and name the composer already wrote;
- * the id becomes the row's, so a POST retried after an ambiguous failure
- * answers the file that landed.
+ * Open (or pick up) the upload of a reserved file; `received` says where its
+ * next chunk starts. The VPS writes a temporary file beside the target and
+ * commits it atomically, never over an existing one (agent `--receive-file`).
  */
-export async function createAttachment(
-  session: AgentSession,
-  vps: Vps,
-  file: { name: string; mime: string; bytes: Buffer },
-  reserved?: { id: string; name: string },
-): Promise<AgentSessionAttachment> {
-  const landed = reserved && getAttachment(session.id, reserved.id);
-  if (landed) return landed;
-  if (file.bytes.length === 0) throw new Error('empty file');
-  if (file.bytes.length > MAX_ATTACHMENT_BYTES) {
-    throw new Error(`file too large (${fmtBytes(file.bytes.length)} > ${fmtBytes(MAX_ATTACHMENT_BYTES)})`);
+export async function beginAttachment(
+  session: AgentSession, vps: Vps, reserved: { id: string; name: string }, file: { size: number; mime: string },
+): Promise<AttachmentProgress> {
+  // A retry of an upload whose last answer was lost.
+  const landed = getAttachment(session.id, reserved.id);
+  if (landed) return { attachment: landed };
+  if (file.size <= 0) throw new Error('empty file');
+  if (compareVersions(vps.agentVersion, FS_UPLOAD_AGENT_VERSION) < 0) {
+    throw new Error(`update this VPS agent to ${FS_UPLOAD_AGENT_VERSION} to attach files`);
   }
-  const claim = claimName(session, file.name, reserved);
-  claim.uploading = true;
+  const claim = claimName(session, reserved);
+  if (claim.busy) throw new UploadBusy();
+  const at = claim.uploadId && claim.size === file.size ? uploadReceived(vps.id, claim.uploadId) : null;
+  if (at != null) return { received: at };
+
+  Object.assign(claim, { busy: true, uploadId: null, size: file.size, mime: file.mime,
+    copy: file.size <= HUB_COPY_MAX_BYTES, at: Date.now() });
   try {
-    const row = await pushAttachment(session, vps, file, claim);
-    reservations.delete(claim.id);
-    return row;
-  } catch (e) {
-    // A reserved name outlives the failure (its retry needs it); one taken
-    // for this call only, or called off, does not.
-    if (!reserved || claim.cancelled) reservations.delete(claim.id);
-    throw e;
+    const open = () => beginUpload(vps, { root: claim.dir, path: claim.name, size: file.size, overwrite: false });
+    let opened = await open();
+    if (!opened.ok && (opened.reason === 'missing' || opened.reason === 'bad_path')) {
+      // The first file of this folder: `.charon/uploads/` and its git exclusion.
+      const made = await sshExec(vps, charonDirCommand(claim.dir.slice(0, -CHARON_UPLOADS_DIR.length - 1), CHARON_UPLOADS_DIR));
+      if (!made.ok) throw new Error((made.stderr || '').trim().split('\n').slice(-2).join(' ').slice(0, 300) || opened.error);
+      opened = await open();
+    }
+    if (!opened.ok) throw new Error(opened.reason === 'exists' ? NAME_TAKEN : opened.error);
+    claim.uploadId = opened.uploadId ?? null;
+    if (claim.cancelled) {
+      if (claim.uploadId) cancelUpload(vps.id, claim.uploadId);
+      throw new Error('upload cancelled');
+    }
+    return { received: 0 };
   } finally {
-    claim.uploading = false;
-    claim.at = Date.now();
+    claim.busy = false;
+    if (claim.cancelled) release(claim);
   }
 }
 
-async function pushAttachment(
-  session: AgentSession, vps: Vps, file: { mime: string; bytes: Buffer }, claim: Reservation,
-): Promise<AgentSessionAttachment> {
-  const { id, dir, name: remoteName } = claim;
-  const cwd = dir.slice(0, -CHARON_UPLOADS_DIR.length - 1);
-  const remotePath = `${dir}/${remoteName}`;
+/**
+ * One chunk. The one that completes the file answers once the VPS committed
+ * it, with the attachment: the row is inserted LAST, so a row always means
+ * "this file really is on the VPS at this path". A chunk out of step answers
+ * where the upload stands.
+ */
+export async function writeAttachmentChunk(
+  session: AgentSession, vps: Vps, id: string, offset: number, bytes: Buffer,
+): Promise<AttachmentProgress> {
+  const landed = getAttachment(session.id, id);
+  if (landed) return { attachment: landed };
+  const claim = reservations.get(id);
+  if (!claim || claim.sessionId !== session.id || !claim.uploadId) throw new UploadGone();
+  if (claim.busy) throw new UploadBusy();
+  claim.busy = true;
+  claim.at = Date.now();
+  try {
+    if (claim.copy) await writeCopy(claim, offset, bytes);
+    const r = await writeUploadChunk(vps.id, claim.uploadId, offset, bytes);
+    if (!r.ok) {
+      if (claim.cancelled) throw new Error('upload cancelled');
+      if (r.received != null) return { received: r.received };
+      claim.uploadId = null;
+      if (r.reason === 'gone') throw new UploadGone();
+      throw new Error(`upload to ${vps.name} failed: ${r.error}`);
+    }
+    if (!r.done) return { received: r.received ?? offset + bytes.length };
 
-  // 1. Hub copy.
-  const relDir = path.join(session.id);
-  const absDir = path.join(uploadsRoot(), relDir);
-  await fs.mkdir(absDir, { recursive: true });
-  const relPath = path.join(relDir, `${id}__${remoteName}`);
-  await fs.writeFile(path.join(uploadsRoot(), relPath), file.bytes);
-
-  // 2. VPS copy, through the same base64-over-ssh-stdin pipe the agent deploy
-  //    uses (bootstrap.ts). Written to a temp name then moved, so a truncated
-  //    transfer can never leave a partial file at a path we then advertise to
-  //    the agent as readable. Every interpolated value is shQuote'd (§14.11).
-  const tmpPath = `${remotePath}.charon-part`;
-  const cmd = [
-    charonDirCommand(cwd, CHARON_UPLOADS_DIR),
-    `base64 -d > ${shQuote(tmpPath)}`,
-    `mv -f ${shQuote(tmpPath)} ${shQuote(remotePath)}`,
-  ].join(' && ');
-  // Budget: a slow link still has to finish. 60s floor + 4s per MB, so a 25 MB
-  // file gets ~160s rather than dying at the default 30s.
-  const timeoutMs = 60_000 + Math.ceil(file.bytes.length / (1024 * 1024)) * 4_000;
-  const res = await sshExec(vps, cmd, { stdin: file.bytes.toString('base64'), timeoutMs });
-  if (!res.ok) {
-    // Roll the hub blob back — no row will exist, so it would be unreferenced.
-    await fs.rm(path.join(uploadsRoot(), relPath), { force: true }).catch(() => {});
-    const detail = (res.stderr || '').trim().split('\n').slice(-2).join(' ').slice(0, 300);
-    throw new Error(`upload to ${vps.name} failed${detail ? ': ' + detail : ''}`);
+    claim.uploadId = null;
+    const remotePath = `${claim.dir}/${claim.name}`;
+    const localPath = await commitCopy(claim);
+    if (claim.cancelled) {
+      // Called off during the commit: gone from both sides BEFORE its name is free.
+      if (localPath) await fs.rm(path.join(uploadsRoot(), localPath), { force: true }).catch(() => {});
+      await unlinkRemoteAttachment(vps, remotePath);
+      throw new Error('upload cancelled');
+    }
+    const row: AgentSessionAttachment = {
+      id, sessionId: session.id, name: claim.name, remotePath, localPath,
+      size: claim.size, mime: claim.mime, createdAt: Math.floor(Date.now() / 1000),
+    };
+    db.insert(sessionAttachments).values(row).run();
+    claim.copy = false;   // it is the row's now
+    release(claim);
+    return { attachment: row };
+  } finally {
+    claim.busy = false;
+    if (claim.cancelled) release(claim);
   }
-  // Called off while it crossed: gone from both sides BEFORE its name is free.
-  if (claim.cancelled) {
-    await fs.rm(path.join(uploadsRoot(), relPath), { force: true }).catch(() => {});
-    await unlinkRemoteAttachment(vps, remotePath);
-    throw new Error('upload cancelled');
-  }
+}
 
-  // 3. Row.
-  const row: AgentSessionAttachment = {
-    id,
-    sessionId: session.id,
-    name: remoteName,
-    remotePath,
-    localPath: relPath,
-    size: file.bytes.length,
-    mime: file.mime || '',
-    createdAt: Math.floor(Date.now() / 1000),
-  };
-  db.insert(sessionAttachments).values(row).run();
-  return row;
+// The hub copy: a convenience, so its failure (disk full…) never fails the upload.
+const copyPath = (r: Reservation) => path.join(r.sessionId, `${r.id}__${r.name}`);
+const partPath = (r: Reservation) => path.join(uploadsRoot(), `${copyPath(r)}.part`);
+
+async function writeCopy(r: Reservation, offset: number, bytes: Buffer): Promise<void> {
+  try {
+    await fs.mkdir(path.dirname(partPath(r)), { recursive: true });
+    const file = await fs.open(partPath(r), offset === 0 ? 'w' : 'r+');
+    try { await file.write(bytes, 0, bytes.length, offset); } finally { await file.close(); }
+  } catch (e) {
+    console.warn(`[attachments] no hub copy of ${r.name}: ${(e as Error).message}`);
+    void fs.rm(partPath(r), { force: true }).catch(() => {});
+    r.copy = false;
+  }
+}
+
+async function commitCopy(r: Reservation): Promise<string | null> {
+  if (!r.copy) return null;
+  try {
+    await fs.rename(partPath(r), path.join(uploadsRoot(), copyPath(r)));
+    return copyPath(r);
+  } catch { return null; }
 }
 
 /**
@@ -323,10 +384,4 @@ export async function purgeSessionBlobs(sessionId: string): Promise<void> {
   const dir = path.resolve(root, sessionId);
   if (dir !== root && !dir.startsWith(root + path.sep)) return;
   await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
-}
-
-export function fmtBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }

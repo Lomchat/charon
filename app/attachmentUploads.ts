@@ -2,6 +2,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { api, sessionApi } from '@/lib/api';
 import type { SessionAttachment } from '@/lib/types/api';
+import { transferAttachment } from './attachmentTransfer';
 import { getDraft, pushDraft, registerUnsavedSource } from './inputDraftStore';
 import { getSummary, subscribeSummaries } from './sync/summaryStore';
 import { newClientMessageId } from './sync/transcriptReducer';
@@ -16,8 +17,9 @@ import { newClientMessageId } from './sync/transcriptReducer';
 // then on the TEXT is the only truth: a file counts (shows its chip, holds the
 // send) iff the message still names its path.
 //
-// One file at a time per VPS: each is an ssh push from the hub, and a burst of
-// them looks like an attack (§14.30).
+// One file at a time per VPS: each is an ssh channel from the hub, and a burst
+// of them looks like an attack (§14.30). Big files queue apart, so a capture
+// never waits behind a video.
 
 export type AttachmentUpload = {
   key: string;
@@ -26,10 +28,10 @@ export type AttachmentUpload = {
   /** Absolute path on the VPS; null until the hub reserved it. */
   path: string | null;
   state: 'waiting' | 'uploading' | 'landed' | 'failed';
-  /** 0..1, the hub's own push to the VPS included. */
+  /** 0..1 of the bytes on their way to the VPS; 1 once it has the file. */
   sent: number;
   error: string | null;
-  /** false: the file itself is refused (empty, too large). */
+  /** false: the file itself is refused (empty). */
   retryable: boolean;
   /** An image's local preview. */
   previewUrl: string | null;
@@ -58,8 +60,9 @@ export type ArmedSend = {
 type Delivery = { now: boolean; declines: boolean };
 type SessionUploads = { uploads: AttachmentUpload[]; armed: boolean };
 
-/** The hub's push to the VPS reports nothing: it is this last share of the bar. */
-const HUB_SHARE = 0.9;
+const BIG_FILE_BYTES = 25 * 1024 * 1024;
+/** Past this, an image is not decoded just to draw its thumbnail. */
+const PREVIEW_MAX_BYTES = 32 * 1024 * 1024;
 const EMPTY: SessionUploads = { uploads: [], armed: false };
 
 const entries = new Map<string, Entry>();
@@ -124,7 +127,7 @@ export function attachFiles(sessionId: string, vpsId: string, files: File[], onP
   const added = files.map((file): Entry => ({
     key: `att-${nextKey++}`, sessionId, vpsId, file, id: null, onPath,
     name: file.name || 'file', size: file.size, path: null, state: 'waiting', sent: 0, error: null, retryable: true,
-    previewUrl: file.type.startsWith('image/') ? URL.createObjectURL(file) : null,
+    previewUrl: file.type.startsWith('image/') && file.size <= PREVIEW_MAX_BYTES ? URL.createObjectURL(file) : null,
     abort: new AbortController(),
   }));
   for (const e of added) entries.set(e.key, e);
@@ -150,8 +153,8 @@ async function reserve(sessionId: string, batch: Entry[]): Promise<void> {
 }
 
 function enqueue(e: Entry): void {
-  const next = (chains.get(e.vpsId) ?? Promise.resolve()).then(() => run(e));
-  chains.set(e.vpsId, next);
+  const lane = `${e.vpsId}${e.size > BIG_FILE_BYTES ? ' big' : ''}`;
+  chains.set(lane, (chains.get(lane) ?? Promise.resolve()).then(() => run(e)));
 }
 
 async function run(e: Entry): Promise<void> {
@@ -159,10 +162,9 @@ async function run(e: Entry): Promise<void> {
   e.state = 'uploading';
   publish(e.sessionId);
   try {
-    const { attachment } = await api.uploadSessionAttachment(e.sessionId, e.file, { id: e.id, name: e.name }, {
+    const attachment = await transferAttachment(e.sessionId, e.file, { id: e.id, name: e.name }, {
       signal: e.abort.signal,
-      onProgress: (fraction) => {
-        const sent = fraction * HUB_SHARE;
+      onProgress: (sent) => {
         if (Math.floor(sent * 100) === Math.floor(e.sent * 100)) return;
         e.sent = sent;
         publish(e.sessionId);
@@ -289,7 +291,7 @@ const uploading = () => [...entries.values()].some((e) => e.state === 'waiting' 
 registerUnsavedSource(() => armed.size > 0 || uploading());
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeunload', (ev) => {
-    if (!armed.size) return;
+    if (!armed.size && !uploading()) return;
     ev.preventDefault();
     ev.returnValue = '';
   });

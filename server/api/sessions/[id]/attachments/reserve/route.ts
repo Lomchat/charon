@@ -6,7 +6,7 @@ import type { ReserveAttachmentsResponse } from '@/lib/types/api';
 
 // POST /api/sessions/[id]/attachments/reserve  { files: [{ name, size }] }
 // The final path of each file, held for it, so the composer writes it at the
-// drop and the bytes follow (POST …/attachments with the `reservation` id).
+// drop and the bytes follow (POST then PUT …/attachments/<id>).
 // DELETE …/attachments/<id> gives one up.
 const MAX_FILES = 200;
 
@@ -17,7 +17,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const body = await req.json().catch(() => null);
   const files: unknown = body?.files;
   if (!Array.isArray(files) || files.length === 0 || files.length > MAX_FILES
-    || files.some((f) => typeof f?.name !== 'string' || typeof f?.size !== 'number')) {
+    || files.some((f) => typeof f?.name !== 'string' || !Number.isSafeInteger(f?.size))) {
     return Response.json({ error: `expected 1 to ${MAX_FILES} files` }, { status: 400 });
   }
   const [sess] = db.select().from(agentSessions).where(eq(agentSessions.id, id)).all();

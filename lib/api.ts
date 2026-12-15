@@ -55,7 +55,7 @@ import type {
   RevertEditResponse, SessionSearchResponse,
   AppSettingsMap, PushVapidKeyResponse, PushSubscribeBody,
   PushSubscribeResponse,
-  SessionAttachmentsResponse, UploadSessionAttachmentResponse, ReserveAttachmentsBody, ReserveAttachmentsResponse,
+  SessionAttachmentsResponse, ReserveAttachmentsBody, ReserveAttachmentsResponse,
   OkResponse, OkOrErrorResponse,
   SendAgentInputBody, SendAgentInputResponse, ActionSyncStamp, CancelInputResponse, InterruptResponse,
   SessionWindowQuery, SessionProbeResponse, AgentSessionToolCallsResponse, CachedUsageBatchResponse,
@@ -835,49 +835,7 @@ export const api = {
   /** The final path of each file, before its bytes travel. */
   reserveSessionAttachments: (id: string, files: ReserveAttachmentsBody['files']) =>
     send<ReserveAttachmentsResponse>('POST', `/api/sessions/${id}/attachments/reserve`, { files } satisfies ReserveAttachmentsBody),
-  // The ONE call that can't go through `send()`: multipart (the browser writes
-  // its own boundary, so no content-type here), and an XHR because `fetch`
-  // reports no upload progress. `onProgress`: 0..1 of the bytes that reached
-  // the HUB; the answer comes once the file is on the VPS.
-  uploadSessionAttachment: (
-    id: string,
-    file: File,
-    reserved: { id: string; name: string },
-    opts: { signal: AbortSignal; onProgress: (fraction: number) => void },
-  ): Promise<UploadSessionAttachmentResponse> => new Promise((resolve, reject) => {
-    const fd = new FormData();
-    fd.append('reservation', reserved.id);
-    fd.append('name', reserved.name);
-    fd.append('file', file);
-    const xhr = new XMLHttpRequest();
-    const onAbort = () => xhr.abort();
-    const fail = (message: string) => {
-      opts.signal.removeEventListener('abort', onAbort);
-      reject(new Error(message));
-    };
-    xhr.open('POST', `/api/sessions/${id}/attachments`);
-    xhr.responseType = 'text';
-    // Generous, size-aware: 25 MB over a slow uplink plus the hub's own ssh
-    // push can legitimately take minutes.
-    xhr.timeout = 120_000 + Math.ceil(file.size / (1024 * 1024)) * 8_000;
-    xhr.upload.onprogress = (e) => { if (e.lengthComputable) opts.onProgress(e.loaded / e.total); };
-    xhr.onerror = () => fail('connection lost');
-    xhr.ontimeout = () => fail('timed out');
-    xhr.onabort = () => fail('cancelled');
-    xhr.onload = () => {
-      let body: (Partial<UploadSessionAttachmentResponse> & { error?: string }) | null = null;
-      try { body = JSON.parse(xhr.responseText); } catch { /* a proxy's own page */ }
-      if (xhr.status < 200 || xhr.status >= 300 || !body?.attachment) {
-        fail(body?.error || `upload failed → ${xhr.status}`);
-        return;
-      }
-      opts.signal.removeEventListener('abort', onAbort);
-      resolve({ attachment: body.attachment });
-    };
-    if (opts.signal.aborted) { fail('cancelled'); return; }
-    opts.signal.addEventListener('abort', onAbort, { once: true });
-    xhr.send(fd);
-  }),
+  // Its bytes: app/attachmentTransfer.ts.
   deleteSessionAttachment: (id: string, attId: string) =>
     send<OkResponse>('DELETE', `/api/sessions/${id}/attachments/${attId}`),
   // `inline` opens the file in a browser tab (images / PDF / audio / video /

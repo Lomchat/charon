@@ -575,7 +575,8 @@ export const sessionPendingQuestions = sqliteTable('session_pending_questions', 
 //    gamble on both backends.
 //  - `localPath` on the hub (data/uploads/<sessionId>/) is what the USER
 //    re-downloads from the Files tab. It also means the attachment list stays
-//    meaningful after the VPS is wiped or the session is moved.
+//    meaningful after the VPS is wiped or the session is moved. NULL = a file
+//    too big to keep twice (HUB_COPY_MAX_BYTES): streamed from the VPS.
 // Deleting the session cascades this table; the hub blobs are swept by
 // deleteSession, the remote copy is left to the VPS (best-effort unlink only
 // on explicit per-file delete).

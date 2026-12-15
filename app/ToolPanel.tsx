@@ -707,7 +707,7 @@ function FilesTab({ sessionId, attachments, onRemove, onInsert }: {
                 className="f-dl"
                 href={api.sessionAttachmentUrl(sessionId, a.id)}
                 download={a.name}
-                title="download the copy kept by Charon"
+                title="download"
               >
                 <IconDownload /> Download
               </a>

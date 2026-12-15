@@ -2102,7 +2102,11 @@ export type SessionAttachment = {
   createdAt: number;
 };
 export type SessionAttachmentsResponse = { attachments: SessionAttachment[] };
-export type UploadSessionAttachmentResponse = { attachment: SessionAttachment };
+/** …/attachments/<id>, POST (begin) and PUT (a chunk): where the next chunk
+ *  starts, or the attachment once the VPS has the whole file. */
+export type AttachmentUploadResponse =
+  | { received: number; attachment?: undefined }
+  | { attachment: SessionAttachment };
 /** POST …/attachments/reserve: the path of each file before its bytes travel,
  *  or the short reason it cannot go (nothing to retry). */
 export type ReserveAttachmentsBody = { files: { name: string; size: number }[] };

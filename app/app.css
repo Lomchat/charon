@@ -3990,7 +3990,7 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
 }
 .app-input-bar .ci-file.is-uploading { border-color: color-mix(in srgb, var(--success) 45%, transparent); }
 .app-input-bar .ci-file.is-uploading .ci-file-state { color: var(--success); }
-/* On the hub, crossing to the VPS: nothing to measure, so the bar breathes. */
+/* Every byte sent, the VPS commits the file: nothing to measure, the bar breathes. */
 .app-input-bar .ci-file.is-landing .ci-file-bar { animation: cpulse 1.2s infinite ease-in-out; }
 .app-input-bar .ci-file.is-waiting .ci-file-thumb,
 .app-input-bar .ci-file.is-waiting .ci-file-name { opacity: 0.5; }

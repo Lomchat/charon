@@ -1,19 +1,25 @@
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import { eq } from 'drizzle-orm';
 import { db, agentSessions, vps as vpsTable } from '@/lib/db';
 import { requireApiSession } from '@/lib/server/session';
 import {
-  attachmentBlobPath, cancelReservation, getAttachment, removeAttachment, unlinkRemoteAttachment,
+  UploadBusy, UploadGone, attachmentBlobPath, attachmentPayload, beginAttachment, cancelReservation,
+  getAttachment, removeAttachment, unlinkRemoteAttachment, writeAttachmentChunk, type AttachmentProgress,
 } from '@/lib/server/hub/attachments';
+import { FS_UPLOAD_CHUNK_BYTES } from '@/lib/fsUpload';
+import type { AttachmentUploadResponse } from '@/lib/types/api';
 import { previewMimeFor } from '@/lib/server/hub/attachmentNames';
 
-// GET    /api/sessions/[id]/attachments/[attId]  → download the hub copy
+// GET    /api/sessions/[id]/attachments/[attId]  → download it
+// POST   …  { name, size, mime }                 → begin (or go on with) its upload
+// PUT    …?offset=<n>   raw bytes                → one chunk; the last answers the attachment
 // DELETE /api/sessions/[id]/attachments/[attId]  → forget the attachment, or
 //        call off its upload (the id a reservation answered)
 //
-// The download serves the HUB copy, never a re-fetch over SSH: the point of
-// keeping a local blob is that "download what I sent" must work even when the
-// VPS is unreachable, and must not cost an ssh round-trip per click.
+// The download serves the HUB copy when there is one: "download what I sent"
+// then works with the VPS unreachable, and costs no ssh round-trip. A bigger
+// file (HUB_COPY_MAX_BYTES) lives on the VPS only: it is streamed from there.
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string; attId: string }> }) {
   const s = await requireApiSession();
@@ -23,13 +29,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const att = getAttachment(id, attId);
   if (!att) return Response.json({ error: 'attachment not found' }, { status: 404 });
   const blob = attachmentBlobPath(att);
-  if (!blob) return Response.json({ error: 'no local copy of this file' }, { status: 410 });
-
-  let bytes: Buffer;
-  try {
-    bytes = await fs.readFile(blob);
-  } catch {
-    return Response.json({ error: 'local copy is missing on disk' }, { status: 410 });
+  const bytes = blob ? await fs.readFile(blob).catch(() => null) : null;
+  if (!bytes) {
+    const [sess] = db.select({ vpsId: agentSessions.vpsId }).from(agentSessions).where(eq(agentSessions.id, id)).all();
+    if (!sess) return Response.json({ error: 'session not found' }, { status: 404 });
+    const at = new URLSearchParams({ root: path.posix.dirname(att.remotePath), path: path.posix.basename(att.remotePath),
+      [new URL(req.url).searchParams.get('inline') === '1' ? 'inline' : 'raw']: '1' });
+    return new Response(null, { status: 302,
+      headers: { location: `/api/vps/${encodeURIComponent(sess.vpsId)}/fs/file?${at}`, 'cache-control': 'no-store' } });
   }
 
   // `?inline=1` → render in a browser tab (images, PDF, audio, video, text).
@@ -63,6 +70,56 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       'cache-control': 'private, max-age=300',
     },
   });
+}
+
+const answer = (p: AttachmentProgress): Response => Response.json(
+  (p.attachment ? { attachment: attachmentPayload(p.attachment) } : { received: p.received }) satisfies AttachmentUploadResponse);
+
+/** 410: begin again. 409: ask again in a moment. Else: why it failed. */
+function failed(e: unknown): Response {
+  const status = e instanceof UploadGone ? 410 : e instanceof UploadBusy ? 409 : 400;
+  return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status });
+}
+
+function target(id: string) {
+  const [sess] = db.select().from(agentSessions).where(eq(agentSessions.id, id)).all();
+  const [v] = sess ? db.select().from(vpsTable).where(eq(vpsTable.id, sess.vpsId)).all() : [];
+  return sess && v ? { sess, v } : null;
+}
+
+export async function POST(req: Request, { params }: { params: Promise<{ id: string; attId: string }> }) {
+  const s = await requireApiSession();
+  if (s instanceof Response) return s;
+  const { id, attId } = await params;
+  const body = await req.json().catch(() => null);
+  if (!/^[0-9a-f-]{36}$/.test(attId) || typeof body?.name !== 'string' || !Number.isSafeInteger(body?.size)) {
+    return Response.json({ error: 'invalid upload' }, { status: 400 });
+  }
+  const t = target(id);
+  if (!t) return Response.json({ error: 'session not found' }, { status: 404 });
+  try {
+    return answer(await beginAttachment(t.sess, t.v, { id: attId, name: body.name },
+      { size: body.size, mime: typeof body.mime === 'string' ? body.mime.slice(0, 255) : '' }));
+  } catch (e) { return failed(e); }
+}
+
+export async function PUT(req: Request, { params }: { params: Promise<{ id: string; attId: string }> }) {
+  const s = await requireApiSession();
+  if (s instanceof Response) return s;
+  const { id, attId } = await params;
+  const offset = Number(new URL(req.url).searchParams.get('offset') ?? NaN);
+  if (!Number.isSafeInteger(offset) || offset < 0) return Response.json({ error: 'invalid offset' }, { status: 400 });
+  const t = target(id);
+  if (!t) return Response.json({ error: 'session not found' }, { status: 404 });
+  // Refused on the declared length BEFORE buffering the body.
+  if (Number(req.headers.get('content-length') ?? 0) > FS_UPLOAD_CHUNK_BYTES) {
+    return Response.json({ error: 'chunk too large' }, { status: 413 });
+  }
+  const bytes = Buffer.from(await req.arrayBuffer());
+  if (!bytes.length || bytes.length > FS_UPLOAD_CHUNK_BYTES) return Response.json({ error: 'invalid chunk' }, { status: 413 });
+  try {
+    return answer(await writeAttachmentChunk(t.sess, t.v, attId, offset, bytes));
+  } catch (e) { return failed(e); }
 }
 
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string; attId: string }> }) {

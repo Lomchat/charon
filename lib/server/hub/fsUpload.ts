@@ -31,6 +31,8 @@ type Upload = {
   child: ChildProcessWithoutNullStreams;
   stderr: () => string;
   closed: Promise<number | null>;
+  /** The chunk being written, told that the channel closed. */
+  onClosed: (() => void) | null;
   idle: ReturnType<typeof setTimeout> | null;
   busy: boolean;
 };
@@ -152,12 +154,23 @@ export async function beginUpload(
 
   const u: Upload = {
     id: randomUUID(), vpsId: v.id, root: spec.root, size: spec.size, received: 0,
-    child, stderr: () => stderr, closed, idle: null, busy: false,
+    child, stderr: () => stderr, closed, onClosed: null, idle: null, busy: false,
   };
+  void closed.then(() => u.onClosed?.());
   if (spec.size === 0) return finish(u);
   uploads.set(u.id, u);
   armIdle(u);
   return { ok: true, uploadId: u.id };
+}
+
+/** True once the bytes are in the pipe, false if the channel closed first.
+ *  Nothing per chunk may hang on `u.closed`: it lives as long as the upload and
+ *  would keep every chunk in memory (a 2 GB file = 2 GB of hub). */
+function pipeChunk(u: Upload, bytes: Buffer): Promise<boolean> {
+  return new Promise((resolve) => {
+    u.onClosed = () => resolve(false);
+    u.child.stdin.write(bytes, (err) => { u.onClosed = null; resolve(!err); });
+  });
 }
 
 /**
@@ -186,10 +199,7 @@ export async function writeUploadChunk(
   try {
     // The write callback fires once the bytes are in the pipe — that is the
     // backpressure the browser waits on before sending the next chunk.
-    const written = await Promise.race([
-      new Promise<boolean>((resolve) => { u.child.stdin.write(bytes, (err) => resolve(!err)); }),
-      u.closed.then(() => false),
-    ]);
+    const written = await pipeChunk(u, bytes);
     if (!written) {
       drop(u);
       const code = await u.closed;
@@ -202,6 +212,13 @@ export async function writeUploadChunk(
     u.busy = false;
     if (uploads.has(u.id)) armIdle(u);
   }
+}
+
+/** How much of a live upload the VPS has, to go on from there after a lost
+ *  answer. null = not running any more (or a chunk is being written). */
+export function uploadReceived(vpsId: string, uploadId: string): number | null {
+  const u = uploads.get(uploadId);
+  return u && u.vpsId === vpsId && !u.busy ? u.received : null;
 }
 
 /** Cancel: the receiver sees a short stdin and deletes its temp file. */

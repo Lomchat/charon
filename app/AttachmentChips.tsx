@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import type { SessionAttachment } from '@/lib/types/api';
+import { COMMIT_SHARE } from './attachmentTransfer';
 import type { AttachmentUpload } from './attachmentUploads';
 import { fmtSize } from './sessionAttachments';
 
@@ -53,7 +54,7 @@ export default function AttachmentChips({ sessionId, uploads, attachments, onRem
         </div>
       ))}
       {uploads.map((u) => (
-        <div key={u.key} className={`ci-file is-${u.state}${u.state === 'uploading' && u.sent >= 0.89 ? ' is-landing' : ''}`}
+        <div key={u.key} className={`ci-file is-${u.state}${u.state === 'uploading' && u.sent >= COMMIT_SHARE ? ' is-landing' : ''}`}
           data-current={u.key === current ? '' : undefined} title={u.error ?? u.path ?? undefined}>
           <Thumb name={u.name} src={u.previewUrl} />
           <span className="ci-file-text">

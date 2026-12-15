@@ -11,12 +11,14 @@ vi.mock('@/lib/api', () => ({
   api: {
     reserveSessionAttachments: async (_id: string, files: { name: string }[]) =>
       ({ files: files.map((f) => ({ id: `id-${f.name}`, name: f.name, remotePath: `/w/.charon/uploads/${f.name}` })) }),
-    uploadSessionAttachment: (_id: string, file: File, r: { id: string }) => new Promise((resolve, reject) => {
-      net.uploads.push({ file, land: () => resolve({ attachment: { id: r.id } }), fail: () => reject(new Error('ssh')) });
-    }),
     deleteSessionAttachment: async () => ({ ok: true }),
   },
   sessionApi: { sendInput: net.sendInput },
+}));
+vi.mock('@/app/attachmentTransfer', () => ({
+  transferAttachment: (_id: string, file: File, r: { id: string }) => new Promise((resolve, reject) => {
+    net.uploads.push({ file, land: () => resolve({ id: r.id }), fail: () => reject(new Error('ssh')) });
+  }),
 }));
 vi.mock('@/app/sync/summaryStore', () => ({
   getSummary: () => ({ gates: net.gates }), subscribeSummaries: (cb: () => void) => { net.onSummary = cb; return () => {}; },
