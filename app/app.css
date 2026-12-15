@@ -3913,12 +3913,12 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
 .app-input-bar .aside:disabled { opacity: 0.35; cursor: not-allowed; }
 /* The cache is cold: what the next message costs (§14.119). */
 .cold-resume-note {
-  display: flex; align-items: baseline; gap: 8px; padding: 5px 12px;
+  display: flex; align-items: baseline; gap: 10px; padding: 5px 14px;
   color: var(--info); font: 12px/1.45 var(--body);
   border-top: 1px dashed color-mix(in srgb, var(--info) 35%, transparent);
 }
 .cold-resume-note b { color: var(--text-strong); font-weight: 600; }
-.cold-resume-note .crn-ico { flex: none; }
+.cold-resume-note .crn-ico { flex: none; width: 10px; text-align: center; }
 
 /* What drives usage (Tools › session, app/SessionInsight.tsx, §14.119). */
 .ud-cold { margin: 0 0 8px; font: 12px/1.45 var(--body); color: var(--text-muted); }
@@ -4104,12 +4104,6 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
 .doze-strip.is-forking .doze-ring { border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent); border-top-color: var(--accent-strong); animation: ci-spin 0.9s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .doze-strip.is-forking .doze-ring { animation-duration: 2.4s; } }
 .doze-text b { color: var(--text); font-weight: 600; }
-.doze-wake {
-  flex: none; border: 1px solid var(--lavender); border-radius: var(--radius-md);
-  color: var(--lavender); background: transparent;
-  padding: 3px 12px; font: inherit; font-weight: 600; cursor: pointer;
-}
-.doze-wake:hover { background: color-mix(in srgb, var(--lavender) 14%, transparent); }
 
 .app-killed-cta {
   padding: 22px 26px;

@@ -1997,7 +1997,17 @@ export default function SessionView({
               </span>
             </div>
           )}
-          {promptCache?.phase === 'cold' && status === 'active' && (() => {
+          {dozing && (
+            <div className="doze-strip" role="status">
+              <span className="doze-ring" aria-hidden />
+              <span className="doze-text">
+                <b>On standby since {fmtMoment(selected.autoSleptAt!, Date.now())}</b>
+                <span className="doze-why"> · idle {fmtDuration(dozeIdleMs(selected), { seconds: false })}, process
+                  stopped to free memory · a message wakes it</span>
+              </span>
+            </div>
+          )}
+          {promptCache?.phase === 'cold' && (status === 'active' || dozing) && (() => {
             // The next message re-sends everything without the cache (§14.119):
             // say how much, and — subscription accounts — what share of the
             // 5-hour limit that is (the CLI's own rate).
@@ -2019,17 +2029,6 @@ export default function SessionView({
             <span>{slashNote.text}</span>
             <button type="button" onClick={() => setSlashNote(null)} aria-label="dismiss">×</button>
           </div>}
-          {dozing && (
-            <div className="doze-strip" role="status">
-              <span className="doze-ring" aria-hidden />
-              <span className="doze-text">
-                <b>On standby since {fmtMoment(selected.autoSleptAt!, Date.now())}</b>
-                <span className="doze-why"> · idle {fmtDuration(dozeIdleMs(selected), { seconds: false })}, process
-                  stopped to free memory · a message wakes it</span>
-              </span>
-              <button type="button" className="doze-wake" onClick={() => doResume()}>Wake up</button>
-            </div>
-          )}
           <ChatInputBar
             sessionId={sessionId}
             kind={sessionKind}
