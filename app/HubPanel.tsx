@@ -65,6 +65,7 @@ import HeaderSessionNav from './HeaderSessionNav';
 import AccountNav from './AccountNav';
 import ResetCalendar, { ResetNoticeDot } from './ResetCalendar';
 import { outcome } from './outcome';
+import type { PathFavoriteEdit } from './PathFavorite';
 import ResetsModalHost from './ResetsModalHost';
 import { accountGroupRepresentative, buildAccountGroups, type AccountGroup } from '@/lib/accountGroups';
 import { useShowHidden } from './showPaused';
@@ -1798,6 +1799,22 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
   // route answered AND this tab's bus position reached the `sync` it returned
   // (the summary frame carrying the change is then in the store); a failure
   // reverts.
+  // The sidebar's favorite folders = the VPS's saved paths, the ones the
+  // wizard and the data modal list (PathFavorite.tsx). Pessimistic: its field
+  // stays open, with the message, when the hub refuses.
+  const saveFavorite = useCallback(async ({ vpsId, path, favorite }: PathFavoriteEdit, name: string) => {
+    const label = name || null;
+    const row = favorite
+      ? await api.updateVpsPath(favorite.id, { label })
+      : await api.createVpsPath({ vpsId, path, label });
+    setVpsPaths((prev) => (prev.some((p) => p.id === row.id)
+      ? prev.map((p) => (p.id === row.id ? row : p)) : [...prev, row]));
+  }, []);
+  const removeFavorite = useCallback(async ({ id }: VpsPath) => {
+    await api.deleteVpsPath(id);
+    setVpsPaths((prev) => prev.filter((p) => p.id !== id));
+  }, []);
+
   async function renameSession(id: string, name: string) {
     setEditingId(null);
     const o = addOverlay(id, { name: name || null });
@@ -2306,6 +2323,8 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
         showTools={showTools}
         onToggleShowTools={toggleShowTools}
         holdPeek={!!ctxMenu || !!editingId}
+        onSaveFavorite={saveFavorite}
+        onRemoveFavorite={removeFavorite}
         vpsList={vpsList}
         vpsFolders={vpsFolders}
         vpsPaths={vpsPaths}

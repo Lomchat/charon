@@ -22,11 +22,16 @@ function basename(p: string): string {
   return p.split('/').filter(Boolean).pop() || '(root)';
 }
 
+/** What a saved path is called: its label, else its folder's own name. */
+export function knownPathName(p: Pick<VpsPath, 'label' | 'path'>): string {
+  return p.label || basename(p.path);
+}
+
 /** A VPS's saved paths in their order: the dragged one (`position`), then
  *  by label — the only order while none was ever dragged. */
 export function compareVpsPaths(a: VpsPath, b: VpsPath): number {
   return (a.position ?? 0) - (b.position ?? 0)
-    || (a.label || basename(a.path)).localeCompare(b.label || basename(b.path));
+    || knownPathName(a).localeCompare(knownPathName(b));
 }
 
 /** The VPS's known folders (its saved paths, plus its default), in order. */
@@ -35,7 +40,7 @@ export function knownPathsFor(vps: Vps | null, vpsPaths: VpsPath[]): KnownPath[]
   const rows = vpsPaths
     .filter((p) => p.vpsId === vps.id)
     .sort(compareVpsPaths)
-    .map((p) => ({ label: p.label || basename(p.path), path: p.path }));
+    .map((p) => ({ label: knownPathName(p), path: p.path }));
   const dp = (vps as any).defaultPath as string | null | undefined;
   if (dp && !rows.some((r) => r.path === dp)) rows.unshift({ label: 'default', path: dp });
   return rows;

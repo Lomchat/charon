@@ -174,6 +174,10 @@ logs). Opening is a *preview*; double-clicking or real work **pins** it.
 Closing a tab never stops a session. The layout lives in the hub, so phone and
 desktop share it; rows drag to reorder.
 
+**Favorite folders.** A saved folder of a machine reads by its name in the
+sidebar; on any other, hover → **Add**, type a name, Enter. Same list as the
+new-session wizard.
+
 **Sidebar filter.** `?path=/srv/app` scopes the sidebar to a folder, `?vps=<id>`
 to a machine; repeat for several, prefix `!` to exclude. Machine and folder
 rules combine with AND; among folders the most specific rule wins

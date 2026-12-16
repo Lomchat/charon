@@ -2,7 +2,7 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import type { Vps, VpsFolder, VpsPath } from '@/lib/db/schema';
 import type { SessionListItem, InstallInfo, AgentKind, VpsStalenessBaselines } from '@/lib/types/api';
-import { IconAlarm, IconArrowClockwise, IconArrowRepeat, IconCheck2Circle, IconClockHistory, IconLightningCharge, IconEyeSlash, IconListUl, IconMoon, IconPencil, IconRobot, IconServers, IconSubTree, IconTerminal, IconTrash, IconWrench } from './icons';
+import { IconAlarm, IconArrowClockwise, IconArrowRepeat, IconCheck2Circle, IconClockHistory, IconLightningCharge, IconEyeSlash, IconListUl, IconMoon, IconPencil, IconRobot, IconServers, IconStar, IconSubTree, IconTerminal, IconTrash, IconWrench } from './icons';
 import { IconFolder, IconFolderOpen } from './fileIcons';
 import { getDraft, useHasDraft } from './inputDraftStore';
 import { fmtMoment } from './taskTime';
@@ -29,6 +29,8 @@ import {
   mergeSidebarPathGroupOrder, mergeSidebarPathOrder, sidebarPathKey,
   sidebarVisiblePathItems,
 } from './sidebarPathGroups';
+import { knownPathName } from './PathChooser';
+import { PathFavoritePopover, PathTail, type PathFavoriteEdit } from './PathFavorite';
 import { MAX_SUB_INDENT, nestSubSessions, renderedSessionIds, type SubSessionRow } from './sidebarSubSessions';
 import { addOverlay, getSummary } from './sync/summaryStore';
 import { api } from '@/lib/api';
@@ -323,6 +325,10 @@ type Props = {
    *  inline rename): the peek must not close under it when the pointer leaves
    *  for the menu. Never opens a peek by itself. */
   holdPeek?: boolean;
+  /** A folder's favorite (`PathFavorite.tsx`): add or rename it, remove it.
+   *  Rejecting keeps the field open with the message. */
+  onSaveFavorite: (edit: PathFavoriteEdit, name: string) => Promise<void>;
+  onRemoveFavorite: (favorite: VpsPath) => Promise<void>;
 };
 
 /** The closed sidebar opens the moment the pointer enters it, and closes only
@@ -339,7 +345,7 @@ export const AGENT_BADGE: Record<string, { glyph: string; label: string }> = {
 const NO_IDS: ReadonlySet<string> = new Set();
 
 export default function Sidebar({
-  vpsList, vpsFolders, sessions, shells, installs,
+  vpsList, vpsFolders, vpsPaths, sessions, shells, installs,
   deletingSessionIds = NO_IDS,
   selectedId,
   selectedShellId, selectedInstallId,
@@ -357,8 +363,18 @@ export default function Sidebar({
   staleness, updatingAgentVpsIds, refreshingAgentVpsIds,
   sessionHandles,
   showTools, onToggleShowTools,
-  holdPeek = false,
+  holdPeek: holdPeekAsked = false,
+  onSaveFavorite, onRemoveFavorite,
 }: Props) {
+  // The saved folders by heading, and the one whose name is being typed.
+  const favorites = useMemo<ReadonlyMap<string, VpsPath>>(
+    () => new Map(vpsPaths.map((p) => [pathCollapseKey(p.vpsId, p.path), p])), [vpsPaths]);
+  const [favoriteEdit, setFavoriteEdit] = useState<PathFavoriteEdit | null>(null);
+  const closeFavorite = useCallback(() => setFavoriteEdit(null), []);
+  const toggleFavorite = useCallback((edit: PathFavoriteEdit) => {
+    setFavoriteEdit((open) => (open?.anchor === edit.anchor ? null : edit));
+  }, []);
+  const holdPeek = holdPeekAsked || !!favoriteEdit;
 
   const [collapsedVps, setVpsCollapsed] = useCollapsedGroups('hub.claude.collapsedVps.v2');
   const [collapsedPaths, setPathCollapsed] = useCollapsedGroups('hub.claude.collapsedPaths.v1');
@@ -959,6 +975,7 @@ export default function Sidebar({
                     collapsed: collapsedVps.has(x.vps.id),
                     onToggleCollapsed: () => setVpsCollapsed(x.vps.id),
                     collapsedPaths, onTogglePath: setPathCollapsed,
+                    favorites, favoriteEdit, onEditFavorite: toggleFavorite,
                     subFolded, onToggleSubFold: setSubFolded,
                     vpsSessions: x.vpsSessions,
                     allVpsSessions: x.allVpsSessions,
@@ -994,12 +1011,23 @@ export default function Sidebar({
       onMouseEnter={peeking ? peekEnter : undefined}
       onMouseLeave={peeking ? peekLeave : undefined}
     />
+    {favoriteEdit && (
+      <PathFavoritePopover key={pathCollapseKey(favoriteEdit.vpsId, favoriteEdit.path)} edit={favoriteEdit}
+        onSave={onSaveFavorite} onRemove={onRemoveFavorite} onClose={closeFavorite} />
+    )}
     </>
   );
 }
 
+type FavoriteProps = {
+  /** Every saved folder, by heading key (`pathCollapseKey`). */
+  favorites: ReadonlyMap<string, VpsPath>;
+  favoriteEdit: PathFavoriteEdit | null;
+  onEditFavorite: (edit: PathFavoriteEdit) => void;
+};
+
 // ── VPS box (the V1 "boxed VPS" design) ───────────────────────────────────
-type VpsRenderOpts = {
+type VpsRenderOpts = FavoriteProps & {
   collapsed: boolean;
   onToggleCollapsed: () => void;
   collapsedPaths: ReadonlySet<string>;
@@ -1053,6 +1081,7 @@ type VpsRenderOpts = {
 function renderVpsBox(v: Vps, opts: VpsRenderOpts) {
   const {
     sessionHandles, collapsed, onToggleCollapsed, collapsedPaths, onTogglePath, subFolded, onToggleSubFold,
+    favorites, favoriteEdit, onEditFavorite,
     vpsSessions, allVpsSessions, vpsShells, vpsInstall, showDetails, agentOutOfDate,
     staleness,
     selectedId, selectedShellId, selectedInstallId, activeWorkspace, deletingSessionIds,
@@ -1307,6 +1336,9 @@ function renderVpsBox(v: Vps, opts: VpsRenderOpts) {
             vpsId={v.id}
             collapsedPaths={collapsedPaths}
             onTogglePath={onTogglePath}
+            favorites={favorites}
+            favoriteEdit={favoriteEdit}
+            onEditFavorite={onEditFavorite}
             subFolded={subFolded}
             onToggleSubFold={onToggleSubFold}
             sessions={vpsSessions}
@@ -1512,7 +1544,8 @@ function WorkspacePathGroups({
   editingId, onRenameSubmit, onRenameCancel, onReorder,
   activeWorkspace, shells, selectedShellId, onSelectShell, onContextShell,
   collapsedPaths, onTogglePath, subFolded, onToggleSubFold,
-}: {
+  favorites, favoriteEdit, onEditFavorite,
+}: FavoriteProps & {
   collapsedPaths: ReadonlySet<string>;
   onTogglePath: (key: string) => void;
   subFolded: ReadonlySet<string>;
@@ -1582,6 +1615,9 @@ function WorkspacePathGroups({
           path={group.path}
           collapsed={collapsedPaths.has(pathCollapseKey(vpsId, group.path))}
           onToggleCollapsed={() => onTogglePath(pathCollapseKey(vpsId, group.path))}
+          favorite={favorites.get(pathCollapseKey(vpsId, group.path)) ?? null}
+          naming={favoriteEdit?.vpsId === vpsId && favoriteEdit.path === group.path}
+          onEditFavorite={onEditFavorite}
           rows={group.rows}
           total={group.total}
           subFolded={subFolded}
@@ -1666,7 +1702,13 @@ function SessionPathGroup({
   showDetails, sessionHandles, activeWorkspace,
   onSelect, onSelectShell, onSelectionGesture, onContext, onContextShell,
   editingId, onRenameSubmit, onRenameCancel, onReorder, dnd: pathDnd,
+  favorite, naming, onEditFavorite,
 }: {
+  /** This folder as a saved path of the VPS: its heading reads by name. */
+  favorite: VpsPath | null;
+  /** Its name is being typed under the heading. */
+  naming: boolean;
+  onEditFavorite: (edit: PathFavoriteEdit) => void;
   vpsId: string;
   path: string;
   /** Heading drag: the handle is the caption, the drop target the whole group. */
@@ -1755,14 +1797,21 @@ function SessionPathGroup({
 
   return (
     <section
-      className={`cs-path-group${current ? ' current' : ''}`}
+      className={`cs-path-group${current ? ' current' : ''}${favorite ? ' is-favorite' : ''}`}
       data-path-key={pathCollapseKey(vpsId, path)}
       onDragOver={pathDnd?.onDragOver}
       onDrop={pathDnd?.onDrop}
       data-dragging={pathDnd?.['data-dragging']}
       data-over={pathDnd?.['data-over']}
     >
-      <button type="button" className="cs-path-head" onClick={onToggleCollapsed} data-tip-side="right"
+      {/* A <div>, not a <button>: it hosts the favorite's own button. */}
+      <div role="button" tabIndex={0} className={`cs-path-head${naming ? ' is-naming' : ''}`} data-tip-side="right"
+        onClick={onToggleCollapsed}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+          e.preventDefault();
+          onToggleCollapsed();
+        }}
         aria-expanded={!collapsed} aria-label={`${collapsed ? 'expand' : 'collapse'} path ${path}`}
         draggable={pathDnd?.draggable}
         onDragStart={pathDnd?.onDragStart}
@@ -1776,10 +1825,23 @@ function SessionPathGroup({
           ],
         })}>
         {collapsed ? <IconFolder className="cs-path-ico" /> : <IconFolderOpen className="cs-path-ico" />}
-        <span className="cs-path-name">{path}</span>
-        <span className="cs-path-rule" aria-hidden />
+        {favorite && <span className="cs-path-name">{knownPathName(favorite)}</span>}
+        <PathTail path={path}>
+          {path !== '~' && (
+            <button type="button" className={`cs-fav-btn${favorite ? ' is-edit' : ''}`}
+              title={favorite ? 'Rename or remove' : 'Add to favorites'}
+              aria-label={`${favorite ? 'rename or remove favorite' : 'add to favorites'} ${path}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                const anchor = e.currentTarget.closest<HTMLElement>('.cs-path-head');
+                if (anchor) onEditFavorite({ vpsId, path, favorite, anchor });
+              }}>
+              {favorite ? <IconPencil /> : <span><IconStar />Add</span>}
+            </button>
+          )}
+        </PathTail>
         <span className="cs-path-count">{count}</span>
-      </button>
+      </div>
       {!collapsed && ownRows.map((row) => renderRow(row, 0, true))}
       {!collapsed && shells.map((sh) => (
         <ShellRow
