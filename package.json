@@ -103,6 +103,7 @@
     "source-map-js": "^1.2.2"
   },
   "allowScripts": {
+    "better-sqlite3": false,
     "esbuild": true
   }
 }
