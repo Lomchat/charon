@@ -63,7 +63,7 @@ jobs:
       - name: Install
         run: CHARON_NO_OPEN=1 CHARON_RELEASE_URL="file://$PWD/served" sh served/latest/download/install.sh
       - name: Use it, then remove it
-        run: ~/.local/share/charon/current/node scripts/install-test.mjs --purge
+        run: ~/.local/share/charon/current/node scripts/install-test.mjs --providers --purge
       - name: Logs
         if: failure()
         run: |

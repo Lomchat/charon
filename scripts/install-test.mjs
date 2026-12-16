@@ -2,13 +2,14 @@
 // The whole installed product, on a machine that has nothing (CI: Linux, macOS,
 // WSL2). Expects install.sh to have just run; drives the hub over HTTP only.
 //
-//   node scripts/install-test.mjs [--purge]
+//   node scripts/install-test.mjs [--providers] [--purge]
 //
 // One path, in the order a person lives it: the one-time link signs in, this
 // computer installs itself, a terminal runs a command and survives a restart
 // of the hub AND of the agent, files and git answer, a Claude session runs a
-// tool (against a fake API on this machine: no account, no cost), and
-// --purge leaves nothing behind.
+// tool and a Codex one answers (against a fake API on this machine: no account,
+// no cost), and --purge leaves nothing behind. --providers also installs Cursor
+// and Antigravity: their runtimes are per system, their sign-in is not tested.
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -77,8 +78,8 @@ function terminal(shellId, input, want, seconds = 30) {
   });
 }
 
-/** Claude's API, as little as a turn with one tool call needs. */
-function fakeClaude(command) {
+/** The Claude and OpenAI APIs, as little as a turn needs (Claude: one tool call). */
+function fakeApi(command) {
   const requests = [];
   const server = http.createServer((req, res) => {
     let raw = '';
@@ -87,6 +88,15 @@ function fakeClaude(command) {
       requests.push(`${req.method} ${req.url}`);
       const json = (v) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)); };
       if (req.url.startsWith('/v1/models')) return json({ data: [{ id: 'fake-model', context_window: 200000 }] });
+      if (req.url.startsWith('/v1/responses')) {
+        const item = { type: 'message', role: 'assistant', id: 'item_1', status: 'completed', content: [{ type: 'output_text', text: 'codex answers here', annotations: [] }] };
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        const push = (type, v) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...v })}\n\n`);
+        push('response.created', { response: { id: 'resp_1' } });
+        push('response.output_item.done', { output_index: 0, item });
+        push('response.completed', { response: { id: 'resp_1', status: 'completed', output: [item], usage: { input_tokens: 10, output_tokens: 3, total_tokens: 13, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } } } });
+        return res.end();
+      }
       if (!req.url.startsWith('/v1/messages')) { res.writeHead(404); return res.end('{}'); }
       if (req.url.includes('count_tokens')) return json({ input_tokens: 10 });
       const body = JSON.parse(raw || '{}');
@@ -143,18 +153,38 @@ async function main() {
 
   // A Claude turn with a real tool call, on a fake API.
   const proof = path.join(project, 'made-by-claude.txt');
-  const fake = await fakeClaude(`printf works > "${proof}"`);
+  const fake = await fakeApi(`printf works > "${proof}"`);
   const { endpoint } = await api('POST', '/api/custom-endpoints', { vpsId, endpoint: { name: 'fake', baseUrl: fake.url, auth: 'api-key', token: 'install-test-token', model: 'fake-model' } });
   const session = await api('POST', '/api/sessions', { vpsId, cwd: project, kind: 'claude', permissionMode: 'bypass', endpoint: { savedId: endpoint.id, model: 'fake-model' } });
   const sid = session.id ?? session.session?.id;
-  const read = () => api('GET', `/api/sessions/${sid}`);
-  await until('the Claude session starts', 120, async () => ['active', 'thinking'].includes((await read()).session?.liveStatus ?? (await read()).session?.status));
+  const readOf = (id) => api('GET', `/api/sessions/${id}`);
+  const read = () => readOf(sid);
+  const statusOf = async (id) => { const r = await readOf(id); return r.session?.liveStatus ?? r.session?.status; };
+  await until('the Claude session starts', 120, async () => ['active', 'thinking'].includes(await statusOf(sid)));
   await api('POST', `/api/sessions/${sid}/input`, { content: 'go', clientMessageId: `install-test-${Date.now()}` });
   await until('the Claude turn ends', 120, async () => JSON.stringify(await read()).includes('all done here'))
     .catch(async (e) => { throw new Error(`${e.message}\nrequests: ${fake.requests.join(', ')}\n${JSON.stringify(await read()).slice(0, 3000)}`); });
   check(fs.existsSync(proof) && fs.readFileSync(proof, 'utf8') === 'works', 'a Claude session runs a tool here');
   const mode = fs.statSync(proof).mode & 0o777;
   check((mode & 0o044) === 0o044, 'files it writes keep the usual permissions', mode.toString(8));
+
+  const machine = () => api('PATCH', `/api/vps/${vpsId}`, {});
+  check((await machine()).codexAvailable === 1, 'Codex is installed', JSON.stringify(await machine()));
+  const codex = await api('POST', '/api/sessions', { vpsId, cwd: project, kind: 'codex', endpoint: { savedId: endpoint.id, model: 'fake-model' } });
+  const cid = codex.id ?? codex.session?.id;
+  await until('the Codex session starts', 120, async () => ['active', 'thinking'].includes(await statusOf(cid)));
+  await api('POST', `/api/sessions/${cid}/input`, { content: 'go', clientMessageId: `install-test-${Date.now()}` });
+  await until('the Codex turn ends', 120, async () => JSON.stringify(await readOf(cid)).includes('codex answers here'))
+    .catch(async (e) => { throw new Error(`${e.message}\nrequests: ${fake.requests.join(', ')}\n${JSON.stringify(await readOf(cid)).slice(0, 3000)}`); });
+  log('ok  a Codex session answers here');
+  await api('DELETE', `/api/sessions/${cid}`);
+
+  if (process.argv.includes('--providers')) {
+    await api('POST', '/api/settings', { 'cursor.enabled': 'true', 'antigravity.enabled': 'true' });
+    const r = await api('POST', `/api/vps/${vpsId}/agent/update`);
+    const m = await machine();
+    check(m.cursorAvailable === 1 && m.antigravityAvailable === 1, `Cursor ${m.cursorSdkVersion} and Antigravity ${m.antigravityVersion} run here`, JSON.stringify([r, m]));
+  }
 
   charon('restart');
   await signIn();
@@ -165,7 +195,7 @@ async function main() {
   else if (spawnSync('systemctl', ['--user', 'restart', 'charon-agent']).status !== 0) log('--  no systemd: agent restart skipped');
   await until('the terminal survives a restart of the agent', 90, () => terminal(shell.id, 'echo "third=$$"\r', new RegExp(`third=${pid[1]}\\b`), 10));
   log('ok  the terminal survives a restart of the agent');
-  await until('the Claude session is still there', 60, async () => ['active', 'sleeping'].includes((await read()).session?.liveStatus ?? (await read()).session?.status));
+  await until('the Claude session is still there', 60, async () => ['active', 'sleeping'].includes(await statusOf(sid)));
   log('ok  so does the Claude session');
   await api('DELETE', `/api/sessions/${sid}`);
   fake.server.close();
