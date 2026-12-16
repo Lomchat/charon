@@ -31,6 +31,8 @@ import termios
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
+from . import macproc
+
 QUIET_S = 6.0            # an interactive program's answer is over after this much silence
 TURN_MIN_S = 5.0         # …and was worth announcing if it lasted this long
 COMMAND_MIN_S = 10.0     # a command that returned to the prompt after this long
@@ -191,10 +193,12 @@ class ShellActivity:
         }
 
 
-# ── /proc probes (Linux) ─────────────────────────────────────────────────────
+# ── Process probes (/proc, or macproc on macOS) ─────────────────────────────────────────────────────
 
 def read_foreground(pid: int) -> Optional[tuple[int, int]]:
     """(foreground process group of pid's terminal, pid's own group)."""
+    if macproc.IS_MAC:
+        return macproc.foreground(pid)
     try:
         with open(f"/proc/{pid}/stat", "rb") as fh:
             data = fh.read()
@@ -210,6 +214,8 @@ def read_foreground(pid: int) -> Optional[tuple[int, int]]:
 
 
 def tty_path(pid: int) -> Optional[str]:
+    if macproc.IS_MAC:
+        return macproc.tty_path(pid)
     try:
         path = os.readlink(f"/proc/{pid}/fd/0")
     except OSError:
@@ -236,10 +242,16 @@ def tty_is_raw(path: Optional[str]) -> Optional[bool]:
 
 
 def process_name(pid: int) -> Optional[str]:
-    try:
-        with open(f"/proc/{pid}/comm", "rb") as fh:
-            raw = fh.read(64)
-    except OSError:
-        return None
+    if macproc.IS_MAC:
+        p = macproc.info(pid)
+        if p is None:
+            return None
+        raw = p.name.encode()
+    else:
+        try:
+            with open(f"/proc/{pid}/comm", "rb") as fh:
+                raw = fh.read(64)
+        except OSError:
+            return None
     name = "".join(ch for ch in raw.decode("utf-8", "replace").strip() if ch.isprintable())
     return name[:32] or None

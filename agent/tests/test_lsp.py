@@ -140,7 +140,12 @@ class LspTest(unittest.TestCase):
         L.lsp_open({"root": self.dir, "path": self.file, "text": "a"})
         r = L.lsp_open({"root": self.dir, "path": self.file, "text": "b"})
         self.assertEqual(r["version"], 2)
-        d = L.lsp_diagnostics({"root": self.dir, "path": self.file, "since": 0, "wait": 5})
+        # The first open's answer may still be the one we read.
+        deadline = time.monotonic() + 5
+        while True:
+            d = L.lsp_diagnostics({"root": self.dir, "path": self.file, "since": 0, "wait": 1})
+            if not d["diagnostics"] or time.monotonic() > deadline:
+                break
         self.assertEqual(d["diagnostics"], [])       # the fake clears on change
 
     def test_a_response_containing_newlines_survives_the_framing(self):

@@ -100,15 +100,14 @@ class HotUpdateTest(unittest.TestCase):
         self._stop_daemon(sig=signal.SIGKILL)
         # Runtimes are detached on purpose: end every process started from
         # this test's private home (a unique temp path names only ours).
-        for pid in os.listdir("/proc"):
-            if not pid.isdigit():
-                continue
-            try:
-                with open(f"/proc/{pid}/cmdline", "rb") as f:
-                    if self.home.encode() in f.read():
-                        os.kill(int(pid), signal.SIGKILL)
-            except OSError:
-                pass
+        listing = subprocess.run(["ps", "-axww", "-o", "pid=,args="], capture_output=True, text=True).stdout
+        for line in listing.splitlines():
+            pid, _, args = line.strip().partition(" ")
+            if self.home in args:
+                try:
+                    os.kill(int(pid), signal.SIGKILL)
+                except OSError:
+                    pass
         shutil.rmtree(self.home, ignore_errors=True)
 
     def _start_daemon(self, generation):

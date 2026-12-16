@@ -308,6 +308,7 @@ class Server:
         # the heavy output keeps flowing only to the WS subscribers (avoids
         # doubling egress — see CLAUDE.md §14 on the shell idle-notify path).
         self.shell_watchers: set[Client] = set()
+        self.clients: set[Client] = set()
         # Idempotency keys for send_input (P1.1): per-session ring of the
         # last client_message_ids ACCEPTED. A hub retry after an ambiguous
         # RPC timeout re-sends the same id → answered {ok, duplicate} without
@@ -4057,17 +4058,16 @@ class Server:
             pass
         log_task = asyncio.create_task(rotation_loop(log_path))
 
-        async with server:
-            serve_task = asyncio.create_task(server.serve_forever())
+        # Neither `async with server` nor `serve_forever` (it accepts already):
+        # since Python 3.12 both wait, on the way out, until every client has
+        # left. A hub or an open terminal never does on its own, so the daemon
+        # hung before it had saved anything, until it was killed 90 s later.
+        try:
             await stop_evt.wait()
             self._stopping = True
             log_task.cancel()
             ledger_task.cancel()
-            serve_task.cancel()
-            try:
-                await serve_task
-            except asyncio.CancelledError:
-                pass
+            server.close()
             for task in list(self.peer_timeout_tasks.values()):
                 task.cancel()
             self.peer_timeout_tasks.clear()
@@ -4096,12 +4096,17 @@ class Server:
                     self.socket_path.unlink()
             except OSError:
                 pass
+        finally:
+            server.close()
+            for client in list(self.clients):
+                client.writer.transport.abort()
         print("[server] bye", file=sys.stderr, flush=True)
 
     async def _handle_client(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
         client = Client(self, reader, writer)
+        self.clients.add(client)
         try:
             await client.run()
         finally:
@@ -4114,6 +4119,7 @@ class Server:
             try:
                 await client.flush_before_close()
             finally:
+                self.clients.discard(client)
                 # Remove from all subscriptions
                 for sid in list(client.subscribed):
                     self.subscribers.get(sid, set()).discard(client)
