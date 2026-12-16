@@ -11,7 +11,7 @@ import type { ShellInfo } from '@/lib/server/shell/shellSession';
 import AgentLogo from './AgentLogo';
 import { useAccountProfiles } from './accountProfileStore';
 import { DEFAULT_ACCOUNT_PROFILE, profileLabel, type AccountProfile } from '@/lib/accountProfiles';
-import { AccountChoiceMark, AccountChoiceMenu, accountChoices, useAccountChoice, vpsForProfile } from './AccountChoice';
+import { AccountChoiceMark, AccountChoiceMenu, accountChoices, launcherTip, useAccountChoice, vpsForProfile } from './AccountChoice';
 import { MODE_LABELS, providerName, providerText } from '@/lib/providerText';
 import { IconRobot, IconTerminal } from './icons';
 import type {
@@ -363,14 +363,11 @@ export default function NewSessionWizard({
   const availFor = (v: Vps, k: AgentKind, profile = selProfile) =>
     backendAvailability(profileVps(v, k, profile), k, endpointFallback(v, k));
 
-  // The blockers to paint under a row, each PAIRED with its own repair
-  // button ("⚠ reason [fix]" per line — never a detached button cluster).
-  // Agent-layer problems (ssh / no agent / daemon down) are common to both
-  // backends → ONE pair; otherwise one pair per broken backend.
+  // The BACKEND blockers to paint under a row, each PAIRED with its own repair
+  // button ("⚠ reason [fix]" per line — never a detached button cluster). An
+  // agent-layer problem (ssh / no agent / daemon down) is the row's own line.
   function rowIssues(v: Vps): { text: string; fix?: VpsFix }[] {
-    const agent = agentAvailability(v);
-    if (!agent.ok) return [{ text: agent.reason, fix: agent.fix }];
-    if (kind !== 'agent') return [];
+    if (kind !== 'agent' || !agentAvailability(v).ok) return [];
     const out: { text: string; fix?: VpsFix }[] = [];
     const kinds: AgentKind[] = backendFixed ? [selKind] : allowedKinds;
     for (const k of kinds) {
@@ -392,6 +389,12 @@ export default function NewSessionWizard({
   const fixBusy = (v: Vps, action: VpsFixAction) =>
     (action === 'refresh' && !!refreshingAgentVpsIds?.has(v.id)) ||
     (action === 'update' && !!updatingAgentVpsIds?.has(v.id));
+  const fixButton = (v: Vps, fix: VpsFix | undefined) => onFix && fix && (
+    <button type="button" className="wiz-fix-btn"
+      disabled={fixBusy(v, fix.action)} title={fix.title}
+      onClick={(e) => { e.stopPropagation(); onFix(v, fix.action); }}
+    >{fixBusy(v, fix.action) ? '⟳ …' : fix.label}</button>
+  );
 
   function pickVps(v: Vps, k?: AgentKind, chosen?: string) {
     const backend = k ?? selKind;
@@ -795,50 +798,65 @@ export default function NewSessionWizard({
             {shownBuckets.map(({ folder, vps: list }) => (
               <div key={folder.id} className="wiz-folder">
                 <div className="wiz-folder-name">▤ {folder.name}</div>
-                <div className="wiz-pick-list">
+                <div className="wiz-pick-list wiz-machines">
                   {list.map((v) => {
                     const status = (v as any).agentStatus ?? 'unknown';
+                    const agentUp = agentAvailability(v);
                     const issues = rowIssues(v);
                     // Why this row survived a project-path search — without it
                     // a row matched on a path the row doesn't show looks random.
                     const matched = vpsSearch.active ? vpsSearch.match(v).paths : [];
-                    const matchEl = matched.length === 0 ? null : (
-                      <span className="wiz-pick-sub mono wiz-pick-match" title={matched.join('\n')}>
-                        ▤ {matched.slice(0, 2).join('  ·  ')}
-                        {matched.length > 2 ? `  +${matched.length - 2}` : ''}
-                      </span>
-                    );
-                    // One "⚠ reason [fix]" line PER problem (the reasons come
-                    // from the shared diagnosis — "VPS unreachable (SSH)" vs
-                    // "agent not installed" vs "Claude: not signed in"…),
-                    // each with its own repair button right after it.
-                    const issuesEl = issues.length === 0 ? null : (
-                      <span className="wiz-pick-issues">
-                        {issues.map((it, i) => (
-                          <span key={i} className="wiz-issue">
-                            <span className="wiz-issue-text">⚠ {it.text}</span>
-                            {onFix && it.fix && (
-                              <button type="button" className="wiz-fix-btn"
-                                disabled={fixBusy(v, it.fix.action)} title={it.fix.title}
-                                onClick={(e) => { e.stopPropagation(); onFix(v, it.fix!.action); }}
-                              >{fixBusy(v, it.fix.action) ? '⟳ …' : it.fix.label}</button>
-                            )}
+                    // A fixed-backend row IS the button, so it follows the
+                    // launchers' rule: signed out ⇒ still pressable, and it signs in.
+                    const rowLauncher = kind === 'agent' && backendFixed
+                      ? backendLauncher(profileVps(v, selKind), selKind, endpointFallback(v, selKind)) : null;
+                    const rowBlocked = rowLauncher?.enabled && !rowLauncher.ready ? rowLauncher : null;
+                    // ONE line per machine: its name, then ONE fact — what is
+                    // wrong with it, else the path that matched, else its address.
+                    const main = (
+                      <span className="wiz-pick-main">
+                        <span className="wiz-pick-line">
+                          <span className="wiz-pick-name">{v.name}</span>
+                          {!agentUp.ok || rowBlocked ? (
+                            <span className="wiz-pick-sub wiz-pick-why">⚠ {rowBlocked ? rowBlocked.title : agentUp.reason}</span>
+                          ) : matched.length > 0 ? (
+                            <span className="wiz-pick-sub mono wiz-pick-match" title={matched.join('\n')}>
+                              ▤ {matched[0]}{matched.length > 1 ? `  +${matched.length - 1}` : ''}
+                            </span>
+                          ) : (
+                            <span className="wiz-pick-sub wiz-pick-addr">{machineAddress(v)}</span>
+                          )}
+                        </span>
+                        {issues.length > 0 && (
+                          <span className="wiz-pick-issues">
+                            {issues.map((it, i) => (
+                              <span key={i} className="wiz-issue">
+                                <span className="wiz-issue-text">⚠ {it.text}</span>
+                                {fixButton(v, it.fix)}
+                              </span>
+                            ))}
                           </span>
-                        ))}
+                        )}
                       </span>
                     );
-                    // Agent + unfixed backend: two buttons (Claude / Codex),
-                    // each greyed by its own availability with an explanatory tip.
+                    const dot = <span className={`wiz-pick-dot agent-${status}`} />;
+                    // Nothing can start here. Not a <button>: the row hosts the
+                    // repair buttons (nested <button> is invalid HTML). The
+                    // machine's own repair stands where its launchers would.
+                    if (!agentUp.ok || (rowLauncher && !rowLauncher.enabled)) {
+                      return (
+                        <div key={v.id} className="wiz-pick static disabled">
+                          {dot}{main}
+                          {!agentUp.ok && fixButton(v, agentUp.fix)}
+                        </div>
+                      );
+                    }
+                    // Agent + unfixed backend: one launcher per backend, each
+                    // greyed by its own availability.
                     if (kind === 'agent' && !backendFixed) {
                       return (
                         <div key={v.id} className="wiz-pick static">
-                          <span className={`wiz-pick-dot agent-${status}`} />
-                          <span className="wiz-pick-main">
-                            <span className="wiz-pick-name">{v.name}</span>
-                            <span className="wiz-pick-sub">{machineAddress(v)}</span>
-                            {matchEl}
-                            {issuesEl}
-                          </span>
+                          {dot}{main}
                           <span className="wiz-kind-btns">
                             {allowedKinds.map((k) => (
                               <WizardKindButton key={k} vps={v} provider={k} profiles={choicesFor(v, k)}
@@ -853,29 +871,7 @@ export default function NewSessionWizard({
                         </div>
                       );
                     }
-                    // Shell OR fixed-backend agent: single clickable row. A
-                    // shell needs the agent layer too (shell_start is an agent
-                    // RPC) — same gating, minus the login/backend checks.
-                    // A fixed-backend row IS the button, so it follows the same
-                    // rule: signed out ⇒ still pressable, and it signs in.
-                    const rowLauncher = kind === 'agent' ? backendLauncher(profileVps(v, selKind), selKind, endpointFallback(v, selKind)) : null;
-                    const disabled = rowLauncher ? !rowLauncher.enabled : !agentAvailability(v).ok;
-                    if (disabled) {
-                      // Not a <button>: the row hosts the repair buttons
-                      // (nested <button> is invalid HTML) and isn't clickable.
-                      return (
-                        <div key={v.id} className="wiz-pick static disabled">
-                          <span className={`wiz-pick-dot agent-${status}`} />
-                          <span className="wiz-pick-main">
-                            <span className="wiz-pick-name">{v.name}</span>
-                            <span className="wiz-pick-sub">{machineAddress(v)}</span>
-                            {matchEl}
-                            {issuesEl}
-                          </span>
-                        </div>
-                      );
-                    }
-                    const rowBlocked = rowLauncher && !rowLauncher.ready ? rowLauncher : null;
+                    // Shell OR fixed-backend agent: the whole row is the button.
                     return (
                       <button key={v.id}
                         className={`wiz-pick${rowBlocked ? ' needs-fix' : ''}`}
@@ -885,13 +881,7 @@ export default function NewSessionWizard({
                           else pickVps(v);
                         }}
                       >
-                        <span className={`wiz-pick-dot agent-${status}`} />
-                        <span className="wiz-pick-main">
-                          <span className="wiz-pick-name">{v.name}</span>
-                          <span className="wiz-pick-sub">{machineAddress(v)}</span>
-                          {matchEl}
-                          {rowBlocked && <span className="wiz-pick-sub wiz-pick-blocked">⚠ {rowBlocked.title}</span>}
-                        </span>
+                        {dot}{main}
                         <span className="wiz-pick-go">›</span>
                       </button>
                     );
@@ -1179,8 +1169,9 @@ function Crumb({ n, label, active, done, disabled, onClick }: {
 
 type AccountLaunch = (profile: AccountProfile, launcher: BackendLauncher) => void;
 
-/** Step-1 backend button of a VPS row. Several accounts stay ONE button: it
- *  opens the account choice in place (`AccountChoice.tsx`). */
+/** Step-1 launcher of a machine row: the backend's logo alone, its name and
+ *  account in the tooltip. Several accounts stay ONE button: it opens the
+ *  account choice in place (`AccountChoice.tsx`), like the sidebar's. */
 function WizardKindButton({ vps, provider, profiles, onEndpoint, onLaunch }: {
   vps: Vps; provider: AgentKind; profiles: AccountProfile[]; onEndpoint: boolean; onLaunch: AccountLaunch;
 }) {
@@ -1193,11 +1184,13 @@ function WizardKindButton({ vps, provider, profiles, onEndpoint, onLaunch }: {
       <button type="button" {...choice.trigger}
         className={`wiz-kind-btn${warn ? ' needs-fix' : ''}${choice.multi ? ' has-accounts' : ''}`}
         disabled={!launcher.enabled}
-        title={choice.multi ? providerText.accountsLauncher(provider, profiles.length) : launcher.title}
+        {...(choice.multi
+          ? { title: providerText.accountsLauncher(provider, profiles.length) }
+          : launcherTip(providerText.agentNoun(provider), launcher, profiles[0]))}
+        aria-label={`${choice.multi ? providerText.chooseAccount(provider) : launcher.title} — ${vps.name}`}
         onClick={(e) => { if (!choice.takeClick(e)) onLaunch(profiles[0], launcher); }}>
         {choice.multi && <AccountChoiceMark />}
-        <AgentLogo kind={provider} size={15} />
-        <span>{providerName(provider)}</span>
+        <AgentLogo kind={provider} size={15} title="" />
         {warn && <span className="wiz-kind-warn" aria-hidden="true">!</span>}
       </button>
       <AccountChoiceMenu choice={choice} vps={vps} provider={provider} profiles={profiles} onPick={onLaunch} />

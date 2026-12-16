@@ -3,11 +3,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Keyboar
 import { createPortal } from 'react-dom';
 import type { Vps } from '@/lib/db/schema';
 import type { AgentKind } from '@/lib/types/api';
-import { DEFAULT_ACCOUNT_PROFILE, profileLabel, type AccountProfile } from '@/lib/accountProfiles';
+import { DEFAULT_ACCOUNT_PROFILE, accountIdentity, profileLabel, type AccountProfile } from '@/lib/accountProfiles';
 import { providerLoginPatch } from '@/lib/sessionCapabilities';
 import { providerName, providerText } from '@/lib/providerText';
 import { backendLauncher, type BackendLauncher } from './vpsHealth';
 import AgentLogo from './AgentLogo';
+import { tipAttrs } from './tooltipText';
 import { useLongPress } from './useLongPress';
 
 /**
@@ -32,6 +33,14 @@ export function accountChoices(profiles: AccountProfile[], vpsId: string, provid
   const found = profiles.filter((p) => p.vpsId === vpsId && p.provider === provider)
     .sort((a, b) => a.number - b.number);
   return found.length ? found : [{ id: DEFAULT_ACCOUNT_PROFILE, vpsId, provider, number: 1, name: '', loggedIn: null }];
+}
+
+/** Tooltip of a control that starts a session on ONE account: what it is, then
+ *  whose login it runs on. A blocked one says why instead. */
+export function launcherTip(name: string, launcher: BackendLauncher, profile: AccountProfile) {
+  // Signed out yet ready = a custom endpoint: no login to name.
+  if (!launcher.ready || profile.loggedIn === false) return { title: launcher.title };
+  return { title: name, ...tipAttrs({ detail: [accountIdentity([profile]).label] }) };
 }
 
 /** A pointer only crossing the button does not open anything. */
@@ -202,7 +211,7 @@ export function AccountChoiceMenu({ choice, vps, provider, profiles, busy, onPic
   }
 
   const list = (
-    <div ref={menu} className="account-choice-menu" role="menu"
+    <div ref={menu} className="account-choice-menu" role="menu" data-tip-side="right"
       aria-label={providerText.chooseAccount(provider)}
       style={{
         left: place?.left ?? opened.rect.left, top: place?.top ?? opened.rect.top,
@@ -241,7 +250,10 @@ function AccountChoiceRow({ vps, provider, profile, busy, onPick, onContext }: {
   return (
     <button type="button" role="menuitem" tabIndex={-1}
       className={`account-choice-row${launcher.ready ? '' : ' needs-fix'}`}
-      disabled={disabled} title={busy ? 'Logging out…' : `${label} — ${launcher.title}`}
+      disabled={disabled}
+      {...(busy ? { title: 'Logging out…' }
+        : launcher.ready ? launcherTip(label, launcher, profile)
+        : { title: `${label} — ${launcher.title}` })}
       {...lp.handlers}
       onClick={() => { if (!lp.consume()) onPick(launcher); }}
       onContextMenu={(e) => {
