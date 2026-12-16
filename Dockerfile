@@ -3,22 +3,10 @@
 # -----------------------------------------------------------------------------
 # Stage 1 : install deps + build the hub (Vite client + server bundle).
 #
-# Uses Debian-slim because `better-sqlite3` ships native modules that require
-# build-essential + python at install time (no precompiled prebuilds for every
-# Node/architecture). The image stays under ~250 MB after the runner stage
-# below trims it down.
+# The image stays under ~250 MB after the runner stage below trims it down.
 # -----------------------------------------------------------------------------
 FROM node:24-bookworm-slim AS builder
 WORKDIR /app
-
-# better-sqlite3 native build deps. Removed after npm ci via apt purge in the
-# runner stage (we don't rebuild from source there).
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends \
-       build-essential \
-       python3 \
-       ca-certificates \
-  && rm -rf /var/lib/apt/lists/*
 
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund

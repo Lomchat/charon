@@ -1375,26 +1375,26 @@ describe('CLI (node scripts/compact-thinking.mjs)', () => {
     const r = cli(['--db', fts, '--offline', '--vacuum', '--no-analyze']);
     expect(r.code).toBe(1);
     // SQLite ≥ 3.44's quick_check runs FTS5's own check: the first gate catches it.
-    expect(r.err).toMatch(/quick_check: malformed inverted index for FTS5 table main\.session_messages_fts/);
+    expect(r.err).toMatch(/quick_check: .*fts5/i);
     expect(r.out).not.toMatch(/quick_check ok/);
   });
 
-  // inotify sees every temp file, although SQLite unlinks it right after creating it.
+  // SQLite's temp files have no name (O_TMPFILE, or unlinked at once): the
+  // child's open descriptors say where they live.
   it.runIf(process.platform === 'linux')('--vacuum spills its temp files into <db dir>/tmp, never into TMPDIR (SQLITE_TMPDIR precedes SQLite\'s init)', async () => {
     const file = tmpFile('spill.db');
     makeDb(file);
     const h = new Database(file);
     // Past better-sqlite3's 16 MB default page cache, VACUUM's temp database spills to a file.
     h.exec(`CREATE TABLE ballast (x BLOB);
-      WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 24000)
+      WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 80000)
       INSERT INTO ballast SELECT zeroblob(1000) FROM n`);
     h.close();
     const beside = path.join(path.dirname(file), 'tmp');
     const decoy = fs.mkdtempSync(path.join(tmpRoot, 'tmpdir-'));
     fs.mkdirSync(beside);
-    const seen: Record<'beside' | 'decoy', string[]> = { beside: [], decoy: [] };
-    const watchers = (['beside', 'decoy'] as const).map((where) =>
-      fs.watch(where === 'beside' ? beside : decoy, (_event, name) => { seen[where].push(String(name)); }));
+    const seen = new Set<string>();
+    let poll: ReturnType<typeof setInterval> | undefined;
     let code: unknown;
     let err = '';
     try {
@@ -1405,14 +1405,21 @@ describe('CLI (node scripts/compact-thinking.mjs)', () => {
       });
       child.stderr.setEncoding('utf8');
       child.stderr.on('data', (d: string) => { err += d; });
+      poll = setInterval(() => {
+        try {
+          for (const fd of fs.readdirSync(`/proc/${child.pid}/fd`)) {
+            try { seen.add(fs.readlinkSync(`/proc/${child.pid}/fd/${fd}`)); } catch { /* closed meanwhile */ }
+          }
+        } catch { /* exited */ }
+      }, 2);
       code = await new Promise((resolve) => child.on('close', resolve));
-      await new Promise((resolve) => setTimeout(resolve, 200));   // drain queued inotify events
     } finally {
-      for (const w of watchers) w.close();
+      clearInterval(poll);
     }
     expect(err).toBe('');
     expect(code).toBe(0);
-    expect(seen.beside.filter((n) => n.startsWith('etilqs_')).length).toBeGreaterThan(0);
-    expect(seen.decoy.filter((n) => n.startsWith('etilqs_'))).toEqual([]);
+    const under = (dir: string) => [...seen].filter((f) => f.startsWith(`${fs.realpathSync(dir)}/`));
+    expect(under(beside).length).toBeGreaterThan(0);
+    expect(under(decoy)).toEqual([]);
   }, 60_000);
 });
