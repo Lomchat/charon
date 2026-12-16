@@ -22,6 +22,9 @@ export function localUnavailableReason(): string | null {
   // A container is thrown away with everything an agent would put in it.
   if (fs.existsSync('/.dockerenv') || fs.existsSync('/run/.containerenv')) return 'this hub runs in a container';
   if (process.platform !== 'linux' && process.platform !== 'darwin') return `${process.platform} needs WSL2`;
+  // A service sandbox (systemd ProtectHome=read-only): a local shell would live
+  // in it too, and could neither install nor update the agent. SSH leaves it.
+  try { fs.accessSync(os.homedir(), fs.constants.W_OK); } catch { return 'this hub runs in a sandbox that cannot write to its home'; }
   return null;
 }
 
