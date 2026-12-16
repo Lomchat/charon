@@ -9,13 +9,16 @@ export default function HubUpdateNotice() {
   const [dismissed, setDismissed] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  const updating = release?.updating ?? false;
   useEffect(() => {
     let live = true;
     const read = () => { api.getHubRelease().then((r) => { if (live) setRelease(r); }).catch(() => { /* next tick */ }); };
-    read();
-    const timer = setInterval(read, 6 * 3600_000);
+    if (!updating) read();
+    // While it updates, follow it: the page reloads on the new build, except
+    // one holding an unsent message.
+    const timer = setInterval(read, updating ? 3_000 : 6 * 3600_000);
     return () => { live = false; clearInterval(timer); };
-  }, []);
+  }, [updating]);
 
   if (!release?.latest || dismissed) return null;
   function update() {
@@ -27,7 +30,7 @@ export default function HubUpdateNotice() {
     <div className="cs-agent-bar update cs-notice" role="status">
       <span className="cs-notice-who">Charon {release.latest}</span>
       <button type="button" className="cs-notice-close" aria-label="dismiss" title="dismiss" onClick={() => setDismissed(true)}>✕</button>
-      <span className="cs-agent-meta cs-notice-text">{err ?? (release.updating ? 'updating, this page reloads by itself' : `you have ${release.version}`)}</span>
+      <span className="cs-agent-meta cs-notice-text">{err ?? (release.updating ? 'updating…' : `you have ${release.version}`)}</span>
       <button type="button" className="cs-agent-btn update cs-notice-act" onClick={update} disabled={release.updating}>{release.updating ? '…' : 'update'}</button>
     </div>
   );
