@@ -169,8 +169,12 @@ class TestDaemonIntegration(unittest.TestCase):
         self.sock = os.path.join(self.home, ".charon", "agent.sock")
         deadline = time.time() + 12
         while time.time() < deadline:
-            if os.path.exists(self.sock):
+            # The file appears at bind(), a moment before the daemon listens.
+            try:
+                _Conn(self.sock).close()
                 break
+            except OSError:
+                pass
             if self.proc.poll() is not None:
                 self.skipTest("daemon exited early (rc=%s)" % self.proc.returncode)
             time.sleep(0.1)
