@@ -146,7 +146,7 @@ async function rpc<T extends { ok: boolean }>(
   try {
     client = getAgentClientForVpsId(vpsId);
   } catch {
-    return fail('no agent for this VPS', 'offline');
+    return fail('no agent for this machine', 'offline');
   }
   if (client && (client.status === 'idle' || client.status === 'connecting')) {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -166,11 +166,11 @@ async function rpc<T extends { ok: boolean }>(
     // than compared against vps.agentVersion — the column can lag a rollout,
     // the error cannot.
     if (e instanceof AgentRpcError && e.code === -32601) {
-      return fail('this VPS runs an agent older than 0.24.0 — update it to enable git', 'unsupported');
+      return fail('this machine runs an agent older than 0.24.0 — update it to enable git', 'unsupported');
     }
     const msg = e instanceof Error ? e.message : String(e);
     if (/unknown method/i.test(msg)) {
-      return fail('this VPS runs an agent older than 0.24.0 — update it to enable git', 'unsupported');
+      return fail('this machine runs an agent older than 0.24.0 — update it to enable git', 'unsupported');
     }
     return fail(msg.slice(0, 300), /timeout/i.test(msg) ? 'timeout' : 'error');
   }
@@ -370,7 +370,7 @@ async function op(
   if (r.reason === 'timeout' && (method === 'git_push' || method === 'git_pull' || method === 'git_fetch')) {
     return {
       ok: false, reason: 'timeout',
-      error: 'still running on the VPS — refresh in a moment to see the result',
+      error: 'still running on the machine — refresh in a moment to see the result',
     };
   }
   return {

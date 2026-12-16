@@ -98,7 +98,7 @@ export function resolveSettingSources(
 export const SETTING_SOURCE_INFO: Record<ClaudeSettingSource, { file: string; hint: string }> = {
   user: {
     file: '~/.claude/settings.json',
-    hint: 'the VPS owner’s own rules: permission deny lists, hooks, user-level skills, subagents and slash commands',
+    hint: 'the machine owner’s own rules: permission deny lists, hooks, user-level skills, subagents and slash commands',
   },
   project: {
     file: '<cwd>/.claude/settings.json',

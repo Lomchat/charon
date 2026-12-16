@@ -6,7 +6,10 @@ import { db, users, sessions } from '@/lib/db';
 import { hashSessionToken } from './sessionHash.js';
 import { getSetting, setSetting } from './hub/settings';
 
-const SESSION_TTL_SECS = 24 * 60 * 60; // 24h sliding inactivity
+// Sliding inactivity: 24h, or CHARON_SESSION_DAYS (the installer sets it on a
+// personal computer, whose password nobody typed).
+const days = Number(process.env.CHARON_SESSION_DAYS);
+const SESSION_TTL_SECS = (days >= 1 && days <= 365 ? Math.floor(days) : 1) * 24 * 60 * 60;
 
 // AES key derived from MASTER_PASSWORD + MASTER_SALT — shared, cached
 // derivation in masterKey.ts (also used by settings.ts for at-rest

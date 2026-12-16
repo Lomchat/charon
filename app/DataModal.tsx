@@ -3,7 +3,7 @@ import PickerControl from './PickerControl';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { providerText } from '@/lib/providerText';
-import type { AgentKind, VpsStalenessBaselines } from '@/lib/types/api';
+import type { AgentKind, LocalMachineInfo, VpsStalenessBaselines } from '@/lib/types/api';
 import { PROVIDERS, SESSION_PROVIDERS } from '@/lib/sessionCapabilities';
 import { pickVpsRuntimeFields } from '@/lib/vpsRuntimeFields';
 import type { Vps, VpsFolder, VpsPath } from '@/lib/db/schema';
@@ -12,6 +12,7 @@ import { useSearchAutoFocus, useVpsSearch } from './vpsSearch';
 import { compareVpsPaths, PathInput, type KnownPath } from './PathChooser';
 import { useReorder } from './useReorder';
 import { useLatest } from './useStable';
+import { isLocalMachine, machineAddress } from './machine';
 import {
   DndContext,
   DragOverlay,
@@ -287,6 +288,33 @@ export default function DataModal({
       setAddVpsOpen(false);
     } catch (e: any) { setErr(e?.message ?? String(e)); }
   }
+  // This hub's own computer (§14.139): add it, or stop reaching it over SSH.
+  const [localMachine, setLocalMachine] = useState<LocalMachineInfo | null>(null);
+  const refreshLocalMachine = useCallback(() => {
+    api.getLocalMachine().then(setLocalMachine).catch(() => { /* no button, SSH works */ });
+  }, []);
+  useEffect(refreshLocalMachine, [refreshLocalMachine]);
+  async function addThisComputer() {
+    setErr(null);
+    try {
+      const row = await api.createVps({ name: 'This computer', transport: 'local' });
+      const next = [...vpsList, row];
+      setVpsList(next);
+      notify(next);
+      refreshLocalMachine();
+      handleBootstrap(row);
+    } catch (e: any) { setErr(e?.message ?? String(e)); }
+  }
+  async function setTransport(id: string, transport: 'ssh' | 'local') {
+    setErr(null);
+    try {
+      const updated = await api.updateVps(id, { transport });
+      const next = vpsList.map((v) => (v.id === id ? { ...v, transport: updated.transport } : v));
+      setVpsList(next);
+      notify(next);
+      refreshLocalMachine();
+    } catch (e: any) { setErr(e?.message ?? String(e)); }
+  }
   async function renameVps(id: string, name: string): Promise<boolean> {
     setErr(null);
     try {
@@ -333,7 +361,7 @@ export default function DataModal({
     if (id === DEFAULT_FOLDER_ID) { setErr('the default folder cannot be deleted'); return; }
     const inside = vpsByFolder.get(id) ?? [];
     const msg = inside.length > 0
-      ? `Delete folder "${name}"?\nIts ${inside.length} VPS will be moved to "No folder".`
+      ? `Delete folder "${name}"?\nIts ${inside.length} machines will be moved to "No folder".`
       : `Delete folder "${name}"?`;
     if (!confirm(msg)) return;
     try {
@@ -582,16 +610,19 @@ export default function DataModal({
       <div className="app-modal data-modal data-modal-v2">
         <button className="modal-close" onClick={onClose}>✕</button>
         <header className="data-head">
-          <h2>VPS & paths</h2>
+          <h2>Machines & paths</h2>
           <div className="data-head-actions">
             <button
               className="data-add-vps-btn"
               onClick={() => { setAddFolderOpen(!addFolderOpen); setAddVpsOpen(false); }}
             >{addFolderOpen ? '− cancel' : '+ folder'}</button>
+            {localMachine && !localMachine.unavailable && !localMachine.machineId && localMachine.candidates.length === 0 && (
+              <button className="data-add-vps-btn" onClick={() => void addThisComputer()}>+ this computer</button>
+            )}
             <button
               className="data-add-vps-btn"
               onClick={() => { setAddVpsOpen(!addVpsOpen); setAddFolderOpen(false); }}
-            >{addVpsOpen ? '− cancel' : '+ VPS'}</button>
+            >{addVpsOpen ? '− cancel' : '+ machine'}</button>
           </div>
         </header>
         <div className="data-search">
@@ -622,8 +653,8 @@ export default function DataModal({
         </div>
         <p className="data-help">
           {search.active
-            ? 'Filtering — clear the search box to drag folders or VPSes again.'
-            : 'Drag folders to reorder them, or a VPS to move it to another folder (or change its order).'}
+            ? 'Filtering — clear the search box to drag folders or machines again.'
+            : 'Drag folders to reorder them, or a machine to move it to another folder (or change its order).'}
         </p>
 
         {err && <div className="data-err">{err}</div>}
@@ -673,7 +704,7 @@ export default function DataModal({
               <div className="data-empty">no folders — click on « + folder » to start</div>
             )}
             {search.active && shownCount === 0 && (
-              <div className="data-empty">no VPS matches « {query.trim()} »</div>
+              <div className="data-empty">no machine matches « {query.trim()} »</div>
             )}
             {/* Draggable folders: reorderable among themselves via DnD */}
             <SortableContext
@@ -698,6 +729,8 @@ export default function DataModal({
                   healthOpts={{ builtAgentVersion, staleness, refreshingIds: refreshingAgentVpsIds, updatingIds: updatingAgentVpsIds }}
                   onLogin={(v) => onProviderLogin?.(v, 'claude')}
                   onSettingScope={(v) => onEditSettingScope?.(v)}
+                  localCandidates={localMachine?.candidates}
+                  onTransport={(id, t) => void setTransport(id, t)}
                   onDeleteVps={(id, name) => deleteVps(id, name)}
                   onRenameVps={renameVps}
                   onChangeVpsFolder={(vpsId, newFolderId) => moveVpsToFolder(vpsId, newFolderId)}
@@ -728,6 +761,8 @@ export default function DataModal({
                 healthOpts={{ builtAgentVersion, staleness, refreshingIds: refreshingAgentVpsIds, updatingIds: updatingAgentVpsIds }}
                 onLogin={(v) => onProviderLogin?.(v, 'claude')}
                 onSettingScope={(v) => onEditSettingScope?.(v)}
+                  localCandidates={localMachine?.candidates}
+                  onTransport={(id, t) => void setTransport(id, t)}
                 onDeleteVps={(id, name) => deleteVps(id, name)}
                 onRenameVps={renameVps}
                 onChangeVpsFolder={(vpsId, newFolderId) => moveVpsToFolder(vpsId, newFolderId)}
@@ -744,7 +779,7 @@ export default function DataModal({
               <div className="dv-card-drag-overlay">
                 <span className="dv-glyph">▣</span>
                 <span className="dv-name">{activeVps.name}</span>
-                <span className="dv-host">{activeVps.sshUser}@{activeVps.ip}</span>
+                <span className="dv-host">{machineAddress(activeVps)}</span>
               </div>
             ) : activeFolder ? (
               <div className="dv-folder-drag-overlay">
@@ -766,7 +801,7 @@ export default function DataModal({
 function SortableFolder({
   folder, vps, totalVps, dragDisabled, allFolders, paths, pathInputs, collapsed, onToggleCollapsed,
   onRename, onDelete,
-  onFixVps, healthOpts, onLogin, onSettingScope, onDeleteVps, onRenameVps, onChangeVpsFolder,
+  onFixVps, healthOpts, onLogin, onSettingScope, localCandidates, onTransport, onDeleteVps, onRenameVps, onChangeVpsFolder,
   onAddPath, onDeletePath, onUpdatePathLabel, onSetPathInput, onReorderPaths,
 }: {
   folder: VpsFolder;
@@ -785,6 +820,9 @@ function SortableFolder({
   healthOpts: HealthOpts;
   onLogin: (v: Vps) => void;
   onSettingScope: (v: Vps) => void;
+  /** SSH machines that look like the hub's own computer (§14.139). */
+  localCandidates?: string[];
+  onTransport: (id: string, transport: 'ssh' | 'local') => void;
   onDeleteVps: (id: string, name: string) => void;
   onRenameVps: (id: string, name: string) => Promise<boolean>;
   onChangeVpsFolder: (vpsId: string, newFolderId: string) => void;
@@ -830,7 +868,7 @@ function SortableFolder({
         <span className="data-folder-glyph">▤</span>
         <RenameInput className="data-folder-name-input" initial={folder.name} onSubmit={onRename} ariaLabel="folder name" />
         <span className="data-folder-count">
-          {vps.length === totalVps ? `${totalVps} VPS` : `${vps.length}/${totalVps} VPS`}
+          {vps.length === totalVps ? totalVps : `${vps.length}/${totalVps}`} machine{totalVps === 1 ? '' : 's'}
         </span>
         {folder.id !== DEFAULT_FOLDER_ID && (
           <button className="dv-btn danger" onClick={onDelete} title="delete this folder">✕</button>
@@ -843,7 +881,7 @@ function SortableFolder({
             strategy={verticalListSortingStrategy}
           >
             {vps.length === 0 && (
-              <div className="data-folder-empty">empty — drag a VPS here</div>
+              <div className="data-folder-empty">empty — drag a machine here</div>
             )}
             {vps.map((v) => (
               <SortableVpsCard
@@ -857,6 +895,8 @@ function SortableFolder({
                 healthOpts={healthOpts}
                 onLogin={() => onLogin(v)}
                 onSettingScope={() => onSettingScope(v)}
+                canGoLocal={localCandidates?.includes(v.id) ?? false}
+                onTransport={(t) => onTransport(v.id, t)}
                 onDelete={() => onDeleteVps(v.id, v.name)}
                 onRename={(name) => onRenameVps(v.id, name)}
                 onChangeFolder={(newFolderId) => onChangeVpsFolder(v.id, newFolderId)}
@@ -941,7 +981,7 @@ function RenameInput({ className, initial, onSubmit, title, ariaLabel, maxLength
 // ─────────────────────────────────────────────────────────────
 function StaticFolder({
   folder, vps, totalVps, dragDisabled, allFolders, paths, pathInputs, collapsed, onToggleCollapsed,
-  onFixVps, healthOpts, onLogin, onSettingScope, onDeleteVps, onRenameVps, onChangeVpsFolder,
+  onFixVps, healthOpts, onLogin, onSettingScope, localCandidates, onTransport, onDeleteVps, onRenameVps, onChangeVpsFolder,
   onAddPath, onDeletePath, onUpdatePathLabel, onSetPathInput, onReorderPaths,
 }: {
   folder: VpsFolder;
@@ -957,6 +997,9 @@ function StaticFolder({
   healthOpts: HealthOpts;
   onLogin: (v: Vps) => void;
   onSettingScope: (v: Vps) => void;
+  /** SSH machines that look like the hub's own computer (§14.139). */
+  localCandidates?: string[];
+  onTransport: (id: string, transport: 'ssh' | 'local') => void;
   onDeleteVps: (id: string, name: string) => void;
   onRenameVps: (id: string, name: string) => Promise<boolean>;
   onChangeVpsFolder: (vpsId: string, newFolderId: string) => void;
@@ -981,7 +1024,7 @@ function StaticFolder({
         <span className="data-folder-glyph">▤</span>
         <span className="data-folder-name-static">{folder.name}</span>
         <span className="data-folder-count">
-          {vps.length === totalVps ? `${totalVps} VPS` : `${vps.length}/${totalVps} VPS`}
+          {vps.length === totalVps ? totalVps : `${vps.length}/${totalVps}`} machine{totalVps === 1 ? '' : 's'}
         </span>
       </header>
       {!collapsed && (
@@ -991,7 +1034,7 @@ function StaticFolder({
           strategy={verticalListSortingStrategy}
         >
           {vps.length === 0 && (
-            <div className="data-folder-empty">empty — drag a VPS here or use the select next to a VPS</div>
+            <div className="data-folder-empty">empty — drag a machine here or use the select next to a machine</div>
           )}
           {vps.map((v) => (
             <SortableVpsCard
@@ -1005,6 +1048,8 @@ function StaticFolder({
               healthOpts={healthOpts}
               onLogin={() => onLogin(v)}
               onSettingScope={() => onSettingScope(v)}
+              canGoLocal={localCandidates?.includes(v.id) ?? false}
+              onTransport={(t) => onTransport(v.id, t)}
               onDelete={() => onDeleteVps(v.id, v.name)}
               onRename={(name) => onRenameVps(v.id, name)}
               onChangeFolder={(newFolderId) => onChangeVpsFolder(v.id, newFolderId)}
@@ -1040,7 +1085,7 @@ function usePathPreview(vpsId: string, path: string): { err: boolean; text: stri
           setResult({ key, value: !r.ok ? { err: true, text: r.error }
             : r.exists ? null : { err: false, text: 'This folder will be created.' } });
         })
-        .catch(() => { if (!cancelled) setResult({ key, value: { err: true, text: 'The folder could not be checked on the VPS.' } }); });
+        .catch(() => { if (!cancelled) setResult({ key, value: { err: true, text: 'The folder could not be checked on the machine.' } }); });
     }, 350);
     return () => { cancelled = true; clearTimeout(timer); };
   }, [vpsId, typed, key]);
@@ -1053,7 +1098,7 @@ function usePathPreview(vpsId: string, path: string): { err: boolean; text: stri
 // ─────────────────────────────────────────────────────────────
 function SortableVpsCard({
   v, dragDisabled, allFolders, paths, pathInput,
-  onFix, healthOpts, onLogin, onSettingScope, onDelete, onRename, onChangeFolder,
+  onFix, healthOpts, onLogin, onSettingScope, canGoLocal, onTransport, onDelete, onRename, onChangeFolder,
   onAddPath, onDeletePath, onUpdatePathLabel, onSetPathInput, onReorderPaths,
 }: {
   v: Vps;
@@ -1065,6 +1110,8 @@ function SortableVpsCard({
   healthOpts: HealthOpts;
   onLogin: () => void;
   onSettingScope: () => void;
+  canGoLocal: boolean;
+  onTransport: (transport: 'ssh' | 'local') => void;
   onDelete: () => void;
   onRename: (name: string) => Promise<boolean>;
   onChangeFolder: (newFolderId: string) => void;
@@ -1117,18 +1164,18 @@ function SortableVpsCard({
           className="data-vps-caret"
           onClick={() => setCollapsed((c) => !c)}
           onPointerDown={(e) => e.stopPropagation()}
-          title={collapsed ? 'expand VPS' : 'collapse VPS'}
+          title={collapsed ? 'expand machine' : 'collapse machine'}
         >{collapsed ? '▸' : '▾'}</button>
         <span className="dv-glyph">▣</span>
         <RenameInput
           className="dv-name dv-name-input"
           initial={v.name}
           onSubmit={onRename}
-          title="rename this VPS"
-          ariaLabel="VPS name"
+          title="rename this machine"
+          ariaLabel="machine name"
           maxLength={120}
         />
-        <span className="dv-host">{v.sshUser}@{v.ip}{v.sshPort !== 22 ? `:${v.sshPort}` : ''}</span>
+        <span className="dv-host">{machineAddress(v)}</span>
         <PickerControl
           className="dv-folder-select"
           value={v.folderId}
@@ -1150,7 +1197,15 @@ function SortableVpsCard({
             onClick={onSettingScope}
             title={providerText.settingScopeTitle(v.claudeSettingSources)}
           >settings scope</button>
-          <button className="dv-btn danger" onClick={onDelete} title="delete this VPS">✕</button>
+          {canGoLocal && (
+            <button className="dv-btn" onClick={() => onTransport('local')}
+              title={'Charon runs on this computer\nSame agent, sessions and shells, reached without SSH'}
+            >use without SSH</button>
+          )}
+          {isLocalMachine(v) && v.ip !== 'localhost' && (
+            <button className="dv-btn" onClick={() => onTransport('ssh')} title={`Back to ${v.sshUser}@${v.ip}`}>use SSH</button>
+          )}
+          <button className="dv-btn danger" onClick={onDelete} title="delete this machine">✕</button>
         </div>
         {/* Health chips: one per layer, hover for the why; each broken chip is
             followed by ITS repair button (install / start / update / retry /
@@ -1162,7 +1217,7 @@ function SortableVpsCard({
       {!collapsed && (
       <div className="data-vps-paths">
         {vpsPathsRows.length === 0 && (
-          <div className="dv-empty">no paths registered for this VPS</div>
+          <div className="dv-empty">no paths registered for this machine</div>
         )}
         {vpsPathsRows.map((p) => (
           <div key={p.id} className={`dv-path-row${pathsMovable ? ' is-movable' : ''}`}

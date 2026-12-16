@@ -81,7 +81,7 @@ export default function CustomEndpointsSettings({ vpsList = [] }: { vpsList?: Vp
       right={<button type="button" className="st-btn primary" disabled={locked} onClick={() => setEditing({ endpoint: null, engine: 'claude' })}><IconPlusSquare />Add endpoint</button>} />
     <div className="endpoint-batch">
       <div className="endpoint-batch-controls">
-        <label>Test from VPS<PickerControl aria-label="VPS for endpoint tests" value={batchBusy && batch ? batch.vpsId : selectedVpsId} disabled={locked} onValueChange={setTestVpsId}>
+        <label>Test from machine<PickerControl aria-label="machine for endpoint tests" value={batchBusy && batch ? batch.vpsId : selectedVpsId} disabled={locked} onValueChange={setTestVpsId}>
           {vpsList.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
         </PickerControl></label>
         <button type="button" className="endpoint-btn is-primary" disabled={locked || loading || !endpoints.length || !selectedVpsId} onClick={() => testAll()}><IconPlay />Test all endpoints</button>

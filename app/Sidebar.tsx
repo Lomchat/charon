@@ -50,6 +50,8 @@ import { cacheHeat } from '@/lib/promptCache';
 import { isPanelClosed, sideTier } from './panelLayout';
 import { isPausedSession } from './pausedCleanup';
 import { isDozing } from '@/lib/autoSleep';
+import { machineAddress } from './machine';
+import FirstMachine from './FirstMachine';
 
 // SessionListItem is defined in `lib/types/api.ts` (source of truth,
 // aligned with the GET /api/sessions response). We re-export it
@@ -278,6 +280,8 @@ type Props = {
   onScan: (vpsId: string) => void;
   // "Manage VPS & folders" button in the sidebar toolbar.
   onOpenData: () => void;
+  /** The empty hub's first machine: the hub's own computer, just created. */
+  onUseThisComputer: (v: Vps) => void;
   /** The trash beside "show paused": the paused-sessions cleanup modal. */
   /** Delete sleeping sessions — the hidden ones when `hidden` (§14.118). */
   onOpenPausedCleanup?: (hidden: boolean) => void;
@@ -355,7 +359,7 @@ export default function Sidebar({
   toolbarSlot, noticeSlot, isEntityShown,
   onSelect, onSelectShell, onSelectInstall, onReorderSessions,
   enabledBackends = ALL_BACKENDS_ENABLED,
-  onNew, onNewShell, onScan, onOpenData, onOpenPausedCleanup,
+  onNew, onNewShell, onScan, onOpenData, onUseThisComputer, onOpenPausedCleanup,
   onContext, onContextShell, onContextInstall,
   editingId, onRenameSubmit, onRenameCancel,
   onInstallAgent, onProviderLogin, onProviderContext, signingOutAccounts,
@@ -792,8 +796,8 @@ export default function Sidebar({
               type="button"
               className="cs-manage"
               onClick={onOpenData}
-              title="manage VPS, folders and paths"
-              aria-label="manage VPS and folders"
+              title="manage machines, folders and paths"
+              aria-label="manage machines and folders"
             ><IconServers /></button>
           </div>
         </div>
@@ -905,6 +909,7 @@ export default function Sidebar({
       <div className="cs-scroll" ref={scrollRef}>
         {/* FIRST child: a sticky layer pinned to the scroller's top edge. */}
         <SidebarOffscreenPills scrollRef={scrollRef} targets={offscreenTargets} onReveal={revealOffscreen} />
+        {vpsList.length === 0 && <FirstMachine onAddServer={onOpenData} onUseThisComputer={onUseThisComputer} />}
         {focusEmpty && (
           <div className="cs-empty cs-focus-empty">
             {focusEmptyText(focus)}
@@ -963,7 +968,7 @@ export default function Sidebar({
                 <span className="cs-caret">{folderCollapsed ? '▸' : '▾'}</span>
                 <span className="cs-folder-glyph">▤</span>
                 <span className="cs-folder-name">{folder.name}</span>
-                <span className="cs-count" title={`${visibleVps.length} VPS shown`}>{visibleVps.length}</span>
+                <span className="cs-count" title={`${visibleVps.length} machine${visibleVps.length > 1 ? 's' : ''} shown`}>{visibleVps.length}</span>
                 {folderActiveCount > 0 && (
                   <span className="cs-folder-active" title={`${folderActiveCount} active session(s)`}>{folderActiveCount}</span>
                 )}
@@ -1175,7 +1180,7 @@ function renderVpsBox(v: Vps, opts: VpsRenderOpts) {
       onNew={onNew} onNewShell={onNewShell} onProviderLogin={onProviderLogin} onProviderContext={onProviderContext} />
   );
 
-  const hostLabel = `${v.sshUser}@${v.ip}${v.sshPort !== 22 ? `:${v.sshPort}` : ''}`;
+  const hostLabel = machineAddress(v);
   // Folded, its lit rows have no card to pulse on: the head counts them.
   const collapsedAttention = collapsed
     ? <CollapsedAttention counts={collapsedAttentionCounts(vpsSessions, vpsShells)} />
@@ -1265,11 +1270,11 @@ function renderVpsBox(v: Vps, opts: VpsRenderOpts) {
               <span
                 className="cs-agent-meta"
                 title={[errCode === 'ssh-hostkey'
-                  && 'This VPS presents a DIFFERENT SSH host key (reinstalled — or intercepted). If you reinstalled it, remove its line from ~/.ssh/charon_known_hosts on the hub, then refresh.',
+                  && 'This machine presents a DIFFERENT SSH host key (reinstalled — or intercepted). If you reinstalled it, remove its line from ~/.ssh/charon_known_hosts on the hub, then refresh.',
                   errDetail, (v as any).agentLastSeenAt && `last OK contact: ${formatAge((v as any).agentLastSeenAt)}`,
                   (v as any).agentLastSeenAt && 'auto-retries with backoff (up to 5 min between tries)'].filter(Boolean).join('\n') || undefined}
               >
-                {errCode === 'ssh-unreachable' ? 'vps unreachable (ssh)'
+                {errCode === 'ssh-unreachable' ? 'machine unreachable (ssh)'
                   : errCode === 'ssh-auth' ? 'ssh key refused'
                   : errCode === 'ssh-hostkey' ? 'host key changed'
                   : errCode === 'daemon-down' ? 'agent stopped'
@@ -1394,7 +1399,7 @@ function VpsAddButtons({ vps, enabledBackends, signingOutAccounts, onNew, onNewS
       <button
         className="cs-add-btn shell"
         onClick={(e) => { e.stopPropagation(); onNewShell({ vpsId: vps.id, cwd: null }); }}
-        title="new SSH shell on this VPS"
+        title="new SSH shell on this machine"
         aria-label="new shell"
       ><IconTerminal /></button>
     </div>

@@ -240,10 +240,10 @@ async function startFork(source: SourceSession, body: any): Promise<Response> {
     if (fresh) return forkFresh(projected, name, targetKind, prompt);
 
     // What would only fail later, said before a branch exists.
-    if (getAgentClientForVpsId(source.vpsId).status !== 'connected') return refuse('this VPS is not connected');
+    if (getAgentClientForVpsId(source.vpsId).status !== 'connected') return refuse('this machine is not connected');
     if (targetKind === 'codex') {
       const host = db.select({ codex: vpsTable.codexAvailable }).from(vpsTable).where(eq(vpsTable.id, source.vpsId)).get();
-      if (host?.codex !== 1) return refuse('Codex is not available on this VPS. Install or update the agent first.');
+      if (host?.codex !== 1) return refuse('Codex is not available on this machine. Install or update the agent first.');
     }
     const boundId = cutoffId ?? db.select({ id: max(sessionMessages.id) }).from(sessionMessages)
       .where(eq(sessionMessages.sessionId, id)).get()?.id ?? 0;

@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useMemo, useRef } from 'react';
 import type { Vps, VpsPath } from '@/lib/db/schema';
+import { isLocalMachine, machineAddress } from './machine';
 
 // ─────────────────────────────────────────────────────────────
 // Shared VPS filtering for every VPS LIST in the hub (the « VPS &
@@ -62,9 +63,9 @@ export function buildVpsSearch(query: string, paths: VpsPath[]): VpsSearch {
       : projects;
     const hay = [
       v.name,
-      v.ip,
-      v.sshUser,
-      `${v.sshUser}@${v.ip}:${v.sshPort}`,
+      ...(isLocalMachine(v)
+        ? [machineAddress(v), 'localhost']
+        : [v.ip, v.sshUser, `${v.sshUser}@${v.ip}:${v.sshPort}`]),
     ].join('\n').toLowerCase() + '\n' + all.map((p) => p.hay).join('\n');
     const ok = terms.every((t) => hay.includes(t));
     // Which projects matched (for the "why" hint) — a path is worth

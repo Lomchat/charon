@@ -1178,6 +1178,9 @@
 .cs-vps-body { padding: 8px 0 10px; }
 .cs-vps-body > :first-child { margin-top: 0; }
 .cs-empty { padding: 6px 12px; font-size: 11px; font-style: italic; color: var(--text-muted); opacity: 0.6; }
+.cs-first { display: grid; gap: 8px; padding: 16px 12px; }
+.cs-first button { min-height: 36px; }
+.cs-first-err { font-size: 12px; color: var(--danger); }
 
 /* agent status / action bar */
 .cs-agent-bar {

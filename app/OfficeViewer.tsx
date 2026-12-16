@@ -31,6 +31,6 @@ export default function OfficeViewer({ vpsId, root, path, name, rev }: ByteViewe
   }, [vpsId, root, path, rev]);
 
   if (err) return <div className="pdfv"><div className="dvm-note err">{err}</div></div>;
-  if (!pdf) return <div className="pdfv"><div className="dvm-note">converting with LibreOffice on the VPS…</div></div>;
+  if (!pdf) return <div className="pdfv"><div className="dvm-note">converting with LibreOffice on the machine…</div></div>;
   return <PdfViewer url={api.fsFileUrl(vpsId, pdf.root, pdf.path)} name={name} rev={rev} />;
 }

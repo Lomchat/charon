@@ -37,6 +37,6 @@ export default function ConvertedImageViewer({ vpsId, root, path, name, rev }: B
   useEffect(() => () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current); }, []);
 
   if (err) return <div className="imgv"><div className="dvm-note err">{err}</div></div>;
-  if (!src) return <div className="imgv"><div className="dvm-note">converting on the VPS…</div></div>;
+  if (!src) return <div className="imgv"><div className="dvm-note">converting on the machine…</div></div>;
   return <ImageViewer src={src} name={name} note={note} />;
 }

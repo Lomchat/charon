@@ -151,7 +151,7 @@ export function MemorySearchBar({ query, scope, onQuery, onScope }: {
         {(['project', 'all'] as const).map((s) => (
           <button key={s} type="button" role="radio" aria-checked={scope === s}
             className={scope === s ? 'on' : undefined}
-            title={s === 'project' ? 'The notes of this project' : 'The notes of every project on this VPS'}
+            title={s === 'project' ? 'The notes of this project' : 'The notes of every project on this machine'}
             onClick={() => { onScope(s); input.current?.focus(); }}>
             {s === 'project' ? 'this project' : 'all projects'}
           </button>

@@ -699,7 +699,7 @@ function FilesTab({ sessionId, attachments, onRemove, onInsert }: {
             <button type="button" onClick={() => onInsert?.(a.remotePath)} title="insert this path into the message">
               <IconPlusSquare /> Insert path
             </button>
-            <button type="button" onClick={() => copyPath(a)} title="copy the path on the VPS">
+            <button type="button" onClick={() => copyPath(a)} title="copy the path on the machine">
               <IconClipboard /> {copied === a.id ? 'Copied' : 'Copy path'}
             </button>
             {sessionId && (
@@ -716,11 +716,11 @@ function FilesTab({ sessionId, attachments, onRemove, onInsert }: {
               type="button"
               className="f-rm"
               onClick={() => {
-                if (confirm(`Remove "${a.name}" from this session?\n\nThe copy on the VPS is deleted too — any earlier message pointing at this path will stop resolving.`)) {
+                if (confirm(`Remove "${a.name}" from this session?\n\nThe copy on the machine is deleted too — any earlier message pointing at this path will stop resolving.`)) {
                   onRemove?.(a.id);
                 }
               }}
-              title="remove from the session (deletes the file on the VPS)"
+              title="remove from the session (deletes the file on the machine)"
             >
               <IconTrash />
             </button>

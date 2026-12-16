@@ -69,7 +69,7 @@ db.pragma('busy_timeout = 5000');
 // Prepared statements (hot path: every WS upgrade hits sessionValid).
 const STMT_SESSION = db.prepare('SELECT expires_at FROM sessions WHERE id = ?');
 const STMT_SHELL = db.prepare('SELECT id, vps_id FROM shells WHERE id = ?');
-const STMT_VPS = db.prepare('SELECT id, ip, ssh_user, ssh_port FROM vps WHERE id = ?');
+const STMT_VPS = db.prepare('SELECT id, transport, ip, ssh_user, ssh_port FROM vps WHERE id = ?');
 // Phantom-shell retirement: when the agent answers `shell_subscribe` with
 // "shell not found", the shell is gone for good (bash exited / VPS rebooted)
 // but a stale DB row would keep the sidebar entry alive and the browser
@@ -100,7 +100,7 @@ const { hashSessionToken } = require('./lib/server/sessionHash.js');
 // Hub-wide auth switch (§12) — the same module the HTTP gate reads,
 // because the gate never sees an Upgrade request and this gate would
 // otherwise keep asking for a cookie the open hub no longer issues.
-const { isAuthRequired } = require('./lib/server/authGate.js');
+const { isAuthRequired, openHubKnowsHost } = require('./lib/server/authGate.js');
 function sessionValid(id) {
   // No password configured for this hub ⇒ nothing to validate. `originAllowed`
   // still guards the handshake: it is not authentication, and cross-site WS
@@ -119,6 +119,7 @@ function sessionValid(id) {
 // ServerAlive here is snappier (3 × 20s) than the AgentClient's (4 × 30s)
 // so dead WS links surface fast and the browser can reconnect.
 const { buildAgentSshArgs } = require('./lib/server/agent/sshShared.js');
+const { machineCommand } = require('./lib/server/agent/machineTransport.js');
 
 // How many bytes of trailing shell OUTPUT to replay on (re)connect (agent
 // >= 0.9.0 `tail_bytes`). 512 KB comfortably fills xterm's 10k-line
@@ -150,7 +151,8 @@ function handleShellWs(ws, shellId) {
     { ip: vpsRow.ip, sshUser: vpsRow.ssh_user, sshPort: vpsRow.ssh_port },
     { serverAliveInterval: 20, serverAliveCountMax: 3, keyPath },
   );
-  const ssh = spawn('ssh', sshArgs, { stdio: ['pipe', 'pipe', 'pipe'] });
+  const run = machineCommand(vpsRow, sshArgs, { stdio: ['pipe', 'pipe', 'pipe'] });
+  const ssh = spawn(run.file, run.args, run.options);
 
   let nextRpcId = 1;
   let stdoutBuf = '';
@@ -300,7 +302,10 @@ function handleShellWs(ws, shellId) {
 // configured public URL. Absent Origin (curl, native clients) → allowed,
 // the session cookie is still required.
 const STMT_PUBURL = db.prepare("SELECT value FROM app_settings WHERE key = 'app.public_url'");
+function publicUrl() { try { return STMT_PUBURL.get()?.value || null; } catch { return null; } }
 function originAllowed(req) {
+  // An open hub also refuses names it does not know (DNS rebinding, §12).
+  if (!isAuthRequired() && !openHubKnowsHost(req.headers.host, publicUrl())) return false;
   const origin = req.headers.origin;
   if (!origin) return true;
   let oHost;
@@ -310,7 +315,7 @@ function originAllowed(req) {
   const xfh = req.headers['x-forwarded-host'];
   if (typeof xfh === 'string') for (const h of xfh.split(',')) allowed.add(h.trim());
   try {
-    const pu = STMT_PUBURL.get()?.value;
+    const pu = publicUrl();
     if (pu) allowed.add(new URL(pu).host);
   } catch {}
   return allowed.has(oHost);

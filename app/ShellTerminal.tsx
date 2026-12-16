@@ -396,7 +396,7 @@ export default function ShellTerminal({ shellId, vpsName, cwd, onKilled, active 
     try {
       const r = await fetch(`/api/shells/${shellId}`, { method: 'DELETE' });
       if (!r.ok && r.status !== 404) {
-        if (window.confirm('kill failed (VPS unreachable?).\nForget this shell anyway? The remote bash may keep running.')) {
+        if (window.confirm('kill failed (machine unreachable?).\nForget this shell anyway? The remote bash may keep running.')) {
           await fetch(`/api/shells/${shellId}?force=1`, { method: 'DELETE' });
         } else {
           closedByUserRef.current = false;

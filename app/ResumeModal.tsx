@@ -63,7 +63,7 @@ const TURNS_MORE = 10;
 
 type Preview = { turns: number; loading: boolean; data?: HistoryPreviewResponse };
 
-const STATE_LABEL: Record<ResumeState, string> = { new: 'on VPS', archived: 'archived' };
+const STATE_LABEL: Record<ResumeState, string> = { new: 'on machine', archived: 'archived' };
 const TOOL_MARK: Record<HistoryTool['k'], string> = {
   edit: '✎', read: '≡', cmd: '$', search: '⌕', web: '↗', agent: '◇', other: '·',
 };
@@ -137,7 +137,7 @@ export default function ResumeModal({
           if (cancelled) return;
           if (!r.ok) {
             if (r.reason === 'unsupported') { await legacy(); return; }
-            setIndex((x) => ({ ...x, loading: false, error: r.error || 'could not read the history of this VPS' }));
+            setIndex((x) => ({ ...x, loading: false, error: r.error || 'could not read the history of this machine' }));
             return;
           }
           const pending = r.pending ?? 0;
@@ -338,7 +338,7 @@ export default function ResumeModal({
         <div className="l1">
           <AgentLogo kind={it.kind} size={15} title={agentKindLabel(it.kind)} />
           <span className="t" title={it.title}>{it.title}</span>
-          <span className={`rsm-st ${it.state}`}><i />{it.archivedNative ? 'archived on VPS' : STATE_LABEL[it.state]}</span>
+          <span className={`rsm-st ${it.state}`}><i />{it.archivedNative ? 'archived on machine' : STATE_LABEL[it.state]}</span>
         </div>
         <div className="q">{it.lastPrompt
           ? <><b>last</b>{it.lastPrompt}</>
@@ -385,7 +385,7 @@ export default function ResumeModal({
                 <span className="sw all" />
                 <span className="nm"><b>All projects</b><small>{q ? 'matching the search' : 'newest first'}</small></span>
                 <span className="cnt"><span>{filtered.length}</span>
-                  {filtered.some((it) => it.state === 'new') && <span className="fresh">{filtered.filter((it) => it.state === 'new').length} on VPS</span>}</span>
+                  {filtered.some((it) => it.state === 'new') && <span className="fresh">{filtered.filter((it) => it.state === 'new').length} on machine</span>}</span>
               </button>
               <div className="rsm-sep" />
               {projects.map((p) => (
@@ -393,7 +393,7 @@ export default function ResumeModal({
                         onClick={() => { setProject(p.cwd); setBranch(null); }}>
                   <span className="sw" />
                   <span className="nm"><b>{(leafCounts.get(leaf(p.cwd)) ?? 0) > 1 ? p.cwd : leaf(p.cwd)}</b><small>{p.cwd}</small></span>
-                  <span className="cnt"><span>{p.count} · {ago(p.latestMs)}</span>{p.fresh > 0 && <span className="fresh">{p.fresh} on VPS</span>}</span>
+                  <span className="cnt"><span>{p.count} · {ago(p.latestMs)}</span>{p.fresh > 0 && <span className="fresh">{p.fresh} on machine</span>}</span>
                 </button>
               ))}
               {index.loading && <div className="rsm-skel" />}
@@ -505,7 +505,7 @@ function Drawer({ it, vps, preview, canPreview, legacy, busy, error, accounts, o
         <h3>
           <AgentLogo kind={it.kind} size={16} title={agentKindLabel(it.kind)} />
           <span className="t" title={it.title}>{it.title}</span>
-          <span className={`rsm-st ${it.state}`}><i />{it.archivedNative ? 'archived on VPS' : STATE_LABEL[it.state]}</span>
+          <span className={`rsm-st ${it.state}`}><i />{it.archivedNative ? 'archived on machine' : STATE_LABEL[it.state]}</span>
         </h3>
         <dl className="rsm-grid">
           <div><dt>project</dt><dd title={it.cwd}>{it.cwd}</dd></div>
@@ -520,7 +520,7 @@ function Drawer({ it, vps, preview, canPreview, legacy, busy, error, accounts, o
       <div className="rsm-conv">
         {unusable && (
           <div className="rsm-warn">
-            {agentKindLabel(it.kind)} is {unusable} on this VPS — {fresh ? 'importing works (the transcript is read over ssh), but resuming' : 'resuming'} will fail until it is fixed.
+            {agentKindLabel(it.kind)} is {unusable} on this machine — {fresh ? 'importing works (the transcript is read over ssh), but resuming' : 'resuming'} will fail until it is fixed.
           </div>
         )}
         {first && <div className="rsm-bub u first"><small>first request</small>{first}</div>}
@@ -529,7 +529,7 @@ function Drawer({ it, vps, preview, canPreview, legacy, busy, error, accounts, o
             {preview?.loading && !data && <div className="rsm-skel" />}
             {data && !data.ok && (
               <div className="rsm-empty small">
-                {data.reason === 'missing' ? 'No transcript for this session on the VPS any more.' : data.error || 'Could not read the exchanges.'}
+                {data.reason === 'missing' ? 'No transcript for this session on the machine any more.' : data.error || 'Could not read the exchanges.'}
               </div>
             )}
             {more && (
@@ -562,7 +562,7 @@ function Drawer({ it, vps, preview, canPreview, legacy, busy, error, accounts, o
           <>
             {it.lastPrompt && it.lastPrompt !== first && <div className="rsm-bub u"><small>last prompt</small>{it.lastPrompt}</div>}
             <div className="rsm-empty small">
-              {legacy ? 'Update the agent on this VPS to see the last exchanges here.'
+              {legacy ? 'Update the agent on this machine to see the last exchanges here.'
                 : 'No transcript file to preview for this session.'}
             </div>
           </>

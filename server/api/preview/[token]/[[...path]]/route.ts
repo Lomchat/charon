@@ -98,10 +98,10 @@ async function locate(
     return { kind: 'file', size: st.size!, version: st.version ?? null };
   } catch (e: unknown) {
     if (e instanceof AgentRpcError && e.code === -32601) {
-      return { kind: 'error', response: text(501, 'Update the Charon agent on this VPS to use the live view.') };
+      return { kind: 'error', response: text(501, 'Update the Charon agent on this machine to use the live view.') };
     }
     const msg = e instanceof Error ? e.message : String(e);
-    return { kind: 'error', response: text(502, `The VPS did not answer: ${msg.slice(0, 200)}`) };
+    return { kind: 'error', response: text(502, `The machine did not answer: ${msg.slice(0, 200)}`) };
   }
 }
 
@@ -118,10 +118,10 @@ async function handle(req: Request, headOnly: boolean): Promise<Response> {
   if (rel == null) return text(404, 'Not found.');
 
   const [v] = db.select().from(vps).where(eq(vps.id, claims.vpsId)).all();
-  if (!v) return text(404, 'This VPS no longer exists.');
+  if (!v) return text(404, 'This machine no longer exists.');
   const client = getAgentClientForVpsId(v.id);
   if (!client || client.status !== 'connected') {
-    return text(503, 'The Charon agent of this VPS is not connected.');
+    return text(503, 'The Charon agent of this machine is not connected.');
   }
 
   // `href="docs/"` reaches us as `docs` (the trailing slash is redirected away, server/http/app.ts):
@@ -148,7 +148,7 @@ async function handle(req: Request, headOnly: boolean): Promise<Response> {
       r = await client.call('fs_read', { root: claims.root, path: rel, confine: true });
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
-      return text(502, `The VPS did not answer: ${msg.slice(0, 200)}`);
+      return text(502, `The machine did not answer: ${msg.slice(0, 200)}`);
     }
     if (!r.ok) return text(404, 'Not found.');
     // Grown past the cap since the stat: fall through to the stream.

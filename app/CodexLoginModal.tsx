@@ -169,7 +169,7 @@ export default function CodexLoginModal({ vps, onClose, profile }: {
             <button className="cxl-code" onClick={() => copyCode(phase.code)} title="click to copy">
               {phase.code}{copied ? <span className="cxl-copied">copied ✓</span> : null}
             </button>
-            <div className="cxl-status">⟳ waiting for you to finish signing in… (the VPS saves its own credentials)</div>
+            <div className="cxl-status">⟳ waiting for you to finish signing in… (the machine saves its own credentials)</div>
           </div>
         )}
 
@@ -183,7 +183,7 @@ export default function CodexLoginModal({ vps, onClose, profile }: {
         {vps.codexLoggedIn === 1 && phase.kind !== 'success' && (
           <div className="cxl-body">
             <button className="wiz-btn ghost" disabled={accountBusy} onClick={() => void logout()}>
-              {accountBusy ? 'signing out…' : 'Sign out Codex on this VPS'}
+              {accountBusy ? 'signing out…' : 'Sign out Codex on this machine'}
             </button>
           </div>
         )}

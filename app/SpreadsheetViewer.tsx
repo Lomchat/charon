@@ -300,17 +300,17 @@ export default function SpreadsheetViewer({ vpsId, root, path, url, name, rev, a
         )}
         {editable && (
           <button type="button" className={dirty ? 'on' : ''} disabled={!dirty || saving} onClick={requestSave}
-                  title="Save the workbook to the VPS (Ctrl+S)">{saving ? 'saving…' : dirty ? 'Save' : 'Saved'}</button>
+                  title="Save the workbook to the machine (Ctrl+S)">{saving ? 'saving…' : dirty ? 'Save' : 'Saved'}</button>
         )}
       </div>
       {err && <div className="dvm-note err">{err}</div>}
       {saveNote && <div className={`fe-note ${saveNote.kind}`}>{saveNote.text}</div>}
       {changedOnDisk && (
         <div className="fe-conflict">
-          <b>This workbook changed on the VPS while you were editing it.</b>
+          <b>This workbook changed on the machine while you were editing it.</b>
           <span>Reloading discards your edits; overwriting discards the other change.</span>
           <div className="fe-conflict-actions">
-            <button onClick={() => { setDirty(false); setChangedOnDisk(false); setLoadRev(rev); }}>reload from the VPS</button>
+            <button onClick={() => { setDirty(false); setChangedOnDisk(false); setLoadRev(rev); }}>reload from the machine</button>
             <button className="danger" onClick={() => { setWarned(true); void save(true); }}>overwrite with my version</button>
             <button onClick={() => setChangedOnDisk(false)}>keep editing</button>
           </div>

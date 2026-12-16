@@ -23,7 +23,7 @@ export async function saveBytes(
     if (expectedVersion) {
       const st = await api.statFsFile(vpsId, root, path);
       if (st.ok && st.exists !== false && st.version && st.version !== expectedVersion) {
-        return { ok: false, reason: 'stale', error: 'the file changed on the VPS since it was opened' };
+        return { ok: false, reason: 'stale', error: 'the file changed on the machine since it was opened' };
       }
     }
     const begun = await api.fsUpload(vpsId, { op: 'begin', root, path, size: bytes.length, overwrite: true });
@@ -38,7 +38,7 @@ export async function saveBytes(
         if (!last.ok) return { ok: false, reason: 'error', error: last.error ?? 'the write failed' };
         offset += chunk.length;
       }
-      if (!last.done) return { ok: false, reason: 'error', error: 'the VPS did not confirm the write' };
+      if (!last.done) return { ok: false, reason: 'error', error: 'the machine did not confirm the write' };
     }
     const after = await api.statFsFile(vpsId, root, path);
     return { ok: true, version: after.ok ? after.version ?? null : null };

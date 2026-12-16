@@ -222,7 +222,7 @@ export async function importCodexRolloutMessages(
   const r = await sshExec(vps, cmd, { stdin: PARSE_PY, timeoutMs: 60_000 });
   if (!r.ok) {
     if (r.stderr.includes('ROLLOUT_NOT_FOUND')) {
-      return { ok: false, messages: [], error: 'Codex rollout file not found on the VPS' };
+      return { ok: false, messages: [], error: 'Codex rollout file not found on the machine' };
     }
     return { ok: false, messages: [], error: r.stderr.slice(-300) || `exit ${r.code}` };
   }

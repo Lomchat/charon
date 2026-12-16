@@ -107,7 +107,9 @@ export function diagnoseVps(
   // 'ok'/'missing' both PROVE ssh works (the remote command ran). 'error' is
   // ssh-level only when the classified code says so; a daemon-down error also
   // proves ssh works.
-  if (status === 'ok' || status === 'missing' || (status === 'error' && code === 'daemon-down')) {
+  if (v.transport === 'local') {
+    axes.push({ key: 'ssh', state: 'ok', label: 'local ✓', detail: 'Charon runs on this computer: no SSH' });
+  } else if (status === 'ok' || status === 'missing' || (status === 'error' && code === 'daemon-down')) {
     axes.push({ key: 'ssh', state: 'ok', label: 'ssh ✓', detail: 'SSH reachable' });
   } else if (status === 'error' && code === 'ssh-auth') {
     axes.push({
@@ -120,7 +122,7 @@ export function diagnoseVps(
     // reinstall): no button would be honest, retrying cannot change the key.
     axes.push({
       key: 'ssh', state: 'err', label: 'host key ✗',
-      detail: 'This VPS now presents a DIFFERENT SSH host key than the one Charon trusts — the server was reinstalled, '
+      detail: 'This machine now presents a DIFFERENT SSH host key than the one Charon trusts — the server was reinstalled, '
         + 'or the connection is intercepted. If you reinstalled it, remove its line from ~/.ssh/charon_known_hosts on the hub, '
         + `then retry${errSuffix}${lastContactSuffix(v)}`,
       fixes: [{ action: 'refresh', label: '↻ retry', title: 'retry once the host key has been checked and reset', primary: true }],
@@ -128,7 +130,7 @@ export function diagnoseVps(
   } else if (status === 'error' && code === 'ssh-unreachable') {
     axes.push({
       key: 'ssh', state: 'err', label: 'ssh ✗',
-      detail: `VPS unreachable over SSH (down / network / firewall)${errSuffix}${lastContactSuffix(v)}`,
+      detail: `machine unreachable over SSH (down / network / firewall)${errSuffix}${lastContactSuffix(v)}`,
       fixes: [{ action: 'refresh', label: '↻ retry', title: 'retry the SSH connection', primary: true }],
     });
   } else if (status === 'error') {
@@ -174,8 +176,8 @@ export function diagnoseVps(
   } else if (status === 'missing') {
     axes.push({
       key: 'agent', state: 'err', label: 'no agent',
-      detail: 'SSH works but charon-agent is not deployed on this VPS',
-      fixes: [{ action: 'install', label: '▸ install agent', title: 'bootstrap the VPS (python + venv + agent + service)', primary: true }],
+      detail: 'charon-agent is not installed on this machine',
+      fixes: [{ action: 'install', label: '▸ install agent', title: 'bootstrap the machine (python + venv + agent + service)', primary: true }],
     });
   } else if (status === 'error' && code === 'daemon-down') {
     axes.push({
@@ -197,10 +199,10 @@ export function diagnoseVps(
   } else {
     axes.push({
       key: 'agent', state: 'unk', label: 'agent ?',
-      detail: 'never checked on this VPS',
+      detail: 'never checked on this machine',
       fixes: [
         { action: 'refresh', label: '✓ check', title: 'try to reach the agent now', primary: false },
-        { action: 'install', label: '▸ install agent', title: 'bootstrap the VPS (python + venv + agent + service)', primary: true },
+        { action: 'install', label: '▸ install agent', title: 'bootstrap the machine (python + venv + agent + service)', primary: true },
       ],
     });
   }
@@ -285,7 +287,7 @@ export function agentAvailability(v: Vps): { ok: boolean; reason: string; fix?: 
   const reasons: Record<string, string> = {
     'ssh-auth': 'SSH key refused',
     'ssh-hostkey': 'SSH host key changed',
-    'ssh-unreachable': 'VPS unreachable (SSH)',
+    'ssh-unreachable': 'machine unreachable (SSH)',
     'daemon-down': 'agent stopped',
   };
   const reason =
@@ -377,7 +379,7 @@ export function backendAvailability(
       fix: { action: b.login.action, label: b.login.label, title: b.login.title },
     };
   }
-  return { ok: true, reason: `new ${d.label} agent on this VPS` };
+  return { ok: true, reason: `new ${d.label} agent on this machine` };
 }
 
 // ── Chips renderer (shared look between DataModal / wizard) ──────────────────

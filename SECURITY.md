@@ -52,6 +52,11 @@ reverse proxy** (or on `localhost` only). The threat model assumes:
   choice for a hub whose port is already private, and it moves the entire
   authorization boundary onto the network: reaching the port then means root
   SSH on every managed VPS. Reports that an open hub is open are out of scope.
+  A web page reaching it through the operator's browser is in scope: an open
+  hub refuses cross-origin writes and host names it does not know.
+- On a personal computer (`install.sh`) the hub listens on loopback and runs,
+  like its agent, as the user who installed it. `charon` signs the browser in
+  with a link made from the hub's own secret, valid two minutes and once.
 - The host's filesystem is trusted. Two things are hardened against a
   stolen DB copy: secret settings (Telegram bot token, Anthropic API key,
   VAPID private key) are stored as AES-256-GCM `enc:v1:` blobs keyed by

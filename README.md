@@ -7,31 +7,64 @@
 [![Vite](https://img.shields.io/badge/Vite-7-646CFF?logo=vite)](https://vite.dev) [![Hono](https://img.shields.io/badge/Hono-4-E36002?logo=hono)](https://hono.dev)
 
 > **One browser tab to run AI coding sessions — and read, edit, commit and
-> ship what they write — across all your remote servers.** Charon is a
-> self-hosted hub with three halves:
+> ship what they write — on your own computer and across all your servers.**
+> Charon is a self-hosted hub with three halves:
 >
 > 1. **A coding-agent hub** — [Claude Code](https://docs.claude.com/en/docs/claude-code)
 >    ([Agent SDK](https://docs.claude.com/en/docs/claude-code/sdk)),
 >    [OpenAI Codex](https://github.com/openai/codex), Google Antigravity and
->    Cursor sessions side by side on any SSH-reachable VPS.
-> 2. **A small IDE over SSH** — tabs, a file explorer, a conflict-safe editor,
+>    Cursor sessions side by side, here or on any SSH-reachable server.
+> 2. **A small IDE** — tabs, a file explorer, a conflict-safe editor,
 >    language servers and source control.
 > 3. **A persistent shell manager** — xterm.js terminals that survive hub,
 >    agent and browser restarts.
 
-Sessions, file access and shells live in one daemon (`charon-agent`) per VPS,
-so they keep running when your laptop sleeps, your network drops or you restart
-the hub. Charon is only the control plane.
+Sessions, file access and shells live in one daemon (`charon-agent`) per
+machine, so they keep running when you close the browser, your network drops or
+you restart the hub — and, on a server, when your laptop sleeps. Charon is only
+the control plane.
+
+## Install
+
+**Linux or macOS**
+
+```bash
+curl -fsSL https://github.com/Lomchat/charon/releases/latest/download/install.sh | sh
+```
+
+**Windows** (PowerShell; runs inside WSL2 and installs it if needed)
+
+```powershell
+irm https://github.com/Lomchat/charon/releases/latest/download/install.ps1 | iex
+```
+
+Nothing to prepare: no Node, Python, compiler or administrator rights. Charon
+opens in your browser, signed in, with **this computer** as its first machine.
+Sign in to Claude, Codex, Antigravity or Cursor from there, and add servers
+whenever you want ([over SSH](#adding-a-server)).
+
+| | |
+| --- | --- |
+| `charon` | open it (so does the Charon icon in your applications) |
+| `charon status` · `stop` · `start` · `logs` | the service; it starts with your session |
+| `charon update` | the latest release, undone by itself if it does not start |
+| `charon password` | to sign in from another device |
+| `charon uninstall` | keeps your data; `--purge` removes it too |
+
+Needs macOS 13.5+, Windows 10 2004+ (WSL2), or a Linux with glibc 2.33+ (Ubuntu
+22.04, Debian 12, RHEL 9…), on x64 or ARM. Everything is in
+`~/.local/share/charon` and `~/.charon`; the hub listens on `127.0.0.1` only.
+For a server, Docker or Alpine, see [Run it on a server](#run-it-on-a-server).
 
 ![Charon desktop dashboard — sidebar of VPS with Claude and Codex sessions, a tab bar, a demo conversation with model, effort and account-usage controls, the file explorer and a permission request](./docs/img/dashboard.png)
 
 ```
-┌───────────────┐  HTTPS/SSE   ┌────────────────────────┐  SSH (1 per VPS)  ┌──────────────────────┐
-│   Browser     │ ◄──────────► │  Charon (Hono + Vite)  │ ◄───────────────► │  charon-agent (VPS)  │
-│  sessions +   │  SSE / POST  │  - 1 SSH per VPS       │  exec: pyz        │  - asyncio Unix sock │
-│  files +      │              │  - JSON-RPC multiplex  │  --connect proxy  │  - N SDK sessions    │
-│  shells       │              │  - SQLite (charon.db)  │  stdio↔socket     │  - files · git       │
-│  (1 tab)      │              │                        │                   │  - detached shells   │
+┌───────────────┐  HTTPS/SSE   ┌────────────────────────┐  one link each    ┌──────────────────────┐
+│   Browser     │ ◄──────────► │  Charon (Hono + Vite)  │ ◄───────────────► │  charon-agent        │
+│  sessions +   │  SSE / POST  │  - this computer:      │  exec: pyz        │  (one per machine)   │
+│  files +      │              │    direct; others: SSH │  --connect proxy  │  - Unix socket       │
+│  shells       │              │  - JSON-RPC multiplex  │  stdio↔socket     │  - SDK sessions      │
+│  (1 tab)      │              │  - SQLite (charon.db)  │                   │  - files·git·shells  │
 └───────────────┘              └────────────────────────┘                   └──────────────────────┘
 ```
 
@@ -287,26 +320,31 @@ fails CI if a theme misses a token or a stylesheet hard-codes a colour.
 
 ---
 
-## Requirements
+## Run it on a server
 
-**Hub:** Node.js ≥ 24, `openssl`, an `ssh` client, and a C/C++ toolchain
-(`build-essential` on Debian/Ubuntu): SQLite is bundled (`better-sqlite3`), which
-has no prebuilt binary for Node 24 and compiles during `npm ci`. The Docker image
-brings its own.
+For a hub that stays up, reachable from every device. On your own computer, the
+[installer](#install) does all of this.
 
-**Each VPS:** SSH **by key**, Python ≥ 3.10, and `git` for source control. The
+### Requirements
+
+**Hub:** Node.js ≥ 24, `openssl` and an `ssh` client. SQLite is bundled
+(`better-sqlite3`), ready-made for Linux (glibc 2.33+ or musl), macOS and
+Windows.
+
+**Each server:** SSH **by key**, Python ≥ 3.10, and `git` for source control. The
 bootstrap installer handles the rest on Ubuntu/Debian (apt), Fedora/RHEL (dnf),
 Alpine (apk) and Arch (pacman): a venv with `claude-agent-sdk` and
 `openai-codex` (plus `cursor-sdk` / the `agy` CLI when Cursor / Antigravity is
 enabled), the `claude` CLI for
-sign-in, and the agent. A failed backend install is reported without aborting
-the others. Sign in only to the backends you use. Other distros are untested;
-macOS/Windows/\*BSD VPSes are unsupported.
+sign-in, and the agent. Without Python ≥ 3.10 or the right to install it, Charon
+brings its own into `~/.charon/python`. A failed backend install is reported
+without aborting the others. Sign in only to the backends you use. macOS and
+Windows machines are supported as the computer Charon runs on, not over SSH.
 
-The agent is deployed and updated by Charon. A VPS running an older agent says
+The agent is deployed and updated by Charon. A machine running an older agent says
 so where a newer feature would be, instead of failing.
 
-## Quickstart
+### Quickstart
 
 ```bash
 git clone https://github.com/Lomchat/charon.git
@@ -353,9 +391,13 @@ A key mounted **read-only** from elsewhere needs `sudo chown 1001:1001 <key> &&
 chmod 600 <key>`; a key with a **non-standard name** needs **Settings → SSH key**
 set to `/home/charon/.ssh/<name>`. Both cases warn in `docker compose logs`.
 
-### Adding your first VPS
+### Adding a server
 
-1. Sidebar → **＋ Agent**: name, IP, SSH user, port, default path.
+The computer the hub runs on needs no SSH: **Machines & paths → + this
+computer**. If you added it over SSH before, its card offers **use without
+SSH**; sessions, shells and logins stay as they are. For any other machine:
+
+1. **Machines & paths → + machine**: name, IP, SSH user, port, default path.
 2. Click **install**. Choose which Claude settings files sessions read
    ([details](#which-settings-files-claude-sessions-load); the default is fine).
    The panel streams each phase (OS, Python, SDKs, CLI, agent, service, ping —
@@ -364,7 +406,7 @@ set to `/home/charon/.ssh/<name>`. Both cases warn in `docker compose logs`.
 3. Sign in per backend, no terminal: **claude login** shows an OAuth URL (approve,
    paste the code back); **codex login** shows a ChatGPT device code; Cursor
    opens a link. Logins are per VPS.
-4. On the VPS row (or tab bar), **＋** launches a session — pick a working
+4. On the machine's row (or tab bar), **＋** launches a session — pick a working
    directory and send a prompt — or **＋ Shell** opens a terminal.
 
 ### Behind a reverse proxy (production)
@@ -456,6 +498,9 @@ model-catalogue refresh. Without it both show an explicit message.
 | `VAPID_SUBJECT` | no | Web Push identity (`mailto:`/`https:`), overridable in Settings. |
 | `CHARON_INSTANCE` | no | Only when **two** hubs share a VPS: names this hub's agent instance (`~/.charon-<id>`). |
 | `CHARON_AUTH_REQUIRED` | no | `false`/`0`/`no`/`off` disables login entirely (see below); anything else keeps it. |
+| `CHARON_ALLOWED_HOSTS` | no | Comma list. Only with authentication off: the domain names this hub answers to (see below). |
+| `CHARON_LOCAL_MACHINE` | no | `false` hides "this computer"; `true` offers it where Charon would not (a container). |
+| `CHARON_SESSION_DAYS` | no | How long a browser stays signed in without use, 1 to 365. Default 1. |
 | `CHARON_CLAUDE_SETTING_SOURCES` | no | Initial fleet [settings scope](#which-settings-files-claude-sessions-load) (`user,project,local` or `none`), **applied only on a fresh database**. Default `project`. |
 
 ## Architecture
@@ -468,8 +513,8 @@ contributor map: [`CONTRIBUTING.md`](./CONTRIBUTING.md).
 - **`charon-agent`**: a stdlib-only Python zipapp at `~/.charon/charon-agent.pyz`
   on each VPS. It listens on a Unix socket and hosts the provider sessions,
   `charon_peer`, detached shell holders and bounded file/search/Git/LSP services.
-- **Transport**: one long-lived SSH per VPS running `charon-agent.pyz --connect`
-  (stdio ↔ socket). Everything is multiplexed over it — no second connection,
+- **Transport**: one long-lived link per machine running `charon-agent.pyz --connect`
+  (stdio ↔ socket), over SSH, or directly on the hub's own computer. Everything is multiplexed over it — no second connection,
   no agent port.
 - **Replay**: every agent event is appended to a durable per-session log with a
   monotonic `seq`; on reconnect the hub replays exactly what it missed, and gaps
@@ -515,6 +560,12 @@ on every VPS to anyone who can reach it. The CSRF origin check stays on. There
 is no in-app toggle, the password is never editable from the UI, and every boot
 logs a warning while the hub is open.
 
+An open hub answers only to addresses no public website can take: `localhost`,
+IP addresses, one-word and `.local`/`.lan`/`.internal` names, the public URL of
+its settings. Otherwise a web page whose domain points at `127.0.0.1` could
+drive it through your browser. Reached under another domain, add it to
+`CHARON_ALLOWED_HOSTS`.
+
 ### The committed agent `.pyz`
 
 `agent/dist/charon-agent.pyz` is committed because Charon pipes it to each VPS.
@@ -526,13 +577,14 @@ After any change under `agent/charon_agent/`, bump `__version__` and run
 | Symptom | Fix |
 | --- | --- |
 | `Cannot find module './dist/server/index.cjs'` | No build yet: `npm run build`. |
-| Red dot next to a VPS | Agent not installed/reachable; the health chips name the broken axis and offer the fix. |
+| Red dot next to a machine | Agent not installed/reachable; the health chips name the broken axis and offer the fix. |
 | "Agent out of date" / "update the agent" | Click **Update agent** (or let auto-update run while the VPS is quiet). |
 | Explorer / git panel: "the agent is not connected" | SSH is down; the health chips give the reason. It reloads when the box returns. |
 | Saving says the file changed on the VPS | Someone wrote it after you opened it. Reload or overwrite — explicitly. |
 | Shell stuck "reconnecting…" behind a proxy | The proxy doesn't forward the WebSocket `Upgrade`; check the `map $http_upgrade` block above. |
 | Docker: port refuses connections but the container is *healthy* | `HOST` was set to loopback inside the container; don't set it — compose pins `0.0.0.0`. |
 | Docker: every VPS fails, or `SQLITE_CANTOPEN` | Wrong owner on a bind mount; for a read-only key, `sudo chown 1001:1001 <key> && chmod 600 <key>`. `docker compose logs` names the file. |
+| "this Charon has no password, so it only answers to names it knows" | Add that name to `CHARON_ALLOWED_HOSTS` in `.env` and restart. |
 | Session stuck on "thinking" | **Force stop** (resumable). |
 | Codex: *"already has an active writer"* | Two agent daemons on the box — **Update agent**. |
 | `ensurepip is not available` during install | Missing `python3-venv`; auto-installed on apt/dnf — open an issue for other distros. |
@@ -557,12 +609,12 @@ node scripts/compact-thinking.mjs --db data/charon.db --offline --vacuum
 ## Non-goals
 
 - Multi-user, RBAC, SSO — single-user by design.
-- VPS provisioning — VPSes must already exist and accept SSH keys.
+- Server provisioning — they must already exist and accept SSH keys.
 - Replacing a desktop IDE — no debugger, extensions or multi-file
   search-and-replace UI.
 - An exhaustive git client — interactive rebase, force operations and conflict
   resolution belong in the shell.
-- Windows / \*BSD / macOS VPS targets; a cloud-hosted version.
+- \*BSD; Windows outside WSL2; macOS over SSH; a cloud-hosted version.
 
 ## Contributing
 

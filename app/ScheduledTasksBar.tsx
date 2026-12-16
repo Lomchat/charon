@@ -87,7 +87,7 @@ function ScheduledTasksBarImpl({ state, sessionStatus }: {
             </strong>
           )}
           <span title={`cron: ${t.schedule}`}>
-            {describeSchedule(t.schedule, t.recurring)}{otherZone ? ` (VPS time${tz?.name ? `, ${tz.name}` : ''})` : ''}
+            {describeSchedule(t.schedule, t.recurring)}{otherZone ? ` (machine time${tz?.name ? `, ${tz.name}` : ''})` : ''}
           </span>
         </div>
         <div className="tm-meta">
@@ -131,7 +131,7 @@ function ScheduledTasksBarImpl({ state, sessionStatus }: {
           title="Scheduled tasks"
           subtitle={<>
             {plural(sorted.length, 'prompt')} this session will send itself
-            {otherZone && ` · schedules in VPS time${tz?.name ? ` (${tz.name})` : ''}, times below in yours`}
+            {otherZone && ` · schedules in machine time${tz?.name ? ` (${tz.name})` : ''}, times below in yours`}
           </>}
           onClose={close}
           foot={<>

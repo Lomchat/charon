@@ -409,11 +409,11 @@ export function fileStatusLabel(status: string): { label: string; cls: string } 
 export function gitReasonHint(reason: string | undefined, root?: string | null): string | null {
   switch (reason) {
     case 'identity':
-      return 'git has no author on this VPS — run: git config --global user.name "…" && git config --global user.email "…"';
+      return 'git has no author on this machine — run: git config --global user.name "…" && git config --global user.email "…"';
     case 'ownership':
       return `this repo is owned by another user — run: git config --global --add safe.directory ${root ?? '<repo>'}`;
     case 'auth':
-      return 'no credentials for the remote on this VPS — add a deploy key or a credential helper';
+      return 'no credentials for the remote on this machine — add a deploy key or a credential helper';
     case 'no_remote':
       return 'this repository has no remote to push to';
     case 'rejected':
@@ -421,13 +421,13 @@ export function gitReasonHint(reason: string | undefined, root?: string | null):
     case 'conflict':
       return 'rebase conflict — resolve it in a shell or ask an agent to';
     case 'unsupported':
-      return 'this VPS runs an agent older than 0.24.0 — update the agent from the sidebar';
+      return 'this machine runs an agent older than 0.24.0 — update the agent from the sidebar';
     case 'offline':
       return 'the agent is not connected';
     case 'no_git':
-      return 'git is not installed on this VPS';
+      return 'git is not installed on this machine';
     case 'timeout':
-      return 'the VPS took too long to answer';
+      return 'the machine took too long to answer';
     default:
       return null;
   }

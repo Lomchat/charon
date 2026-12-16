@@ -84,7 +84,7 @@ export async function queueEndpoint(id: string, endpoint: StoredEndpoint | null,
   // Feature discovery before writing anything: old agents must never ignore a route.
   const capability = await getAgentClientForVpsId(row.vpsId).call<{ capabilities?: string[] }>('endpoint_probe', { action: 'capability' });
   if (effort !== undefined) {
-    if (!capability.capabilities?.includes('endpoint_parameters')) throw new Error('Update the agent on this VPS to configure endpoint parameters.');
+    if (!capability.capabilities?.includes('endpoint_parameters')) throw new Error('Update the agent on this machine to configure endpoint parameters.');
     if (!endpoint || !validEndpointEffort(endpoint, row.kind, endpoint.model, effort)) throw new Error('These parameters are not supported by this endpoint model.');
   }
   if (inflight.has(id)) await inflight.get(id);
@@ -120,7 +120,7 @@ export async function endpointWithoutAccount(vpsId: string, kind: string): Promi
   } catch (e) {
     // An agent predating endpoints answers the capability probe -32601.
     if (/unknown method|no such method|method not found|-32601/i.test((e as Error).message)) {
-      throw new Error('Update the agent on this VPS to use custom endpoints.');
+      throw new Error('Update the agent on this machine to use custom endpoints.');
     }
     throw e;
   }
@@ -135,7 +135,7 @@ export async function endpointForNewSession(vpsId: string, kind: string, savedId
   endpoint = { ...endpoint, checks: { ...endpoint.checks, ...(check ? { [kind]: check } : {}) } };
   const capability = await getAgentClientForVpsId(vpsId).call<{ capabilities?: string[] }>('endpoint_probe', { action: 'capability' });
   if (effort) {
-    if (!capability.capabilities?.includes('endpoint_parameters')) throw new Error('Update the agent on this VPS to configure endpoint parameters.');
+    if (!capability.capabilities?.includes('endpoint_parameters')) throw new Error('Update the agent on this machine to configure endpoint parameters.');
     if (!validEndpointEffort(endpoint, kind, endpoint.model, effort)) throw new Error('These parameters are not supported by this endpoint model.');
   }
   return endpoint;

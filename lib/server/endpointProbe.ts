@@ -39,7 +39,7 @@ export async function probeEndpoint(endpoint: StoredEndpoint, engine: EndpointEn
   // Older probes always guessed /v1/models, even for a tools-only test.
   const capability = await client.call<{ capabilities?: string[] }>('endpoint_probe', { action: 'capability' });
   if (!capability.capabilities?.includes('endpoint_discovery')) {
-    throw new Error('Update the agent on this VPS to test endpoints or load models without automatic discovery requests.');
+    throw new Error('Update the agent on this machine to test endpoints or load models without automatic discovery requests.');
   }
   const result = await client.call<ProbeResult>('endpoint_probe', {
     engine, action, endpoint: { ...endpoint, secret: undefined, token: endpointToken(endpoint) },

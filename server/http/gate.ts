@@ -1,5 +1,5 @@
 import 'server-only';
-import { isAuthRequired } from '@/lib/server/authGate.js';
+import { isAuthRequired, openHubKnowsHost } from '@/lib/server/authGate.js';
 import { apiTokenMatches, apiTokenRouteAllowed, isBearerAttempt } from '@/lib/server/apiToken';
 import { getSession, SESSION_COOKIE, SESSION_TTL_MS, touchSession } from '@/lib/server/auth';
 import { getSetting } from '@/lib/server/hub/settings';
@@ -16,7 +16,8 @@ import { readCookie } from '@/lib/server/requestContext';
 //      a fall-through to the cookie;
 //   3. cookie-authenticated API mutations must come from our own origin when
 //      they carry an Origin (CSRF) — still on with authentication off;
-//   4. auth off (`CHARON_AUTH_REQUIRED=false`) ⇒ pass;
+//   4. auth off (`CHARON_AUTH_REQUIRED=false`) ⇒ pass, under a name this hub
+//      knows (DNS rebinding, authGate.js § openHubKnowsHost);
 //   5. a valid session cookie passes and is re-sent (sliding TTL, the DB row
 //      refreshed at most every 30 min); else API → 401, page → /login?next=.
 
@@ -32,14 +33,22 @@ export type GateResult =
 const under = (pathname: string, p: string) => pathname === p || pathname.startsWith(p + '/');
 const MUTATING = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
 
+/** Opened directly on this computer (`http://127.0.0.1:…`, no proxy): there is
+ *  no HTTPS to insist on, and Safari drops a Secure cookie there. */
+function isDirectLoopback(req: Request): boolean {
+  const h = req.headers;
+  return /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(h.get('host') ?? '')
+    && !['x-forwarded-proto', 'x-forwarded-for', 'x-forwarded-host', 'x-real-ip', 'forwarded', 'via'].some((k) => h.has(k));
+}
+
 /** The session cookie as the hub sets it (create, refresh). */
-export function sessionCookie(token: string, maxAgeSecs = TTL_SECS): string {
+export function sessionCookie(req: Request, token: string, maxAgeSecs = TTL_SECS): string {
   const parts = [
     `${SESSION_COOKIE}=${encodeURIComponent(token)}`, 'Path=/', `Max-Age=${maxAgeSecs}`,
     'HttpOnly', 'SameSite=Lax',
   ];
   // Over HTTPS only in production; local dev serves plain http://127.0.0.1.
-  if (process.env.NODE_ENV === 'production') parts.push('Secure');
+  if (process.env.NODE_ENV === 'production' && !isDirectLoopback(req)) parts.push('Secure');
   return parts.join('; ');
 }
 
@@ -102,7 +111,19 @@ export async function gate(req: Request): Promise<GateResult> {
     return { pass: false, response: new Response('cross-origin request rejected', { status: 403 }) };
   }
 
-  if (!isAuthRequired()) return { pass: true, setCookie: null };
+  if (!isAuthRequired()) {
+    let publicUrl: string | null = null;
+    try { publicUrl = getSetting('app.public_url') || null; } catch { /* none */ }
+    const host = req.headers.get('host');
+    if (openHubKnowsHost(host, publicUrl)) return { pass: true, setCookie: null };
+    const name = (host ?? '').replace(/:\d+$/, '').replace(/[^\w.-]/g, '');
+    return {
+      pass: false,
+      response: new Response(`This Charon has no password, so it only answers to names it knows.\n\n`
+        + `If "${name}" is yours, add CHARON_ALLOWED_HOSTS=${name} to its .env and restart it.\n`,
+      { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }),
+    };
+  }
 
   const sid = readCookie(req.headers.get('cookie'), SESSION_COOKIE);
   if (sid) {
@@ -110,7 +131,7 @@ export async function gate(req: Request): Promise<GateResult> {
     if (session) {
       const remaining = session.expiresAt - Math.floor(Date.now() / 1000);
       if (remaining < TTL_SECS - REFRESH_AFTER_SECS) await touchSession(sid);
-      return { pass: true, setCookie: sessionCookie(sid) };
+      return { pass: true, setCookie: sessionCookie(req, sid) };
     }
   }
   if (isApi) return { pass: false, response: new Response('unauthorized', { status: 401 }) };

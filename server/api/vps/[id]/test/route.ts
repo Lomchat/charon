@@ -4,6 +4,7 @@ import { db, vps } from '@/lib/db';
 import { requireApiSession } from '@/lib/server/session';
 import { sshKeyArgs } from '@/lib/server/hub/sshExec';
 import { KNOWN_HOSTS_PATH } from '@/lib/server/agent/sshShared.js';
+import { isLocalMachine } from '@/lib/server/agent/machineTransport.js';
 
 function testSsh(user: string, host: string, port: number): Promise<{ ok: boolean; error?: string }> {
   return new Promise((resolve) => {
@@ -50,6 +51,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   const { id } = await params;
   const [v] = db.select().from(vps).where(eq(vps.id, id)).all();
   if (!v) return Response.json({ ok: false, error: 'vps not found' }, { status: 404 });
+  if (isLocalMachine(v)) return Response.json({ ok: true });
   const result = await testSsh(v.sshUser, v.ip, v.sshPort);
   return Response.json(result);
 }

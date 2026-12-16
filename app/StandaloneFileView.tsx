@@ -78,13 +78,13 @@ export default function StandaloneFileView({ vpsId, root, path, code = false, li
       try {
         const s = await api.statFsFile(vpsId, root, path);
         if (!alive || !s.ok) return;
-        if (s.exists === false) { setNote('this file was deleted on the VPS'); return; }
+        if (s.exists === false) { setNote('this file was deleted on the machine'); return; }
         if (s.size != null && !needsText) setSize(s.size);
         if (!s.version) return;
         if (versionRef.current == null) { versionRef.current = s.version; return; }
         if (s.version === versionRef.current) return;
         versionRef.current = s.version;
-        setNote('reloaded — the file changed on the VPS');
+        setNote('reloaded — the file changed on the machine');
         if (bytesKind) setRev((n) => n + 1);
         else if (needsText) await load();
       } catch {

@@ -40,8 +40,8 @@ export function formatUpdateSummary(input: {
   if (updated.length === 0 && failed.length === 0) return '';
   const considered = updated.length + failed.length + busy.length;
   const count = considered > updated.length
-    ? `${updated.length}/${considered} VPS`
-    : `${updated.length} VPS`;
+    ? `${updated.length}/${considered} machines`
+    : `${updated.length} machines`;
   const lines: string[] = [`🔄 ${head(targets)} → ${count}`];
   if (updated.length) {
     lines.push(`✓ ${names(updated.map((u) => (u.detail ? `${u.name} (${u.detail})` : u.name)))}`);
@@ -74,7 +74,7 @@ export function formatUpdateAnnouncement(input: {
   }
   const lines = [`⬆ ${head(targets)} available — auto-update is OFF`];
   for (const [reason, list] of groups) lines.push(`${reason} · ${names(list)}`);
-  lines.push(`Update from the sidebar button (${behind.length} VPS).`);
+  lines.push(`Update from the sidebar button (${behind.length} machines).`);
   return lines.join('\n');
 }
 

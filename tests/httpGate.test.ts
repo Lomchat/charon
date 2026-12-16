@@ -50,6 +50,7 @@ beforeAll(async () => {
 afterEach(() => {
   delete process.env.CHARON_AUTH_REQUIRED;
   delete process.env.CHARON_API_TOKEN;
+  delete process.env.CHARON_ALLOWED_HOSTS;
 });
 
 describe('HTTP gate', () => {
@@ -84,6 +85,7 @@ describe('HTTP gate', () => {
     if (!foreign.pass) expect(foreign.response.status).toBe(403);
     expect((await gate.gate(req('/api/settings', { method: 'POST', headers: { cookie, origin: `https://${H}` } }))).pass).toBe(true);
     process.env.CHARON_AUTH_REQUIRED = 'false';
+    process.env.CHARON_ALLOWED_HOSTS = H;
     expect((await gate.gate(req('/api/settings'))).pass).toBe(true);
     expect((await gate.gate(req('/api/settings', { method: 'POST', headers: { origin: 'https://evil.example' } }))).pass).toBe(false);
   });
@@ -124,5 +126,39 @@ describe('client build files', () => {
     expect(get('..%2F..%2Fetc%2Fpasswd')).toBeNull();
     expect(get('../a.js')).toBeNull();
     expect(get('%00')).toBeNull();
+  });
+});
+
+describe('a hub without a password (DNS rebinding)', () => {
+  const open = (host: string, extra: Record<string, string> = {}) =>
+    gate.gate(new Request(`http://${host}/api/settings`, { method: 'POST', headers: { host, origin: `http://${host}`, ...extra } }));
+
+  it('answers on private names and the configured ones, never on a stranger\'s domain', async () => {
+    process.env.CHARON_AUTH_REQUIRED = 'false';
+    for (const host of ['127.0.0.1:10556', 'localhost:10556', '[::1]:10556', '192.168.1.4', 'nas', 'box.local']) {
+      expect((await open(host)).pass, host).toBe(true);
+    }
+    expect((await open('evil.example:10556')).pass).toBe(false);
+    // A page on that domain may send any header of its own: none of them counts.
+    expect((await open('evil.example:10556', { 'x-forwarded-host': '127.0.0.1:10556' })).pass).toBe(false);
+    process.env.CHARON_ALLOWED_HOSTS = 'charon.example.com';
+    expect((await open('charon.example.com')).pass).toBe(true);
+  });
+});
+
+describe('one-time sign-in link', () => {
+  it('signs in once; a replay, a forgery and an expired link land on the form', async () => {
+    const { mintLoginLink } = await import('@/lib/server/loginLink.js');
+    const open = (t: string) => login.loginLink(req(`/login/link?t=${t}`));
+    const link = mintLoginLink(process.env.SESSION_SECRET!);
+    const first = await open(link);
+    expect(first.headers.get('location')).toBe('/');
+    const set = first.headers.get('set-cookie')!.split(';')[0];
+    expect((await gate.gate(req('/api/settings', { headers: { cookie: set } }))).pass).toBe(true);
+    for (const t of [link, mintLoginLink('another-secret'), mintLoginLink(process.env.SESSION_SECRET!, Math.floor(Date.now() / 1000) - 600), '']) {
+      const res = await open(t);
+      expect(res.headers.get('location')).toBe('/login');
+      expect(res.headers.get('set-cookie')).toBeNull();
+    }
   });
 });

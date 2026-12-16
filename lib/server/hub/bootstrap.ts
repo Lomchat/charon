@@ -20,6 +20,7 @@ import {
   AGENT_PKILL_PATTERN,
   AGENT_DIR_SYSTEMD,
   INSTANCE,
+  MANAGED_PY_HOME,
   REMOTE_AGENT_PATH,
   SHARED_VENV_HOME,
   SHARED_VENV_PY_HOME,
@@ -28,6 +29,13 @@ import {
   agentHomeEnvPrefix,
   systemdEnvironmentLine,
 } from '@/lib/server/agent/agentPaths.js';
+import { isLocalMachine } from '@/lib/server/agent/machineTransport.js';
+import { MANAGED_PYTHON_FN } from './managedPython';
+import { macEnsureRunningScript, macRestartScript } from './macService';
+
+/** The Mac the hub runs on (§14.139): launchd instead of systemd, and always
+ *  Charon's own Python (the system `python3` is 3.9, or opens an Xcode dialog). */
+const isMac = (vps: Vps) => isLocalMachine(vps) && process.platform === 'darwin';
 
 // ── Event types (consumed by InstallSessionView via the ring buffer of
 // installSession.ts) ────────────────────────────────────────────────────────
@@ -46,8 +54,6 @@ export type BootstrapPhase =
   | 'install_agent'      // drops the .pyz
   | 'install_service'    // systemd-user unit (or fallback)
   | 'ping_agent'         // tests that the daemon responds
-  | 'check_login'        // claude/codex login probe — SILENT since 0.82.0:
-                         //   it persists the flags, it no longer yields events
   | 'done';
 
 export type BootstrapStatus = 'running' | 'ok' | 'error' | 'warn';
@@ -80,10 +86,13 @@ const AGENT_RESTART_TIMEOUT_MS = 120_000;
 // unit) is per-instance.
 const VENV_DIR = SHARED_VENV_HOME;
 const VENV_PY = SHARED_VENV_PY_HOME;
-// Bash snippet that resolves the right python: venv if it exists, otherwise
-// the best system python. Used everywhere we have to invoke python on the VPS.
+// Bash snippet that resolves the right python: venv if it exists, then the one
+// Charon had to bring (managedPython.ts), otherwise the best system python.
+// Used everywhere we have to invoke python on the VPS.
 const PY_LOOKUP_VENV_OR_SYSTEM =
   `if [ -x ${VENV_PY} ]; then echo ${VENV_PY}; ` +
+  `elif [ -x ${MANAGED_PY_HOME} ]; then echo ${MANAGED_PY_HOME}; ` +
+  `elif [ "$(uname -s)" = Darwin ]; then :; ` +
   `else command -v python3.13 || command -v python3.12 || command -v python3.11 || command -v python3.10 || command -v python3; fi`;
 
 type OsInfo = { id: string; versionId: string; pkgMgr: 'apt' | 'dnf' | 'yum' | 'apk' | 'pacman' | 'unknown' };
@@ -141,7 +150,7 @@ function pythonInstallCmd(os: OsInfo): string | null {
 function detectSshFailure(r: SshResult): string | null {
   const blob = (r.stderr + '\n' + r.stdout);
   // Hard timeout of sshExec itself
-  if (blob.includes('[timeout]')) return 'SSH timeout (command did not finish in time)';
+  if (blob.includes('[timeout]')) return 'timeout: the command did not finish in time';
   // Classic SSH errors (prefix `ssh:` or known patterns)
   const patterns: [RegExp, (m: RegExpMatchArray) => string][] = [
     [/ssh: connect to host \S+ port \d+: (.+)/i, (m) => `SSH: ${m[1]}`],
@@ -270,7 +279,12 @@ const WAIT_FOR_AGENT_EXIT = [
   'done',
 ].join('\n');
 
-async function installAgentService(vps: Vps, session?: SshSession): Promise<{ ok: boolean; mode: 'systemd' | 'nohup'; detail: string }> {
+async function installAgentService(vps: Vps, session?: SshSession): Promise<{ ok: boolean; mode: 'systemd' | 'launchd' | 'nohup'; detail: string }> {
+  if (isMac(vps)) {
+    const r = await sshExec(vps, macRestartScript(), { timeoutMs: AGENT_RESTART_TIMEOUT_MS, session });
+    const ok = r.ok && r.stdout.includes('OK_LAUNCHD');
+    return { ok, mode: 'launchd', detail: ok ? 'LaunchAgent running' : (r.stderr || r.stdout).slice(-300).trim() };
+  }
   // Try systemd-user: drop the unit, enable-linger, daemon-reload, restart.
   // IMPORTANT: on a fresh VPS where the user (often root) has NEVER had
   // an interactive session, the systemd user manager is not started and
@@ -495,13 +509,21 @@ export type EnsureSdkResult = {
   sshError?: string | null;
 };
 
+/** python -c: exits 0 on a version the SDKs and the agent accept. */
+const PY_OK = 'import sys; sys.exit(sys.version_info < (3, 10))';
+
 // NOTE: keep this in sync with the bootstrap phase expectations — the
 // `[install_sdk]` log prefix and OK marker are load-bearing (grepped here
 // AND surfaced in the install SSE console).
 const INSTALL_SDK_CMD = [
   `set -o pipefail`,
-  `BASE=$(${PY_CHAIN} || command -v python3)`,
-  `if [ -z "$BASE" ]; then echo "NO_PY"; exit 10; fi`,
+  MANAGED_PYTHON_FN,
+  `[ "$(uname -s)" != Darwin ] || charon_managed_python || exit 10`,
+  `if [ -x ${MANAGED_PY_HOME} ]; then BASE=${MANAGED_PY_HOME}; else BASE=$(${PY_CHAIN} || command -v python3); fi`,
+  // None, or one the SDKs refuse (RHEL 9's python3 is 3.9).
+  `if [ -z "$BASE" ] || ! "$BASE" -c '${PY_OK}' 2>/dev/null; then`,
+  `  if charon_managed_python; then BASE=${MANAGED_PY_HOME}; else echo "NO_PY"; exit 10; fi`,
+  `fi`,
   `echo "[install_sdk] base python = $BASE"`,
   // Major.minor of the python in use (e.g. "3.12"). Used to request
   // the right versioned package from apt/dnf.
@@ -521,7 +543,7 @@ const INSTALL_SDK_CMD = [
   // not, the venv is broken — we wipe it, install the OS package,
   // and recreate from scratch.
   `VENV_OK=0`,
-  `if [ -x ${VENV_PY} ] && ${VENV_PY} -m pip --version >/dev/null 2>&1; then`,
+  `if [ -x ${VENV_PY} ] && ${VENV_PY} -c '${PY_OK}' && ${VENV_PY} -m pip --version >/dev/null 2>&1; then`,
   `  VENV_OK=1`,
   `  echo "[install_sdk] venv healthy (pip available)"`,
   `fi`,
@@ -570,6 +592,15 @@ const INSTALL_SDK_CMD = [
   `    echo "[install_sdk] wipe partial venv and retry creation"`,
   `    rm -rf ${VENV_DIR}`,
   `    "$BASE" -m venv ${VENV_DIR} 2>&1 | tail -20 || true`,
+  `  fi`,
+  // Still broken: this python cannot make a venv and we may not install what
+  // it lacks (no root, no sudo). Bring our own rather than give up.
+  `  if [ ! -x ${VENV_PY} ] || ! ${VENV_PY} -m pip --version >/dev/null 2>&1; then`,
+  `    if charon_managed_python; then`,
+  `      BASE=${MANAGED_PY_HOME}`,
+  `      rm -rf ${VENV_DIR}`,
+  `      "$BASE" -m venv ${VENV_DIR} 2>&1 | tail -20 || true`,
+  `    fi`,
   `  fi`,
   // Final health gate: bin/python AND pip must both work.
   `  if [ ! -x ${VENV_PY} ] || ! ${VENV_PY} -m pip --version >/dev/null 2>&1; then`,
@@ -657,7 +688,12 @@ targets = {
     "aarch64": ("linux-arm64", "aarch64-unknown-linux-musl"),
     "arm64": ("linux-arm64", "aarch64-unknown-linux-musl"),
 }
-if sys.platform != "linux" or machine not in targets:
+if sys.platform == "darwin":
+    targets = {
+        "arm64": ("darwin-arm64", "aarch64-apple-darwin"),
+        "x86_64": ("darwin-x64", "x86_64-apple-darwin"),
+    }
+if sys.platform not in ("linux", "darwin") or machine not in targets:
     raise RuntimeError("unsupported Codex CLI platform: %s/%s" % (sys.platform, machine))
 suffix, triple = targets[machine]
 
@@ -806,10 +842,13 @@ from pathlib import Path
 root = Path(sys.argv[1]).expanduser()
 machine = platform.machine().lower()
 cpu = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}.get(machine)
-if sys.platform != "linux" or cpu is None:
+if sys.platform not in ("linux", "darwin") or cpu is None:
     raise RuntimeError("unsupported Antigravity platform: %s/%s" % (sys.platform, machine))
-musl = platform.libc_ver()[0] != "glibc"
-target = "linux_%s%s" % (cpu, "_musl" if musl else "")
+if sys.platform == "darwin":
+    target = "darwin_" + cpu
+else:
+    musl = platform.libc_ver()[0] != "glibc"
+    target = "linux_%s%s" % (cpu, "_musl" if musl else "")
 base = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/"
 
 req = urllib.request.Request(base + target + ".json", headers={"Accept": "application/json", "User-Agent": "charon-agent"})
@@ -1124,8 +1163,8 @@ export async function updateVpsAgent(vps: Vps): Promise<UpdateAgentResult> {
       'sleep 1',
       'echo OK_NOHUP',
     ].join('\n');
-    const rr = await sshExec(vps, restartCmd, { timeoutMs: AGENT_RESTART_TIMEOUT_MS, session });
-    if (!rr.ok || !(rr.stdout.includes('OK_SYSTEMD') || rr.stdout.includes('OK_NOHUP'))) {
+    const rr = await sshExec(vps, isMac(vps) ? macRestartScript() : restartCmd, { timeoutMs: AGENT_RESTART_TIMEOUT_MS, session });
+    if (!rr.ok || !/OK_(SYSTEMD|NOHUP|LAUNCHD)/.test(rr.stdout)) {
       const tail = (rr.stderr.slice(-300) || rr.stdout.slice(-300) || `exit ${rr.code}`).trim();
       return { ok: false, detail: `restart failed: ${tail}` };
     }
@@ -1180,7 +1219,7 @@ export async function updateVpsAgent(vps: Vps): Promise<UpdateAgentResult> {
 // in-flight SDK turns. (The common "refresh" case is a transient transport
 // drop where the daemon is alive; the route tries a bare reconnect FIRST and
 // only calls this on failure.) This is `start`, not `restart`. Idempotent.
-export type EnsureRunningResult = { ok: boolean; mode: 'already' | 'systemd' | 'nohup' | 'failed'; detail: string };
+export type EnsureRunningResult = { ok: boolean; mode: 'already' | 'systemd' | 'launchd' | 'nohup' | 'failed'; detail: string };
 export async function ensureAgentRunning(vps: Vps): Promise<EnsureRunningResult> {
   const cmd = [
     'export XDG_RUNTIME_DIR=/run/user/$(id -u) 2>/dev/null || true',
@@ -1201,10 +1240,11 @@ export async function ensureAgentRunning(vps: Vps): Promise<EnsureRunningResult>
     'sleep 1',
     'echo OK_NOHUP',
   ].join('\n');
-  const r = await sshExec(vps, cmd, { timeoutMs: 15_000 });
+  const r = await sshExec(vps, isMac(vps) ? macEnsureRunningScript() : cmd, { timeoutMs: 15_000 });
   const out = r.stdout;
   if (out.includes('ALREADY')) return { ok: true, mode: 'already', detail: 'daemon already running' };
   if (out.includes('OK_SYSTEMD')) return { ok: true, mode: 'systemd', detail: 'started via systemd --user' };
+  if (out.includes('OK_LAUNCHD')) return { ok: true, mode: 'launchd', detail: 'started via launchd' };
   if (out.includes('OK_NOHUP')) return { ok: true, mode: 'nohup', detail: 'started via nohup fallback' };
   const tail = (r.stderr.slice(-300) || out.slice(-300) || `exit ${r.code}`).trim();
   return { ok: false, mode: 'failed', detail: tail };
@@ -1253,44 +1293,59 @@ async function* bootstrapVpsInner(
     // error with the diagnostic message.
     if (v.reason === 'ssh') {
       yield { phase: 'verify', status: 'error', detail: v.sshError ?? 'SSH unreachable' };
-      yield { phase: 'done', status: 'error', detail: `cannot SSH to ${vps.sshUser}@${vps.ip}:${vps.sshPort} — check the VPS, the key, the firewall` };
+      yield {
+        phase: 'done', status: 'error',
+        detail: isLocalMachine(vps)
+          ? 'this computer did not answer in time — try again'
+          : `cannot SSH to ${vps.sshUser}@${vps.ip}:${vps.sshPort} — check the machine, the key, the firewall`,
+      };
       return;
     }
     yield { phase: 'verify', status: 'warn', detail: v.reason === 'no_py' ? 'python3.10+ missing' : v.reason === 'no_sdk' ? 'claude sdk missing' : v.raw.slice(-160) };
 
     // Install Python if missing
     if (v.reason === 'no_py') {
-      yield { phase: 'detect_os', status: 'running' };
-      const osR = await sshExec(vps, 'cat /etc/os-release 2>/dev/null', { timeoutMs: 6_000, session });
-      // SSH detection in case the connection broke between verify and here
-      // (transient, firewall dropping, etc.) — same, abort cleanly.
-      const osSsh = detectSshFailure(osR);
-      if (osSsh) {
-        yield { phase: 'detect_os', status: 'error', detail: osSsh };
-        yield { phase: 'done', status: 'error', detail: `SSH dropped during detect_os: ${osSsh}` };
-        return;
-      }
-      const os = parseOsRelease(osR.stdout);
-      yield { phase: 'detect_os', status: 'ok', detail: `${os.id} ${os.versionId} (pkg: ${os.pkgMgr})` };
+      // The system's own first; Charon's (managedPython.ts) on a Mac, and where
+      // the system's cannot be installed (no root, unknown distribution).
+      let systemPython = false;
+      if (!isMac(vps)) {
+        yield { phase: 'detect_os', status: 'running' };
+        const osR = await sshExec(vps, 'cat /etc/os-release 2>/dev/null', { timeoutMs: 6_000, session });
+        // SSH detection in case the connection broke between verify and here
+        // (transient, firewall dropping, etc.) — same, abort cleanly.
+        const osSsh = detectSshFailure(osR);
+        if (osSsh) {
+          yield { phase: 'detect_os', status: 'error', detail: osSsh };
+          yield { phase: 'done', status: 'error', detail: `SSH dropped during detect_os: ${osSsh}` };
+          return;
+        }
+        const os = parseOsRelease(osR.stdout);
+        yield { phase: 'detect_os', status: 'ok', detail: `${os.id} ${os.versionId} (pkg: ${os.pkgMgr})` };
 
-      const cmd = pythonInstallCmd(os);
-      if (!cmd) {
-        yield { phase: 'install_python', status: 'error', detail: `OS "${os.id}" not supported for auto install — install python3.10+ manually` };
-        yield { phase: 'done', status: 'error', detail: 'unsupported OS' };
-        return;
+        const cmd = pythonInstallCmd(os);
+        if (cmd) {
+          yield { phase: 'install_python', status: 'running', detail: `${os.pkgMgr} install python3.10+ — may take 1 to 3 min` };
+          const piR = await sshExec(vps, cmd, { timeoutMs: 300_000, session, onData: tail('install_python') });
+          const piSsh = detectSshFailure(piR);
+          if (piSsh) {
+            yield { phase: 'install_python', status: 'error', detail: piSsh };
+            yield { phase: 'done', status: 'error', detail: `SSH dropped during install_python: ${piSsh}` };
+            return;
+          }
+          systemPython = piR.ok;
+        }
       }
-      yield { phase: 'install_python', status: 'running', detail: `${os.pkgMgr} install python3.10+ — may take 1 to 3 min` };
-      const piR = await sshExec(vps, cmd, { timeoutMs: 300_000, session, onData: tail('install_python') });
-      const piSsh = detectSshFailure(piR);
-      if (piSsh) {
-        yield { phase: 'install_python', status: 'error', detail: piSsh };
-        yield { phase: 'done', status: 'error', detail: `SSH dropped during install_python: ${piSsh}` };
-        return;
-      }
-      if (!piR.ok) {
-        yield { phase: 'install_python', status: 'error', detail: piR.stderr.slice(-300) || piR.stdout.slice(-300) || `exit ${piR.code}` };
-        yield { phase: 'done', status: 'error', detail: 'python install failed' };
-        return;
+      if (!systemPython) {
+        yield { phase: 'install_python', status: 'running', detail: 'downloading Python into ~/.charon/python' };
+        const mpR = await sshExec(vps, `${MANAGED_PYTHON_FN}\ncharon_managed_python`,
+          { timeoutMs: 300_000, session, onData: tail('install_python') });
+        const why = detectSshFailure(mpR)
+          ?? (mpR.ok ? null : (mpR.stdout + mpR.stderr).trim().slice(-300) || `exit ${mpR.code}`);
+        if (why) {
+          yield { phase: 'install_python', status: 'error', detail: `${why} — install python3.10+ manually, then retry` };
+          yield { phase: 'done', status: 'error', detail: 'python install failed' };
+          return;
+        }
       }
       yield { phase: 'install_python', status: 'ok' };
 
@@ -1384,7 +1439,7 @@ async function* bootstrapVpsInner(
     yield { phase: 'install_codex', status: 'ok', detail: codexRes.codexVersion ? `openai-codex ${codexRes.codexVersion} in ${VENV_DIR}` : `installed in ${VENV_DIR}` };
   } else {
     codexError = (codexRes.sshError ?? codexRes.error ?? 'install failed').slice(-200);
-    yield { phase: 'install_codex', status: 'error', detail: `openai-codex NOT installed — Codex sessions unavailable on this VPS: ${codexError}` };
+    yield { phase: 'install_codex', status: 'error', detail: `openai-codex NOT installed — Codex sessions unavailable on this machine: ${codexError}` };
   }
 
   // Phase 1.6: install cursor-sdk (§14.103), ONLY when the backend is enabled.
@@ -1406,7 +1461,7 @@ async function* bootstrapVpsInner(
       yield { phase: 'install_cursor', status: 'ok', detail: cursorRes.cursorVersion ? `cursor-sdk ${cursorRes.cursorVersion} in ${VENV_DIR}` : `installed in ${VENV_DIR}` };
     } else {
       cursorError = (cursorRes.sshError ?? cursorRes.error ?? 'install failed').slice(-200);
-      yield { phase: 'install_cursor', status: 'error', detail: `cursor-sdk NOT installed — Cursor sessions unavailable on this VPS: ${cursorError}` };
+      yield { phase: 'install_cursor', status: 'error', detail: `cursor-sdk NOT installed — Cursor sessions unavailable on this machine: ${cursorError}` };
     }
   }
 
@@ -1421,7 +1476,7 @@ async function* bootstrapVpsInner(
       yield { phase: 'install_antigravity', status: 'ok', detail: `agy ${agyRes.antigravityVersion ?? ''} in ${VENV_DIR}/antigravity`.replace(/\s+/g, ' ') };
     } else {
       const agyError = (agyRes.sshError ?? agyRes.error ?? 'install failed').slice(-300);
-      yield { phase: 'install_antigravity', status: 'error', detail: `Antigravity NOT installed — its sessions are unavailable on this VPS: ${agyError}` };
+      yield { phase: 'install_antigravity', status: 'error', detail: `Antigravity NOT installed — its sessions are unavailable on this machine: ${agyError}` };
     }
   }
 
@@ -1584,53 +1639,9 @@ async function* bootstrapVpsInner(
     });
   } catch {}
 
-  // Phase 5: check claude login (warn-only).
-  // Extended PATH to find `claude` even if install.sh put it in
-  // ~/.local/bin or ~/.claude/bin (cf. install_claude_cli above).
-  // ── Login probe (SILENT) ───────────────────────────────────────────────
-  // No phase events: on a fresh box "not signed in" is the expected state,
-  // and a trailing ⚠ made every successful install read as half-broken. The
-  // probe itself stays — it feeds `claudeLoggedIn`/`codexLoggedIn`, which
-  // gate the ＋ buttons, the health chips and the sidebar's sign-in bars —
-  // and the console still offers "setup claude login", from the DB flag
-  // carried on the status message rather than from a log line.
-  const lr = await sshExec(
-    vps,
-    'PATH="$HOME/.local/bin:$HOME/.claude/bin:/usr/local/bin:$PATH"; ' +
-    'claude config get oauth.refresh_token 2>/dev/null > /dev/null && echo OK || echo MISSING',
-    { timeoutMs: 8_000, session },
-  );
-  const isLoggedIn = lr.stdout.includes('OK');
-  // Light Codex-login probe (optional): `codex login` (ChatGPT OAuth or an
-  // API key) writes ~/.codex/auth.json. Presence ≈ logged in. Cheap file
-  // check, warn-free — persisted so the sidebar can hint at Codex readiness.
-  // Only persisted when the probe returns a clean CODEX_YES/CODEX_NO (a
-  // transport hiccup leaves codexLoggedIn untouched → no null-clobber).
-  let codexLoggedIn: boolean | null = null;
-  try {
-    const clr = await sshExec(
-      vps,
-      '[ -s "$HOME/.codex/auth.json" ] && echo CODEX_YES || echo CODEX_NO',
-      { timeoutMs: 8_000, session },
-    );
-    if (clr.stdout.includes('CODEX_YES')) codexLoggedIn = true;
-    else if (clr.stdout.includes('CODEX_NO')) codexLoggedIn = false;
-  } catch {}
-  // Persist the state to DB so the sidebar can hide the "claude login"
-  // button when not needed (cf. Sidebar.tsx § agentReady).
-  try {
-    db.update(vpsTable).set({
-      claudeLoggedIn: isLoggedIn ? 1 : 0,
-      claudeLoggedInCheckedAt: Math.floor(Date.now() / 1000),
-      ...(codexLoggedIn !== null ? { codexLoggedIn: codexLoggedIn ? 1 : 0 } : {}),
-    }).where(eq(vpsTable.id, vps.id)).run();
-    // Same mirror as above — this is what hides the "claude login" button on
-    // the other devices once the bootstrap proved the VPS is signed in.
-    emitGlobalVpsStatus(vps.id, 'ok', {
-      claudeLoggedIn: isLoggedIn ? 1 : 0,
-      ...(codexLoggedIn !== null ? { codexLoggedIn: codexLoggedIn ? 1 : 0 } : {}),
-    });
-  } catch {}
+  // The launchers read the hub's accounts, never a login of the machine
+  // (§14.115): this new row gets what the others have.
+  await import('@/lib/server/accounts/engine').then((e) => e.syncVpsLoginColumns()).catch(() => {});
 
   // `done` stays 'ok' even when codex failed: `installSession.ts` maps any
   // non-ok done to a RED "install failed", which would be a lie — the agent is

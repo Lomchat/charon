@@ -148,6 +148,7 @@ class InstallSession {
       // "End of run" notif for waiting retry()-ers.
       for (const cb of this.doneListeners) { try { cb(); } catch {} }
       this.doneListeners.clear();
+      if (this.status === 'success') this._connectNow().catch((e) => console.error('[install] reconnect failed:', e));
       // Global notif (push + bus) if we're finished.
       if (this.status !== 'running') {
         emitInstallBusEvent({
@@ -158,6 +159,18 @@ class InstallSession {
         this._sendPush().catch(() => {});
       }
     }
+  }
+
+  /** The pooled client may be minutes deep in its backoff from before the
+   *  agent existed. A connected one is left alone (a reinstall). */
+  private async _connectNow(): Promise<void> {
+    // Lazy: the SSE route reaches this module, and autoConnect pulls half the hub.
+    const [{ dropAgentClient, getAgentClient }, { armAgentClientHooks }] = await Promise.all([
+      import('@/lib/server/agent/AgentClientPool'), import('@/lib/server/agent/autoConnect')]);
+    const [row] = db.select().from(vpsTable).where(eq(vpsTable.id, this.vpsId)).all();
+    if (!row || getAgentClient(row).status === 'connected') return;
+    await dropAgentClient(row.id).catch(() => {});
+    armAgentClientHooks(getAgentClient(row), row.id);
   }
 
   /** Relaunch bootstrap. If a run is still in progress, wait for it to finish. */

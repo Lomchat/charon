@@ -29,6 +29,8 @@ import type {
   FsUploadBody, FsUploadResponse,
   CreateVpsFolderBody, UpdateVpsFolderBody, VpsLayoutBody, VpsLayoutResponse,
   LocalAgentStatus,
+  HubRelease,
+  LocalMachineInfo,
   ProviderAccountResponse,
   ShellsListResponse, StartShellBody, UpdateShellBody,
   InstallInfo, InstallsListResponse, VpsInstallResponse,
@@ -240,6 +242,12 @@ export const api = {
   setSessionEndpoint: (id: string, body: SessionEndpointBody) => send<EndpointState>('POST', `/api/sessions/${encodeURIComponent(id)}/endpoint`, body, { timeoutMs: 90_000 }),
 
   // ── VPS ────────────────────────────────────────────────────────────────────
+  getHubRelease: () =>
+    send<HubRelease | null>('GET', '/api/hub-release'),
+  updateHub: () =>
+    send<OkResponse>('POST', '/api/hub-release'),
+  getLocalMachine: () =>
+    send<LocalMachineInfo>('GET', '/api/local-machine'),
   createVps: (data: CreateVpsBody) =>
     send<Vps>('POST', '/api/vps', data),
   updateVps: (id: string, data: UpdateVpsBody) =>

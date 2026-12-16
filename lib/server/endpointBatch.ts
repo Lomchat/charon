@@ -106,9 +106,9 @@ export class EndpointBatchBusy extends Error {}
 
 export function startEndpointBatch(input: EndpointBatchBody): EndpointBatch {
   if (isActive(state.batch)) throw new EndpointBatchBusy('An endpoint test is already running.');
-  if (!input || typeof input !== 'object') throw new Error('Choose a VPS for the tests.');
+  if (!input || typeof input !== 'object') throw new Error('Choose a machine for the tests.');
   if (typeof input.vpsId !== 'string' || !db.select({ id: vps.id }).from(vps).where(eq(vps.id, input.vpsId)).get()) {
-    throw new Error('Choose an existing VPS for the tests.');
+    throw new Error('Choose an existing machine for the tests.');
   }
   if (input.endpointId !== undefined && (typeof input.endpointId !== 'string' || !input.endpointId)) {
     throw new Error('Invalid endpoint ID.');

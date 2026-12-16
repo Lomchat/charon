@@ -15,10 +15,10 @@ export async function POST(req: Request) {
       : body.endpoint?.useSessionCredential && row ? connectionConfig(row.providerConfig).customEndpoint : undefined;
     const endpoint = parseEndpoint(body.action === 'models' ? { ...body.endpoint, model: body.endpoint?.model || 'catalog' } : body.endpoint, previous);
     const vpsId = row?.vpsId || body.vpsId;
-    if (typeof vpsId !== 'string' || !vpsId) throw new Error('Choose a VPS for the test.');
+    if (typeof vpsId !== 'string' || !vpsId) throw new Error('Choose a machine for the test.');
     return Response.json(await probeEndpoint(endpoint, body.engine, vpsId, body.action === 'models' ? 'models' : 'test'));
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Endpoint test failed.';
-    return Response.json({ error: /unknown method|no such method|-32601/i.test(message) ? 'Update the agent on this VPS to use custom endpoints.' : message }, { status: 400 });
+    return Response.json({ error: /unknown method|no such method|-32601/i.test(message) ? 'Update the agent on this machine to use custom endpoints.' : message }, { status: 400 });
   }
 }

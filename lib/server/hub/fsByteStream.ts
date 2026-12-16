@@ -1,10 +1,11 @@
 import 'server-only';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import { Readable } from 'node:stream';
 import type { Vps } from '@/lib/db';
 import {
   buildAgentFileStreamSshArgs, buildAgentZipStreamSshArgs,
 } from '@/lib/server/agent/sshShared.js';
+import { machineCommand } from '@/lib/server/agent/machineTransport.js';
 import { sshKeyArgs } from '@/lib/server/hub/sshExec';
 
 // The dedicated SSH byte channel shared by the file route (downloads, inline
@@ -29,7 +30,8 @@ async function openRemoteSshStream(
   | { ok: true; body: ReadableStream<Uint8Array> }
   | { ok: false; error: string }
 > {
-  const child = spawn('ssh', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  const run = machineCommand(v, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(run.file, run.args, run.options) as unknown as ChildProcessByStdio<null, Readable, Readable>;
   let stderr = '';
   child.stderr.on('data', (chunk: Buffer) => {
     if (stderr.length < 4096) stderr += chunk.toString('utf8').slice(0, 4096 - stderr.length);

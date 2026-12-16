@@ -243,7 +243,7 @@ export async function beginAttachment(
   if (landed) return { attachment: landed };
   if (file.size <= 0) throw new Error('empty file');
   if (compareVersions(vps.agentVersion, FS_UPLOAD_AGENT_VERSION) < 0) {
-    throw new Error(`update this VPS agent to ${FS_UPLOAD_AGENT_VERSION} to attach files`);
+    throw new Error(`update this machine's agent to ${FS_UPLOAD_AGENT_VERSION} to attach files`);
   }
   const claim = claimName(session, reserved);
   if (claim.busy) throw new UploadBusy();

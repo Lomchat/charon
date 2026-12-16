@@ -6,6 +6,8 @@ import { isAuthRequired } from '@/lib/server/authGate.js';
 import { seedInitialData } from '@/lib/server/seed';
 import { sanitizeNextPath } from '@/lib/nextPath';
 import { readCookie } from '@/lib/server/requestContext';
+import { redeemLoginLink } from '@/lib/server/loginLink.js';
+import { listInstalls } from '@/lib/server/install/installSession';
 import {
   check as rateLimitCheck,
   clientKey,
@@ -51,7 +53,25 @@ export async function loginPost(req: Request, peer: string | null = null): Promi
   seedInitialData();   // idempotent
   const session = await createSession();
   setSessionKey(session.id, deriveMasterKey());
-  return json({ ok: true, next }, 200, { 'Set-Cookie': sessionCookie(session.id) });
+  return json({ ok: true, next }, 200, { 'Set-Cookie': sessionCookie(req, session.id) });
+}
+
+const usedLinks = ((globalThis as { __charonUsedLoginLinks?: Map<string, number> }).__charonUsedLoginLinks ??= new Map());
+
+/** GET /login/link?t=…: a one-time link made on the hub's own computer
+ *  (lib/server/loginLink.js). A spent or expired one lands on the form. */
+export async function loginLink(req: Request): Promise<Response> {
+  const go = (location: string, headers: Record<string, string> = {}) =>
+    new Response(null, { status: 303, headers: { Location: location, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', ...headers } });
+  const token = new URL(req.url).searchParams.get('t') ?? '';
+  if (!isAuthRequired()) return go('/');
+  if (!redeemLoginLink(process.env.SESSION_SECRET, token, usedLinks)) return go('/login');
+  seedInitialData();
+  const session = await createSession();
+  setSessionKey(session.id, deriveMasterKey());
+  // First opening: land on the machine being installed.
+  const installing = listInstalls().find((i) => i.status === 'running');
+  return go(installing ? `/?install=${installing.id}` : '/', { 'Set-Cookie': sessionCookie(req, session.id) });
 }
 
 /** POST /logout: drops the session row and the cookie. */

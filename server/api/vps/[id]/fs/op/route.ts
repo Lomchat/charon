@@ -60,8 +60,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return json<FsOpResponse>({
         ok: false, reason: 'unsupported',
         error: op === 'symlink'
-          ? 'this VPS runs an agent older than 0.75.0 — update it to create symlinks'
-          : 'this VPS runs an agent older than 0.27.0 — update it to manage files',
+          ? 'this machine runs an agent older than 0.75.0 — update it to create symlinks'
+          : 'this machine runs an agent older than 0.27.0 — update it to manage files',
       });
     }
     const msg = e instanceof Error ? e.message : String(e);

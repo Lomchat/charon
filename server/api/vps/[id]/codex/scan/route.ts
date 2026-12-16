@@ -270,7 +270,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   }
   let parsed: any[] = [];
   try { parsed = JSON.parse(r.stdout.trim()); } catch {
-    return Response.json({ error: 'bad json from VPS', stdout: r.stdout.slice(-400) }, { status: 500 });
+    return Response.json({ error: 'bad json from machine', stdout: r.stdout.slice(-400) }, { status: 500 });
   }
   return Response.json({ sessions: parsed });
 }

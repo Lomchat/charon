@@ -198,11 +198,11 @@ export async function switchSessionAccount(sessionId: string, accountId: string)
     : row.status === 'background') {
     throw Object.assign(new Error('Wait for the background tasks to finish: the restart would stop them'), { status: 409 });
   }
-  if (!agentTakesAccounts(row.vpsId)) throw Object.assign(new Error("Update this VPS's agent first (it predates hub accounts)"), { status: 409 });
+  if (!agentTakesAccounts(row.vpsId)) throw Object.assign(new Error("Update this machine's agent first (it predates hub accounts)"), { status: 409 });
   if (provider === 'claude') {
     const c: Candidate = { id: row.id, vpsId: row.vpsId, provider, status: row.status, nativeId: row.nativeSessionId, config, target: account,
       profile: typeof config.accountProfile === 'string' ? config.accountProfile : 'default' };
-    if (!getAccountRow(c.profile) && !(await ensureHistory(c))) throw new Error('The conversation could not be found in the shared history on this VPS');
+    if (!getAccountRow(c.profile) && !(await ensureHistory(c))) throw new Error('The conversation could not be found in the shared history on this machine');
   }
   const number = publicAccounts().find((a) => a.id === accountId)?.number ?? 1;
   db.update(agentSessions).set({ providerConfig: JSON.stringify({ ...config, accountProfile: accountId, accountProfileNumber: number }) })

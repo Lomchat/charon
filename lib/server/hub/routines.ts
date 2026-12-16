@@ -52,7 +52,7 @@ export function parseRoutineInput(raw: unknown, partial = false): Partial<Routin
   }
   const vpsId = text('vpsId', 64);
   if (vpsId !== undefined) {
-    if (!db.select({ id: vps.id }).from(vps).where(eq(vps.id, vpsId)).get()) throw new Error('unknown VPS');
+    if (!db.select({ id: vps.id }).from(vps).where(eq(vps.id, vpsId)).get()) throw new Error('unknown machine');
     out.vpsId = vpsId;
   }
   if (b.kind !== undefined) {

@@ -34,7 +34,7 @@ export default function SessionAccountChoice({ target, kind, disabled, onSwitche
               {who ? <small>{who}</small> : null}
             </span>
           </div>
-        : <p className="pop-tile-text">This session still runs on a VPS login — pick an account.</p>}
+        : <p className="pop-tile-text">This session still runs on a machine login — pick an account.</p>}
     </div>
     <UsageAccountSwitch target={target} provider={kind} disabled={disabled} onDone={onSwitched} />
   </>;

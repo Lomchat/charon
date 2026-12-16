@@ -406,7 +406,7 @@ async function tick(): Promise<void> {
     // an anomaly: the other hub is simply ahead (§14.70).
     const ahead = fleet.filter((v) => agentBuildRelation(v.agentVersion, builtVersion) === 'ahead');
     if (ahead.length) {
-      console.log(`[sdkWatch] ${ahead.length} VPS ahead of this hub's build (v${builtVersion}) — left alone: ${ahead.map((v) => `${v.name} v${v.agentVersion}`).join(', ')}`);
+      console.log(`[sdkWatch] ${ahead.length} machines ahead of this hub's build (v${builtVersion}) — left alone: ${ahead.map((v) => `${v.name} v${v.agentVersion}`).join(', ')}`);
     }
     const lineLog = Object.entries(latestByKey)
       .map(([key, value]) => `${key.replace(/LatestVersion$/, '')}=${value ?? '-'}`).join(', ');
@@ -434,7 +434,7 @@ async function tick(): Promise<void> {
       sendPushToAll({
         event: 'updates',
         title: `${targets.join(' + ')} available`,
-        body: `${behind.length} VPS behind: ${behind.map((b) => b.name).join(', ')}`,
+        body: `${behind.length} machines behind: ${behind.map((b) => b.name).join(', ')}`,
         url: '/',
         tag: 'sdk-latest',
       }).catch(() => {});

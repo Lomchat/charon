@@ -484,7 +484,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       eq(agentSessions.handle, update.handle),
     )).get();
     if (conflict && conflict.id !== id) {
-      return Response.json({ error: `@${update.handle} is already used on this VPS` }, { status: 409 });
+      return Response.json({ error: `@${update.handle} is already used on this machine` }, { status: 409 });
     }
   }
 
@@ -492,7 +492,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     db.update(agentSessions).set(update).where(eq(agentSessions.id, id)).run();
   } catch (e) {
     if (typeof update.handle === 'string' && /unique/i.test(String(e))) {
-      return Response.json({ error: `@${update.handle} is already used on this VPS` }, { status: 409 });
+      return Response.json({ error: `@${update.handle} is already used on this machine` }, { status: 409 });
     }
     throw e;
   }

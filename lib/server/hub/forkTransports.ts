@@ -198,7 +198,7 @@ async function codexInjected(ctx: ForkContext): Promise<ForkMade> {
   } catch (e) {
     const msg = String((e as Error)?.message ?? e);
     throw new Error(/-32601|no such method|inject_items|does not support/i.test(msg)
-      ? 'This VPS agent is too old to fork into Codex. Update the agent first.' : msg);
+      ? "This machine's agent is too old to fork into Codex. Update the agent first." : msg);
   }
   if (!nativeId) throw new Error('Codex history import returned no thread id');
   return { nativeId, started: true };

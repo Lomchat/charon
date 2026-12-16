@@ -297,7 +297,7 @@ export function describeModelError(e: unknown, format: ModelFormat): string {
   const err = e as { name?: string; message?: string } | null;
   const msg = String(err?.message ?? e ?? '');
   if (err?.name === 'FileFetchError') {
-    return msg.startsWith('the file') ? msg : `could not read this file from the VPS: ${msg}`;
+    return msg.startsWith('the file') ? msg : `could not read this file from the machine: ${msg}`;
   }
   if (err?.name === 'EmptyModel') return 'this file contains no geometry to show';
   if (err?.name === 'UnsupportedModel') return msg;

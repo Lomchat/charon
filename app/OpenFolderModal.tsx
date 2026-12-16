@@ -58,7 +58,7 @@ export default function OpenFolderModal({ vps, vpsPaths, inUse, onOpen, onClose 
       if (!resolved.startsWith('/')) { setError('give an absolute path, starting with /'); return; }
       onOpen(resolved);
     } catch {
-      setError('The folder could not be checked on the VPS.');
+      setError('The folder could not be checked on the machine.');
     } finally {
       setChecking(false);
     }

@@ -1,5 +1,6 @@
 import type { Vps, VpsFolder } from '@/lib/db/schema';
 import type { SessionListItem } from '@/lib/types/api';
+import { machineAddress } from './machine';
 import { sidebarPathKey, sidebarPathOrder } from './sidebarPathGroups';
 
 /**
@@ -60,9 +61,7 @@ export function sessionHeadline(s: Pick<SessionListItem, 'name' | 'firstUserMess
   return s.name || (preview ? preview.slice(0, 80) : s.cwd.split('/').slice(-2).join('/'));
 }
 
-function hostOf(v: Vps): string {
-  return `${v.sshUser}@${v.ip}${v.sshPort !== 22 ? `:${v.sshPort}` : ''}`;
-}
+const hostOf = machineAddress;
 
 function matches(s: SessionListItem, vpsName: string, terms: string[]): boolean {
   if (terms.length === 0) return true;

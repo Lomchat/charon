@@ -174,7 +174,7 @@ async function resolveRequest(parentId: string, ev: SpawnRequest) {
   if (parent.archived) throw new Error('parent session is archived');
   if (dying.has(parent.id)) throw new Error('parent session is being deleted');
   const client = getAgentClientForVpsId(parent.vpsId);
-  if (client.status !== 'connected') throw new Error('the VPS agent is not connected');
+  if (client.status !== 'connected') throw new Error("the machine's agent is not connected");
   if (typeof ev.task !== 'string' || !ev.task.trim()) throw new Error('empty task');
   const limit = spawnLimitError(parent.id);
   if (limit) throw new Error(limit);
@@ -196,7 +196,7 @@ async function createChild(
   const backend = PROVIDERS[kind].backend;
   if (!isBackendEnabled(kind)) throw new Error(`${PROVIDERS[kind].label} is disabled`);
   if (backend.availability.blocksLaunch && providerBackendState(v as any, kind).available !== 1) {
-    throw new Error(`${PROVIDERS[kind].label} is not available on this VPS`);
+    throw new Error(`${PROVIDERS[kind].label} is not available on this machine`);
   }
 
   // A child stays inside the parent's workspace: a mode's scope is relative to cwd.

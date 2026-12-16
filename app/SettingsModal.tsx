@@ -645,7 +645,7 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                           </SetRow>
                         )}
                       </> : <>
-                        <SetRow label="Model" hint="No catalog yet: no signed-in VPS">
+                        <SetRow label="Model" hint="No catalog yet: no signed-in machine">
                           <input className="st-input st-mono" aria-label="Default model" value={s['codex.default_model'] ?? ''}
                             onChange={(e) => set('codex.default_model', e.target.value)} placeholder="gpt-5.6-sol" autoComplete="off" spellCheck={false} />
                         </SetRow>
@@ -676,7 +676,7 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                   <>
                     {agentHeader('cursor', cursorVps)}
                     <SetCard title="New sessions start with">
-                      <SetRow label="Model" hint={cursorVps ? undefined : 'No catalog yet: no signed-in VPS'}>
+                      <SetRow label="Model" hint={cursorVps ? undefined : 'No catalog yet: no signed-in machine'}>
                         {cursorVps
                           ? <CursorModelPicker catalogVersion={modelNotices.cursor.map((m) => m.id).join(',')} vpsId={cursorVps.id}
                               value={s['cursor.default_model'] ?? ''} onChange={setCursorDefaultModel}
@@ -699,7 +699,7 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                   <>
                     {agentHeader('antigravity', agyVps)}
                     <SetCard title="New sessions start with">
-                      <SetRow label="Model" hint={agyVps ? undefined : 'No catalog yet: no VPS with the CLI'}>
+                      <SetRow label="Model" hint={agyVps ? undefined : 'No catalog yet: no machine with the CLI'}>
                         {agyVps
                           ? <AntigravityModelPicker catalogVersion={modelNotices.antigravity.map((m) => m.id).join(',')} vpsId={agyVps.id}
                               value={s['antigravity.default_model'] ?? ''} onChange={(v) => set('antigravity.default_model', v)}
@@ -774,14 +774,14 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
 
                 {cat === 'updates' && (
                   <>
-                    <SetHeader icon={<IconArrowRepeat />} title="Updates" sub="Agents update themselves when a VPS is idle." />
+                    <SetHeader icon={<IconArrowRepeat />} title="Updates" sub="Agents update themselves when a machine is idle." />
                     {/* One row per DECLARED backend, and the packages it names
                         come from its own registry entry (§14.102). Hand-written,
                         this block had two rows for three backends — and the
                         third's gate defaults ON, so an opt-in backend nobody
                         had enabled was sleeping and resuming every session on
                         every quiet VPS at each of its releases. */}
-                    <SetCard title="Auto-update when a VPS is idle">
+                    <SetCard title="Auto-update when a machine is idle">
                       {SESSION_PROVIDERS.map((p) => {
                         const key = PROVIDERS[p].settings.autoUpdateKey;
                         return (
@@ -790,7 +790,7 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                             <Toggle
                               checked={(s[key] ?? 'true') === 'true'} size="sm"
                               onChange={(v) => set(key, v ? 'true' : 'false')}
-                              label={`auto-update ${providerText.agentLabel(p)} when a VPS is idle`}
+                              label={`auto-update ${providerText.agentLabel(p)} when a machine is idle`}
                             />
                           </SetRow>
                         );

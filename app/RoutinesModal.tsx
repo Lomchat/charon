@@ -177,7 +177,7 @@ export default function RoutinesModal({ onClose, vpsList, vpsPaths, sessions, on
       set('cwd', r.resolved ?? p);
       setPathOpen(false);
     } catch {
-      setPathError('The directory could not be verified on the VPS.');
+      setPathError('The directory could not be verified on the machine.');
     } finally { setPathChecking(false); }
   }
   const preview = isValidSchedule(draft) && draft.enabled ? nextRunAt(draft, now) : null;
@@ -287,7 +287,7 @@ export default function RoutinesModal({ onClose, vpsList, vpsPaths, sessions, on
                       </p>
                     </div>
 
-                    <label>VPS
+                    <label>Machine
                       <PickerControl value={draft.vpsId} onValueChange={(v) => { set('vpsId', v); setPathOpen(false); }}>
                         {vpsList.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
                       </PickerControl>
@@ -306,7 +306,7 @@ export default function RoutinesModal({ onClose, vpsList, vpsPaths, sessions, on
                         <div className="rt-folder-chooser">
                           <PathChooser
                             vpsId={draft.vpsId}
-                            label={<>Folder on <b>{vpsList.find((v) => v.id === draft.vpsId)?.name ?? 'the VPS'}</b></>}
+                            label={<>Folder on <b>{vpsList.find((v) => v.id === draft.vpsId)?.name ?? 'the machine'}</b></>}
                             known={knownFolders}
                             value={pathDraft}
                             onChange={(v) => { setPathDraft(v); setPathError(null); }}

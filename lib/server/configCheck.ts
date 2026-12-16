@@ -35,7 +35,7 @@ export function validateConfigAtBoot(): void {
   if (!inst.ok) {
     console.error(`[config] ⚠ ${inst.error}`);
     console.error('[config]   falling back to the DEFAULT agent instance (~/.charon) — ' +
-      'if another hub manages these VPSes, both are now driving the same daemon');
+      'if another hub manages these machines, both are now driving the same daemon');
   } else if (inst.instance) {
     console.log(`[config] agent instance: ${inst.instance} (~/.charon-${inst.instance}, unit charon-agent-${inst.instance}.service)`);
   }
@@ -47,7 +47,7 @@ export function validateConfigAtBoot(): void {
   // screen that no longer appears. Say it on every boot.
   if (!isAuthRequired()) {
     console.error('[config] ⚠ CHARON_AUTH_REQUIRED is off — NO PASSWORD guards this hub');
-    console.error('[config]   anything that can reach this port gets root SSH on every VPS; ' +
+    console.error('[config]   anything that can reach this port gets root SSH on every machine; ' +
       'keep the port private (loopback + tunnel, VPN) or unset the variable');
   }
 

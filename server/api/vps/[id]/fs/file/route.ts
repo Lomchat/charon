@@ -91,7 +91,7 @@ async function handle(req: Request, { params }: RouteContext, headOnly: boolean)
     if (compareVersions(v.agentVersion, ZIP_STREAM_AGENT_VERSION) < 0) {
       return Response.json({
         ok: false,
-        error: `update this VPS agent to ${ZIP_STREAM_AGENT_VERSION} to download folders`,
+        error: `update this machine's agent to ${ZIP_STREAM_AGENT_VERSION} to download folders`,
       }, { status: 409 });
     }
     let listed: FsListResponse;
@@ -172,10 +172,10 @@ async function handle(req: Request, { params }: RouteContext, headOnly: boolean)
     if (e instanceof AgentRpcError && e.code === -32601) {
       if (stat) {
         return json<FsStatResponse>({
-          ok: false, reason: 'unsupported', error: 'this VPS runs an agent older than 0.28.0',
+          ok: false, reason: 'unsupported', error: 'this machine runs an agent older than 0.28.0',
         });
       }
-      return Response.json({ ok: false, error: 'this VPS runs an agent older than 0.25.0 — update it to view files' });
+      return Response.json({ ok: false, error: 'this machine runs an agent older than 0.25.0 — update it to view files' });
     }
     const msg = e instanceof Error ? e.message : String(e);
     return Response.json({ ok: false, error: msg.slice(0, 200) });
@@ -192,7 +192,7 @@ async function handle(req: Request, { params }: RouteContext, headOnly: boolean)
     return Response.json({
       ok: false,
       error: tooLarge
-        ? `update this VPS agent to ${FILE_STREAM_AGENT_VERSION} to download large files`
+        ? `update this machine's agent to ${FILE_STREAM_AGENT_VERSION} to download large files`
         : (r.error ?? 'not readable'),
     }, { status: tooLarge ? 409 : 404 });
   }

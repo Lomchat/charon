@@ -44,7 +44,7 @@ function fmtIn(at: number | null | undefined): string {
 function degradedNote(d: NonNullable<AccountUsage['degraded']>): string {
   if (d.statusCode === 429) return `throttled by the usage API — retrying ${fmtIn(d.retryAt)}`;
   if (d.statusCode === 401) return 'token expired — refreshes on the next turn';
-  if (d.reason === 'no_credentials') return 'not signed in on this VPS';
+  if (d.reason === 'no_credentials') return 'not signed in on this machine';
   return `refresh failed — retrying ${fmtIn(d.retryAt)}`;
 }
 
@@ -180,7 +180,7 @@ function UsageDetail({ usage, vpsName, onRefresh, accountLabel }: {
   // still renders its (real, just older) gauges below. §14.72.
   if (!usage.ok) {
     const reason =
-      usage.error === 'no_credentials' ? 'Not signed in on this VPS.'
+      usage.error === 'no_credentials' ? 'Not signed in on this machine.'
       : usage.error === 'http_error' && usage.statusCode === 401 ? 'Token expired — will refresh on next turn.'
       : usage.error === 'http_error' && usage.statusCode === 429 ? 'Rate-limited by the usage API — retrying shortly.'
       : 'Usage temporarily unavailable.';

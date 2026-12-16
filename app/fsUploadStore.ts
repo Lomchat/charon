@@ -117,7 +117,7 @@ async function run(j: Internal): Promise<void> {
       const begun = await api.fsUpload(j.vpsId, {
         op: 'begin', root: j.root, path, size: file.size, overwrite: j.overwrite.has(rel),
       });
-      if (!begun.ok) throw new Error(begun.error ?? 'the VPS refused the upload');
+      if (!begun.ok) throw new Error(begun.error ?? 'the machine refused the upload');
       let done = !!begun.done;
       if (!done) {
         j.uploadId = begun.uploadId ?? null;
@@ -133,7 +133,7 @@ async function run(j: Internal): Promise<void> {
         }
         j.uploadId = null;
       }
-      if (!done) throw new Error('the VPS did not confirm the file');
+      if (!done) throw new Error('the machine did not confirm the file');
       j.filesDone++;
       publishFsChanged(j.vpsId, [abs(j.root, path)]);
     } catch (e: unknown) {

@@ -413,7 +413,7 @@ export const PROVIDERS: Readonly<Record<SessionProvider, ProviderDescriptor>> = 
       login: {
         action: 'claude-login',
         label: 'claude login',
-        title: 'sign in to Claude (hosted OAuth code — no VPS shell needed)',
+        title: 'sign in to Claude (hosted OAuth code — no shell needed)',
       },
       install: {
         label: '⇪ update',
@@ -586,7 +586,7 @@ export const PROVIDERS: Readonly<Record<SessionProvider, ProviderDescriptor>> = 
       login: {
         action: 'antigravity-login',
         label: 'agy login',
-        title: 'sign in to Antigravity (Google link + pasted code — no VPS shell needed)',
+        title: 'sign in to Antigravity (Google link + pasted code — no shell needed)',
       },
       install: {
         label: '⇩ install agy',
@@ -692,7 +692,7 @@ export const PROVIDERS: Readonly<Record<SessionProvider, ProviderDescriptor>> = 
       login: {
         action: 'cursor-login',
         label: 'cursor login',
-        title: 'sign in to Cursor (browser link — no VPS shell needed)',
+        title: 'sign in to Cursor (browser link — no shell needed)',
       },
       install: {
         label: '⇩ install cursor',

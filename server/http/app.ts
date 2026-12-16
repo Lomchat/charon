@@ -7,7 +7,7 @@ import { gate } from './gate';
 import { securityHeaders, withHeaders } from './headers';
 import { fileResponse, IMMUTABLE, publicEntries, REVALIDATE } from './static';
 import { deskPage, hubPage, loginPage, mobileRedirect, viewPage, type TemplateLoader } from './pages';
-import { loginPost, logoutPost } from './login';
+import { loginLink, loginPost, logoutPost } from './login';
 
 // THE HTTP app, every request but the shell WebSocket (server.js). In order:
 // request context → security headers → trailing-slash redirect → client
@@ -75,6 +75,7 @@ export function createHttpApp(opts: HttpAppOptions): Hono {
   app.get('/desk', (c) => deskPage(opts.templates, c.req.raw));
   app.get('/view', (c) => viewPage(opts.templates, c.req.raw));
   app.get('/login', (c) => loginPage(opts.templates, c.req.raw));
+  app.get('/login/link', (c) => loginLink(c.req.raw));
   // The socket peer (@hono/node-server's `incoming`): the login throttle's
   // ground truth, never a header the client writes.
   app.post('/login', (c) => loginPost(c.req.raw, (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress ?? null));

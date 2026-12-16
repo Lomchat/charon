@@ -112,7 +112,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     });
   } catch (e: unknown) {
     if (e instanceof AgentRpcError && e.code === -32601) {
-      return Response.json({ ok: false, reason: 'unsupported', error: 'update this VPS agent to revert safely' }, { status: 501 });
+      return Response.json({ ok: false, reason: 'unsupported', error: "update this machine's agent to revert safely" }, { status: 501 });
     }
     return Response.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, { status: 400 });
   }

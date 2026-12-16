@@ -5,9 +5,11 @@ import { dropAgentClient, getAgentClient } from '@/lib/server/agent/AgentClientP
 import { armAgentClientHooks } from '@/lib/server/agent/autoConnect';
 import { deleteVpsSessions } from '@/lib/server/agent/sessionOps';
 import { validateHost, validateSshUser, validatePort, validateRemotePath } from '@/lib/server/vpsValidate';
+import { getLocalMachine, localUnavailableReason, provesSameMachine } from '@/lib/server/agent/localMachine';
+import { LOCAL_TRANSPORT, isLocalMachine } from '@/lib/server/agent/machineTransport.js';
 import { formatSettingSources, parseSettingSources } from '@/lib/settingSources';
 
-const ALLOWED = ['name', 'ip', 'sshUser', 'sshPort', 'defaultPath', 'claudeSettingSources'] as const;
+const ALLOWED = ['name', 'transport', 'ip', 'sshUser', 'sshPort', 'defaultPath', 'claudeSettingSources'] as const;
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const s = await requireApiSession();
@@ -19,7 +21,22 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const update: Record<string, unknown> = {};
   for (const k of ALLOWED) {
     if (!(k in body)) continue;
-    if (k === 'sshPort') {
+    if (k === 'transport') {
+      // Same agent, same home, another way in (§14.139): nothing moves, so a
+      // row only becomes local once SSH proved it ends in this very home.
+      const [cur] = db.select().from(vps).where(eq(vps.id, id)).all();
+      if (!cur) return Response.json({ error: 'vps not found' }, { status: 404 });
+      const local = body[k] === LOCAL_TRANSPORT;
+      if (!local && body[k] !== 'ssh') return Response.json({ error: 'invalid transport' }, { status: 400 });
+      if (local === isLocalMachine(cur)) continue;
+      if (local) {
+        const why = localUnavailableReason() ?? (getLocalMachine() ? 'another machine already is this computer' : null);
+        if (why) return Response.json({ error: why }, { status: 409 });
+        const proof = await provesSameMachine(cur);
+        if (!proof.ok) return Response.json({ error: proof.error }, { status: 409 });
+      }
+      update[k] = local ? LOCAL_TRANSPORT : 'ssh';
+    } else if (k === 'sshPort') {
       const p = validatePort(body[k]);
       if (p == null) return Response.json({ error: 'invalid ssh port (1..65535)' }, { status: 400 });
       update[k] = p;
@@ -57,7 +74,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
   // If we touch credentials/host, drop the client (it will be recreated
   // with the new values on next access).
-  const credsChanged = ['ip', 'sshUser', 'sshPort'].some((k) => k in update);
+  const credsChanged = ['transport', 'ip', 'sshUser', 'sshPort'].some((k) => k in update);
   if (credsChanged) await dropAgentClient(id).catch(() => {});
   db.update(vps).set(update).where(eq(vps.id, id)).run();
   const [row] = db.select().from(vps).where(eq(vps.id, id)).all();

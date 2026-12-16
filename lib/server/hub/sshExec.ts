@@ -1,5 +1,5 @@
 import 'server-only';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -7,6 +7,7 @@ import type { Vps } from '@/lib/db/schema';
 // Charon-scoped known_hosts — single source shared with the agent transport
 // (sshShared.js) so every connection type trusts the same host keys.
 import { KNOWN_HOSTS_PATH } from '@/lib/server/agent/sshShared.js';
+import { isLocalMachine, machineCommand } from '@/lib/server/agent/machineTransport.js';
 import { getSetting } from './settings';
 
 const DEFAULT_SSH_OPTS = [
@@ -64,7 +65,7 @@ export function openSshSession(vps: Vps): SshSession {
 }
 
 export async function closeSshSession(session: SshSession | undefined): Promise<void> {
-  if (!session) return;
+  if (!session || isLocalMachine(session.vps)) return;
   // `ssh -O exit -S <sock> <user>@<host>` cleanly shuts down the master.
   // Best-effort: if no master is running (already expired, or never opened
   // because the first command failed before the handshake), this just
@@ -92,7 +93,8 @@ export function shQuote(s: string): string {
   return "'" + String(s).replace(/'/g, "'\\''") + "'";
 }
 
-// Execute a one-shot command on the VPS. Captures stdout/stderr/code.
+// Execute a one-shot command on the VPS (the hub's own machine runs it in a
+// local shell, machineTransport.js). Captures stdout/stderr/code.
 // timeoutMs: hard kill if not finished in time.
 //
 // If `opts.session` is provided, multiplexes over the session's master
@@ -132,7 +134,17 @@ export function sshExec(
       `${vps.sshUser}@${vps.ip}`,
       command,
     ];
-    const child = spawn('ssh', args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    // A local command leads its own process group, so a timeout takes what it
+    // started down with it (over SSH only the client is ours to kill).
+    const local = isLocalMachine(vps);
+    const run = machineCommand(vps, args, { stdio: ['pipe', 'pipe', 'pipe'], detached: local });
+    const child = spawn(run.file, run.args, run.options) as ChildProcessWithoutNullStreams;
+    const killAll = () => {
+      try {
+        if (local && child.pid) process.kill(-child.pid, 'SIGKILL');
+        else child.kill('SIGKILL');
+      } catch {}
+    };
     let stdout = '';
     let stderr = '';
     const feed = (chunk: string) => {
@@ -144,7 +156,7 @@ export function sshExec(
     let settled = false;
     const done = (r: SshResult) => { if (settled) return; settled = true; resolve(r); };
     const killer = setTimeout(() => {
-      try { child.kill('SIGKILL'); } catch {}
+      killAll();
       done({ ok: false, stdout, stderr: stderr + '\n[timeout]', code: null });
     }, timeoutMs);
     child.on('error', (e) => { clearTimeout(killer); done({ ok: false, stdout, stderr: stderr + '\n' + e.message, code: null }); });

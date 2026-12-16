@@ -183,14 +183,14 @@ export default function CustomEndpointModal({ sessionId, engine: initialEngine, 
             <p className="set-meta endpoint-protocol"><AgentLogo kind={engine} size={14} />{providerName(engine)} · {engine === 'claude' ? 'Messages' : 'Responses'} API</p></div>
             <button ref={testButton} type="button" className="endpoint-btn" disabled={!!busy || !valid || !vpsId} onClick={() => probe('test')}>{busy === 'test' ? 'Testing…' : check ? 'Test again' : 'Test connection'}</button></div>
           {!sessionId && <div className="endpoint-test-target"><label>Test with<PickerControl aria-label="Test with" value={engine} disabled={!!busy} onValueChange={(v) => { setEngine(v as EndpointEngine); changed(); }}>{ENDPOINT_ENGINES.map((v) => <option key={v} value={v}>{providerName(v)}</option>)}</PickerControl></label>
-            <label>VPS<PickerControl aria-label="VPS" value={vpsId} disabled={!!busy} onValueChange={(v) => { setVpsId(v); changed(); }}>{vpsList.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</PickerControl></label></div>}
+            <label>Machine<PickerControl aria-label="machine" value={vpsId} disabled={!!busy} onValueChange={(v) => { setVpsId(v); changed(); }}>{vpsList.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</PickerControl></label></div>}
           <div className="endpoint-test-chips" aria-label="Test results">{[
             { label: 'Streaming', ok: check?.streaming }, { label: 'Tool calls + results', ok: check?.tools },
           ].map((fact) => <span key={fact.label} className={`endpoint-test-chip${fact.ok ? ' is-verified' : check ? ' is-failed' : ''}`} title={check ? fact.ok ? 'Verified' : 'Not verified' : 'Not tested'}>
             <span aria-hidden="true">{check ? fact.ok ? '✓' : '×' : '○'}</span>{fact.label}<span className="sr-only">: {check ? fact.ok ? 'Verified' : 'Not verified' : 'Not tested'}</span></span>)}</div>
           <p className="endpoint-parameter-info"><span>Parameters</span>{parameterInfo}</p>
           {check?.error && <p className="endpoint-error" role="alert">{check.error}</p>}
-          <p className="set-meta endpoint-test-scope">API check from your VPS. Full sessions and every tool are not tested.</p>
+          <p className="set-meta endpoint-test-scope">API check from your machine. Full sessions and every tool are not tested.</p>
         </section>
         {showSave && <div className="endpoint-save-option"><div><strong>{source ? 'Save as a new endpoint' : 'Save for reuse'}</strong><p className="set-meta">{source ? 'Keep these changes as a separate saved connection.' : 'Make this connection available in other sessions.'}</p></div><button type="button" role="switch" aria-label="Save for reuse" aria-checked={saveForReuse} className={`toggle${saveForReuse ? ' on' : ''}`} disabled={!!busy} onClick={() => setSaveForReuse(!saveForReuse)}><span className="knob" /></button></div>}
         {error && <p className="endpoint-error" role="alert">{error}</p>}

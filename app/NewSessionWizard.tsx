@@ -26,6 +26,7 @@ import { PROVIDER_CATALOGS } from './modelPickers';
 import { agentAvailability, backendAvailability, backendLauncher, type BackendLauncher, type VpsFix, type VpsFixAction } from './vpsHealth';
 import { ALL_BACKENDS_ENABLED, enabledKinds, type EnabledBackends } from './enabledBackends';
 import { useSearchAutoFocus, useVpsSearch } from './vpsSearch';
+import { machineAddress } from './machine';
 import SettingSourcesPicker from './SettingSourcesPicker';
 import EndpointModelPicker from './EndpointModelPicker';
 import { useSavedEndpoints } from './savedEndpointsStore';
@@ -473,7 +474,7 @@ export default function NewSessionWizard({
     const timer = setTimeout(() => {
       api.checkSessionPath(vpsId, previewPath)
         .then((result) => { if (!cancelled) setPathPreview({ key: previewKey, result }); })
-        .catch(() => { if (!cancelled) setPathPreview({ key: previewKey, result: { ok: false, error: 'The directory could not be verified on the VPS.' } }); });
+        .catch(() => { if (!cancelled) setPathPreview({ key: previewKey, result: { ok: false, error: 'The directory could not be verified on the machine.' } }); });
     }, 350);
     return () => { cancelled = true; clearTimeout(timer); };
   }, [kind, vpsId, previewPath, previewKey, step]);
@@ -502,7 +503,7 @@ export default function NewSessionWizard({
       }
       if (r.ok && r.exists && r.resolved) { choosePath(r.resolved); return; }
     } catch {
-      if (kind === 'agent') { setPathError('The directory could not be verified on the VPS.'); return; }
+      if (kind === 'agent') { setPathError('The directory could not be verified on the machine.'); return; }
       // ssh hiccup — don't block the flow
     } finally {
       setChecking(false);
@@ -668,7 +669,7 @@ export default function NewSessionWizard({
           </div>
         ) : (
           <div className="wiz-crumbs">
-            <Crumb n={1} label={vps ? vps.name : 'VPS'} active={step === 'vps'}
+            <Crumb n={1} label={vps ? vps.name : 'Machine'} active={step === 'vps'}
               done={!!vps && step !== 'vps'} onClick={() => setStep('vps')} />
             <span className="wiz-crumb-sep">▸</span>
             <Crumb n={2} label={pathLabel} active={step === 'path'}
@@ -765,7 +766,7 @@ export default function NewSessionWizard({
         {step === 'vps' && (
           <div className="wiz-body">
             <div className="wiz-label">
-              {kind === 'agent' && !backendFixed ? 'Choose a VPS & backend' : 'Choose a VPS'}
+              {kind === 'agent' && !backendFixed ? 'Choose a machine & backend' : 'Choose a machine'}
             </div>
             <div className="wiz-search">
               <span className="wiz-search-glyph">⌕</span>
@@ -787,9 +788,9 @@ export default function NewSessionWizard({
                 >✕</button>
               )}
             </div>
-            {buckets.length === 0 && <div className="wiz-error">no VPS — add one in « manage VPS »</div>}
+            {buckets.length === 0 && <div className="wiz-error">no machine — add one in « manage machines »</div>}
             {buckets.length > 0 && shownBuckets.length === 0 && (
-              <div className="wiz-empty">no VPS matches « {vpsQuery.trim()} »</div>
+              <div className="wiz-empty">no machine matches « {vpsQuery.trim()} »</div>
             )}
             {shownBuckets.map(({ folder, vps: list }) => (
               <div key={folder.id} className="wiz-folder">
@@ -834,7 +835,7 @@ export default function NewSessionWizard({
                           <span className={`wiz-pick-dot agent-${status}`} />
                           <span className="wiz-pick-main">
                             <span className="wiz-pick-name">{v.name}</span>
-                            <span className="wiz-pick-sub">{v.sshUser}@{v.ip}</span>
+                            <span className="wiz-pick-sub">{machineAddress(v)}</span>
                             {matchEl}
                             {issuesEl}
                           </span>
@@ -867,7 +868,7 @@ export default function NewSessionWizard({
                           <span className={`wiz-pick-dot agent-${status}`} />
                           <span className="wiz-pick-main">
                             <span className="wiz-pick-name">{v.name}</span>
-                            <span className="wiz-pick-sub">{v.sshUser}@{v.ip}</span>
+                            <span className="wiz-pick-sub">{machineAddress(v)}</span>
                             {matchEl}
                             {issuesEl}
                           </span>
@@ -887,7 +888,7 @@ export default function NewSessionWizard({
                         <span className={`wiz-pick-dot agent-${status}`} />
                         <span className="wiz-pick-main">
                           <span className="wiz-pick-name">{v.name}</span>
-                          <span className="wiz-pick-sub">{v.sshUser}@{v.ip}</span>
+                          <span className="wiz-pick-sub">{machineAddress(v)}</span>
                           {matchEl}
                           {rowBlocked && <span className="wiz-pick-sub wiz-pick-blocked">⚠ {rowBlocked.title}</span>}
                         </span>

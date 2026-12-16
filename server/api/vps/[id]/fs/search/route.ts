@@ -98,7 +98,7 @@ function failure(e: unknown): FsSearchResponse {
   if (e instanceof AgentRpcError && e.code === -32601) {
     return {
       ok: false, reason: 'unsupported', files: [],
-      error: 'this VPS runs an agent older than 0.30.0 — update it to search files',
+      error: 'this machine runs an agent older than 0.30.0 — update it to search files',
     };
   }
   const msg = e instanceof Error ? e.message : String(e);

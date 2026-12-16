@@ -1,0 +1,1 @@
+ALTER TABLE `vps` ADD `transport` text DEFAULT 'ssh' NOT NULL;

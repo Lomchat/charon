@@ -1,0 +1,2 @@
+# Run by a Linux shell even from a Windows checkout (WSL).
+*.sh text eol=lf

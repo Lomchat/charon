@@ -79,6 +79,10 @@ export const vpsFolders = sqliteTable('vps_folders', {
 export const vps = sqliteTable('vps', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
+  // 'ssh' (default), or 'local': the computer the hub itself runs on, driven
+  // without SSH (lib/server/agent/machineTransport.js). At most one is local.
+  // ip/ssh_user/ssh_port are then display only, kept so the row can go back.
+  transport: text('transport').notNull().default('ssh'),
   ip: text('ip').notNull(),
   sshUser: text('ssh_user').notNull(),
   sshPort: integer('ssh_port').notNull().default(22),

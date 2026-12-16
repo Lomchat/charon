@@ -47,7 +47,7 @@ function hubLogin(provider: SessionProvider): ComponentType<LoginModalProps> {
   return HubAccountLogin;
 }
 
-const noLocalSignOut = async () => ({ ok: false, error: 'Accounts are managed once for every VPS — open Accounts.' });
+const noLocalSignOut = async () => ({ ok: false, error: 'Accounts are managed once for every machine — open Accounts.' });
 
 export const PROVIDER_LOGIN: Record<SessionProvider, ProviderLoginSurface> = {
   claude: { Modal: hubLogin('claude'), signOut: noLocalSignOut, closesWizard: true },

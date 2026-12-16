@@ -6419,7 +6419,7 @@ export async function startNewSession(opts: {
       // profile and run signed out (§14.115).
       const client = getAgentClientForVpsId(opts.vpsId);
       if (client.status === 'connected' && client.hello && !client.hello.global_accounts) {
-        throw new Error("Update this VPS's agent first — it predates hub accounts.");
+        throw new Error("Update this machine's agent first — it predates hub accounts.");
       }
     }
     if (profile.number > 1 && !(await import('@/lib/server/accounts/store')).isGlobalAccountId(profile.id)) {
@@ -6912,8 +6912,8 @@ export async function stopBackgroundTask(sessionId: string, taskId: string): Pro
     // do — "no such method" in a toast is not an instruction.
     if (e instanceof AgentRpcError && e.code === -32601) {
       throw new Error(processId
-        ? "this VPS's agent is too old to stop a background process — update it (needs 0.53.0)"
-        : "this VPS's agent is too old to stop a task — update it (needs 0.35.0)");
+        ? "this machine's agent is too old to stop a background process — update it (needs 0.53.0)"
+        : "this machine's agent is too old to stop a task — update it (needs 0.35.0)");
     }
     throw e;
   }

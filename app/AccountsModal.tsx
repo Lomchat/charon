@@ -32,11 +32,11 @@ export default function AccountsModal({ enabled, onLogin, onClose }: {
       <div className="app-modal accounts-modal" role="dialog" aria-label="Accounts">
         <button className="modal-close" onClick={onClose}>✕</button>
         <div className="cxl-head"><h2>Accounts</h2></div>
-        <p className="accounts-intro">Sign in once: every account works on every VPS, and Charon keeps it signed in.</p>
+        <p className="accounts-intro">Sign in once: every account works on every machine, and Charon keeps it signed in.</p>
         {(waiting > 0 || unmatched > 0) && (
           <div className="accounts-migration">
             {waiting > 0 && <div>⟳ {waiting} session{waiting > 1 ? 's' : ''} will move to {waiting > 1 ? 'their' : 'its'} account at a quiet moment.</div>}
-            {unmatched > 0 && <div>⚠ {unmatched} session{unmatched > 1 ? 's' : ''} still run{unmatched > 1 ? '' : 's'} on a VPS login: add {unmatched > 1 ? 'their accounts' : 'its account'}, or pick one in the session.</div>}
+            {unmatched > 0 && <div>⚠ {unmatched} session{unmatched > 1 ? 's' : ''} still run{unmatched > 1 ? '' : 's'} on a machine login: add {unmatched > 1 ? 'their accounts' : 'its account'}, or pick one in the session.</div>}
           </div>
         )}
         {!loaded && <div className="cxl-status">⟳ loading…</div>}

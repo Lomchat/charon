@@ -94,10 +94,30 @@ export type CodexModelsResponse = {
 
 // ── VPS ──────────────────────────────────────────────────────────────────────
 
+/** GET /api/hub-release: a hub set up by the installer (hubRelease.ts). */
+export type HubRelease = {
+  version: string;
+  /** A newer release, or null. */
+  latest: string | null;
+  updating: boolean;
+};
+
+/** GET /api/local-machine: the hub's own computer as a machine (§14.139). */
+export type LocalMachineInfo = {
+  /** Why it cannot be one (container, unsupported system…); null = it can. */
+  unavailable: string | null;
+  /** The machine that already is this computer. */
+  machineId: string | null;
+  /** SSH machines that look like this computer: offer the switch on them. */
+  candidates: string[];
+};
+
 export type CreateVpsBody = {
   name: string;
-  ip: string;
-  sshUser: string;
+  /** 'local' = the hub's own computer, no SSH: the address fields are unused. */
+  transport?: 'ssh' | 'local';
+  ip?: string;
+  sshUser?: string;
   sshPort?: number;
   defaultPath?: string | null;
   // Folder in which to place the new VPS. If omitted, the server assigns it

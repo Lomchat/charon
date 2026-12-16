@@ -40,7 +40,7 @@ export default function InstallNotificationPopup({
         >✕</button>
       </div>
       <div className="install-notif-body">
-        VPS <strong>{top.vpsName}</strong>{' — '}
+        <strong>{top.vpsName}</strong>{' — '}
         {top.status === 'success'
           ? 'the agent is installed and operational.'
           : 'bootstrap failed. Check the log to understand.'}
