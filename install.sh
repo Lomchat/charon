@@ -35,7 +35,7 @@ esac
 # A shell under Rosetta says x86_64 on an Apple Silicon Mac.
 if [ "$os" = macos ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" = 1 ]; then cpu=arm64; fi
 if [ "$os" = linux ] && ldd --version 2>&1 | grep -qi musl; then
-  fail "Alpine (musl) has no ready-made release: install from the sources (README)"
+  fail "Alpine (musl) has no ready-made release: install from the sources (docs/server.md)"
 fi
 
 fetch() {

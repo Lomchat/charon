@@ -19,7 +19,7 @@ import { PROVIDERS, type SessionProvider } from '@/lib/sessionCapabilities';
 // alone) and leaves room for a future v2. If the env key is missing we
 // degrade to plaintext-at-rest with a warning — a misconfigured env must
 // never brick the hub. CHANGING MASTER_PASSWORD/MASTER_SALT without
-// re-encrypting loses these values (README § About MASTER_PASSWORD): the
+// re-encrypting loses these values (docs/server.md § The password): the
 // decrypt fails closed → getSetting returns '' and the UI shows the secret
 // as unconfigured (re-enter it to recover).
 const SECRET_SETTING_KEYS: ReadonlySet<string> = new Set([

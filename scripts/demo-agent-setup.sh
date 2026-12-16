@@ -10,7 +10,7 @@
 #
 # This agent backs everything in the README that needs a LIVE VPS: the file
 # explorer, the editor, the git tab / diff viewer / branch chip, and the
-# terminal. The demo hub therefore points its "prod-eu-1" row at 127.0.0.1
+# terminal. The demo hub therefore points its "This computer" row at 127.0.0.1
 # (see scripts/demo-seed.mjs) — every other VPS in the seed is fictitious and
 # unreachable on purpose.
 set -euo pipefail

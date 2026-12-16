@@ -3,7 +3,7 @@
 // (SESSION_SECRET is read from .env so the seeded browser session validates.)
 //
 // IPs use RFC 5737 documentation ranges (192.0.2.x / 203.0.113.x) — non-routable
-// — except `prod-eu-1` = 127.0.0.1, the ISOLATED local charon-agent from
+// — except `This computer` = 127.0.0.1, the ISOLATED local charon-agent from
 // scripts/demo-agent-setup.sh. That one box is REAL: it is what makes the file
 // explorer, the editor, the git tab and the terminal shots live rather than
 // mocked, and its sessions' cwd is the fictitious /srv/checkout-service repo
@@ -54,9 +54,10 @@ db.prepare(`INSERT INTO sessions (id, user_id, expires_at) VALUES (?,1,?)`)
 
 // Folders
 const folders = [
-  ['f_prod', 'Production', 0],
-  ['f_stg', 'Staging', 1],
-  ['f_labs', 'Labs', 2],
+  ['f_mine', 'Mine', 0],
+  ['f_prod', 'Production', 1],
+  ['f_stg', 'Staging', 2],
+  ['f_labs', 'Labs', 3],
   ['default', 'No folder', 99],
 ];
 for (const [id, name, pos] of folders)
@@ -82,9 +83,9 @@ const CODEX_V = '0.144.4';
 const CODEX_CLI_V = '0.147.0';
 // [id, name, ip, user, folder, pos, dual]  dual=false → Claude-only / shells-only
 const vpses = [
-  // prod-eu-1 → the REAL isolated localhost agent (scripts/demo-agent-setup.sh).
+  // This computer → the REAL isolated localhost agent (scripts/demo-agent-setup.sh).
   // It hosts the hero sessions, so their files, git state and shells are live.
-  ['v_eu1', 'prod-eu-1',   '127.0.0.1',   'charondemo', 'f_prod', 0, true],
+  ['v_eu1', 'This computer', '127.0.0.1', 'charondemo', 'f_mine', 0, true],
   ['v_api', 'api-gateway', '192.0.2.24',  'deploy', 'f_prod', 1, true],
   ['v_stg', 'staging-01',  '203.0.113.7', 'ubuntu', 'f_stg',  0, true],
   ['v_ml',  'ml-trainer',  '203.0.113.42', 'root',  'f_labs', 0, true],
@@ -114,33 +115,37 @@ for (const [vps, path] of [
 // [id, kind, vps, cwd, name, status, mode, color, model, effort, effModel, unread]
 const CO = '#7c9cff', CY = '#ffd479', GR = '#9be29b', PK = '#ff9bc1', VB = '#b79bff', TL = '#79d6c4';
 const sessions = [
-  // Production · prod-eu-1 (the LIVE box) — Claude (HERO) + Codex on the SAME
+  // Mine · This computer (the LIVE box) — Claude (HERO) + Codex on the SAME
   // checkout-service checkout: their files, git status and shells are real.
-  ['s_auth',   'claude', 'v_eu1', REPO,        'refactor auth middleware',   'active',   'acceptEdits',     CO, 'claude-opus-4-8', 'high',   'claude-opus-4-8', 0],
-  ['s_review', 'codex',  'v_eu1', REPO,        'audit /checkout endpoint',   'active',   'workspace-write', TL, 'gpt-6',     'high',   'gpt-6',     0],
+  ['s_auth',   'claude', 'v_eu1', REPO,        'refactor auth middleware',   'active',   'acceptEdits',     CO, 'claude-opus-5-5', 'high',   'claude-opus-5-5', 0],
+  ['s_review', 'codex',  'v_eu1', REPO,        'audit /checkout endpoint',   'active',   'workspace-write', TL, 'gpt-6.1-sol',     'high',   'gpt-6.1-sol',     0],
   // Production · api-gateway — Claude (thinking, pending permission) + Codex
-  ['s_tests',  'claude', 'v_api', '/srv/api',  'fix flaky integration tests','thinking', 'normal',          CY, 'claude-opus-4-8', 'high',   'claude-opus-4-8', 0],
-  ['s_build',  'codex',  'v_api', '/srv/api',  'port build to esbuild',      'active',   'workspace-write', VB, 'gpt-6',     'medium', 'gpt-6',     0],
+  ['s_tests',  'claude', 'v_api', '/srv/api',  'fix flaky integration tests','thinking', 'normal',          CY, 'claude-opus-5-5', 'high',   'claude-opus-5-5', 0],
+  ['s_build',  'codex',  'v_api', '/srv/api',  'port build to esbuild',      'active',   'workspace-write', VB, 'gpt-6.1-sol',     'medium', 'gpt-6.1-sol',     0],
   // Staging · staging-01 — a sleeping Claude session + a finished-unread one
-  ['s_mig',    'claude', 'v_stg', '/srv/web',  'migrate ORM to Drizzle',     'sleeping', 'normal',          GR, 'claude-sonnet-4-6','high',  null,              0],
-  ['s_docs',   'claude', 'v_stg', '/srv/web',  'generate API reference',     'sleeping', 'normal',          CO, 'claude-opus-4-8', 'medium', 'claude-opus-4-8', 1],
+  ['s_mig',    'claude', 'v_stg', '/srv/web',  'migrate ORM to Drizzle',     'sleeping', 'normal',          GR, 'claude-sonnet-5-5','high',  null,              0],
+  ['s_docs',   'claude', 'v_stg', '/srv/web',  'generate API reference',     'sleeping', 'normal',          CO, 'claude-opus-5-5', 'medium', 'claude-opus-5-5', 1],
   // Labs · ml-trainer — a sleeping Codex session (read-only sandbox)
-  ['s_pipe',   'codex',  'v_ml',  '/data/pipeline', 'profile data pipeline', 'sleeping', 'read-only',       PK, 'gpt-6',     'xhigh',  'gpt-6',     0],
+  ['s_pipe',   'codex',  'v_ml',  '/data/pipeline', 'profile data pipeline', 'sleeping', 'read-only',       PK, 'gpt-6.1-sol',     'xhigh',  'gpt-6.1-sol',     0],
 ];
+// The hub accounts they run on: ids only. The accounts and their gauges are
+// browser fixtures (demo-shots.mjs): the demo hub holds no credential.
+const ACCOUNT = { claude: 'c1a0de0000000001', codex: 'c0de000000000001' };
 const insSes = db.prepare(`INSERT INTO agent_sessions
   (id,native_session_id,vps_id,kind,cwd,name,status,permission_mode,created_at,last_used_at,
-   color,model,effort,effective_model,unread_stop,sleep_requested)
-  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)`);
+   color,model,effort,effective_model,unread_stop,provider_config,sleep_requested)
+  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)`);
 let age = 0;
 for (const [id, kind, vps, cwd, name, status, mode, color, model, effort, effModel, unread] of sessions) {
   insSes.run(id, 'thread-' + id, vps, kind, cwd, name, status, mode,
-    now - 5400, now - 90 - (age += 30), color, model, effort, effModel, unread);
+    now - 5400, now - 90 - (age += 30), color, model, effort, effModel, unread,
+    JSON.stringify({ accountProfile: ACCOUNT[kind] }));
 }
 
 // Persistent shells: NONE seeded on purpose. A seeded shell row on an
 // unreachable VPS makes reconcileShellsOnBoot SSH-probe that box at boot and
 // flip it to 'error' (and would prune the phantom). The one live/openable shell
-// — on prod-eu-1, the isolated local agent — is created on demand by
+// — on This computer, the isolated local agent — is created on demand by
 // demo-shots.mjs, so it appears next to that box's Claude and Codex sessions.
 
 // ── Message helper (stamps assistant rows with the per-message model chip) ──
@@ -155,7 +160,7 @@ const tr = (id, content, isErr = false) =>
   JSON.stringify({ type: 'tool_result', tool_use_id: id, content, is_error: isErr });
 
 // ── HERO Claude conversation (s_auth) — auth refactor + a live todo list ──
-conv('s_auth', 'claude-opus-4-8', [
+conv('s_auth', 'claude-opus-5-5', [
   ['user', 'Refactor the auth middleware to use the new async session store, then add sliding-window rate limiting on the /login route (5 attempts / 15 min per IP).', 600],
   ['thinking', 'Let me read the current middleware and the session store interface before changing anything — I want to keep the cookie contract identical and only swap the lookup.', 592],
   ['assistant', "I'll preserve the cookie contract, switch to the async session store, and add a sliding-window limiter before the login handler.", 590],
@@ -196,7 +201,7 @@ for (const [phase, body, dt] of [['before', authBefore, 574], ['after', authAfte
   }), null, now - dt);
 
 // ── Codex conversation (s_review) — a security audit with Codex tools ──
-conv('s_review', 'gpt-6', [
+conv('s_review', 'gpt-6.1-sol', [
   ['user', 'Audit the new /checkout endpoint for injection and authz gaps, then patch anything you find. Keep the diff minimal.', 480],
   ['assistant', "I'll map the request path first, grep for raw query building and missing ownership checks, then patch. Planning it out:", 476],
   ['tool_use', tu('c1', 'update_plan', { plan: [
@@ -231,22 +236,22 @@ insMsg.run('s_review', 'edit_snapshot', JSON.stringify({
 }), null, now - 459);
 
 // Short openers so the other sessions aren't empty if opened / hovered.
-conv('s_tests', 'claude-opus-4-8', [
+conv('s_tests', 'claude-opus-5-5', [
   ['user', 'The integration tests for /login flake ~1 in 5 runs on CI. Find the race and stabilise them.', 300],
   ['assistant', "Likely a shared-state or timing race. Let me reproduce it under a repeat runner and watch which assertion drops first.", 296],
 ]);
-conv('s_build', 'gpt-6', [
+conv('s_build', 'gpt-6.1-sol', [
   ['user', 'Replace the webpack build with esbuild; keep the same output layout and env-var injection.', 900],
   ['assistant', "Starting from the webpack config so the esbuild setup matches output paths, loaders and defines exactly.", 895],
 ]);
-conv('s_mig', 'claude-sonnet-4-6', [
+conv('s_mig', 'claude-sonnet-5-5', [
   ['user', 'Migrate the raw-SQL models under src/db to Drizzle, one table at a time, tests green between each.', 7200],
 ]);
-conv('s_docs', 'claude-opus-4-8', [
+conv('s_docs', 'claude-opus-5-5', [
   ['user', 'Generate an OpenAPI reference for every route under /api and wire it into the docs site.', 3600],
   ['assistant', "Done — 37 routes documented and the reference is building into docs/api. I left a TODO where three admin routes need example payloads.", 1200],
 ]);
-conv('s_pipe', 'gpt-6', [
+conv('s_pipe', 'gpt-6.1-sol', [
   ['user', 'Profile the nightly ETL and tell me where the 40 min is going before we optimise anything.', 10800],
 ]);
 
