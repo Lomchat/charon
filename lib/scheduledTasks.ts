@@ -134,6 +134,8 @@ export function describeSchedule(schedule: string, recurring: boolean): string {
  *  JSON in `content`, decoded by `parseScheduledFire`. */
 export type ScheduledFire = {
   prompt: string; source: string; taskId?: string; schedule?: string; recurring?: boolean;
+  /** Source 'reminder' (lib/reminders.ts): its name; `schedule` is in words. */
+  title?: string;
 };
 
 export function scheduledFireContent(ev: Record<string, unknown>): string {
@@ -141,6 +143,7 @@ export function scheduledFireContent(ev: Record<string, unknown>): string {
     prompt: typeof ev.prompt === 'string' ? ev.prompt : '',
     source: typeof ev.source === 'string' ? ev.source : 'schedule_wakeup',
     ...(typeof ev.taskId === 'string' ? { taskId: ev.taskId } : {}),
+    ...(typeof ev.title === 'string' ? { title: ev.title } : {}),
     ...(typeof ev.schedule === 'string' ? { schedule: ev.schedule } : {}),
     ...(typeof ev.recurring === 'boolean' ? { recurring: ev.recurring } : {}),
   };

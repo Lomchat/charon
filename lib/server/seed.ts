@@ -15,6 +15,7 @@ import { validateConfigAtBoot } from './configCheck';
 import { reconcileShellsOnBoot, armShellReconcileLoop } from './shell/shellSession';
 import { ensureSessionHandles } from './agent/sessionHandles';
 import { armScheduledResumes } from './agent/scheduledResume';
+import { armReminders } from './hub/reminders';
 import { rawSqlite } from '@/lib/db';
 import { CONVERSATION_INDEX_NAME, ensureConversationIndex } from '@/lib/db/conversationIndex';
 
@@ -117,6 +118,8 @@ const STEPS: Step[] = [
   { name: 'sdkWatch', run: () => armSdkAutoUpdate() },
   // Routines (§14.120): the hub's own weekly clock (globalThis singleton).
   { name: 'routines', run: () => armRoutineScheduler() },
+  // Reminders (§14.142): prompts sent back to their own conversation.
+  { name: 'reminders', run: () => armReminders() },
   // Auto-sleep (§14.137): idle sessions doze to free their processes.
   { name: 'autoSleep', run: () => armAutoSleep() },
   // The usage ledger (§14.141): what every machine's transcripts gained.

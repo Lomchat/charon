@@ -218,6 +218,9 @@ METHODS = {
     # Delete one of YOUR sub-sessions; the hub deletes (agent >= 0.139.0).
     "peer_kill",
     "peer_kill_resolve",
+    # A session's own reminders; the hub keeps them (agent >= 0.184.0, §14.142).
+    "peer_schedule",
+    "peer_schedule_resolve",
     "peer_status",
     "peer_conversation",
     "peer_inbox",

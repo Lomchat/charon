@@ -341,6 +341,8 @@ class Server:
         self.spawn_waiters: dict[str, asyncio.Future] = {}
         # peer_kill requests awaiting the hub's peer_kill_resolve.
         self.kill_waiters: dict[str, asyncio.Future] = {}
+        # peer_schedule requests awaiting the hub's peer_schedule_resolve.
+        self.schedule_waiters: dict[str, asyncio.Future] = {}
         # In-flight spawns per parent: counted with the live children so parallel
         # calls cannot all pass the limit before any child exists.
         self.spawn_pending: dict[str, int] = {}
@@ -1330,7 +1332,7 @@ class Server:
         transient = event_name in (
             "shell_idle", "shell_status", "usage", "bg_task_progress", "generation_progress",
             "tool_progress", "edit_progress", "plan_progress",
-            "codex_signal", "peer_spawn_request", "peer_kill_request", "compacting",
+            "codex_signal", "peer_spawn_request", "peer_kill_request", "peer_schedule_request", "compacting",
             # Which runtime a session runs in: hello re-states it on connect.
             "session_runtime",
             # A peer answer waits for this sleeping session: the hub wakes it.
@@ -2463,6 +2465,35 @@ class Server:
         return {"ok": True, "handle": handle,
                 "deleted": [h for h in deleted if isinstance(h, str)] if isinstance(deleted, list) else []}
 
+    async def _peer_schedule(self, params: dict[str, Any]) -> dict[str, Any]:
+        """A session's own reminders (§14.142): the hub keeps them and sends
+        them; this carries one operation there and its answer back. Which
+        session asks is the transport's word, never the model's."""
+        source_id = params.get("source_session_id")
+        if not isinstance(source_id, str) or source_id not in self.sessions:
+            raise RpcError(ERR_SESSION_NOT_FOUND, "peer source session not found")
+        op, args = params.get("op"), params.get("args")
+        if op not in ("create", "list", "update", "delete") or not isinstance(args, dict):
+            raise RpcError(ERR_INVALID_PARAMS, "op must be create, list, update or delete, with args")
+        if not self.subscribers.get(source_id):
+            raise RpcError(ERR_SESSION_DEAD, "the Charon hub is not connected")
+        request_id = uuid.uuid4().hex
+        fut: asyncio.Future = asyncio.get_running_loop().create_future()
+        self.schedule_waiters[request_id] = fut
+        try:
+            self._emit({"event": "peer_schedule_request", "session_id": source_id,
+                        "request_id": request_id, "op": op, "args": args})
+            outcome = await asyncio.wait_for(fut, _SPAWN_HUB_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            raise RpcError(ERR_INTERNAL, "the hub did not answer (it may be too old for reminders): "
+                                         "nothing was scheduled as far as this session knows")
+        finally:
+            self.schedule_waiters.pop(request_id, None)
+        if not outcome.get("ok"):
+            raise RpcError(ERR_INVALID_PARAMS, str(outcome.get("error") or "the hub refused")[:500])
+        result = outcome.get("result")
+        return {"ok": True, **(result if isinstance(result, dict) else {})}
+
     def _peer_abandon_source(self, source_id: str) -> None:
         """A deleted session hears nothing more: answers waiting for it go."""
         for row in self.peer_messages.values():
@@ -2532,7 +2563,7 @@ class Server:
     _META_METHODS = frozenset({
         "cli_agents",
         "peer_list", "peer_send", "peer_spawn", "peer_spawn_resolve", "peer_interrupt",
-        "peer_kill", "peer_kill_resolve",
+        "peer_kill", "peer_kill_resolve", "peer_schedule", "peer_schedule_resolve",
         "peer_status", "peer_conversation", "peer_inbox", "peer_read", "peer_hidden_set",
         "hello", "ping", "list_sessions", "get_usage", "account_profiles",
         "accounts_set", "accounts_list", "accounts_merge_history", "accounts_transcript_check",
@@ -2743,6 +2774,17 @@ class Server:
         if method == "peer_kill_resolve":
             request_id = params.get("request_id")
             fut = self.kill_waiters.get(request_id) if isinstance(request_id, str) else None
+            if fut is None or fut.done():
+                return {"ok": True, "known": False}
+            fut.set_result(params)
+            return {"ok": True, "known": True}
+
+        if method == "peer_schedule":
+            return await self._peer_schedule(params)
+
+        if method == "peer_schedule_resolve":
+            request_id = params.get("request_id")
+            fut = self.schedule_waiters.get(request_id) if isinstance(request_id, str) else None
             if fut is None or fut.done():
                 return {"ok": True, "known": False}
             fut.set_result(params)
@@ -3535,7 +3577,8 @@ class Server:
                     return {"ok": True, "duplicate": True}
                 fut: asyncio.Future = asyncio.get_running_loop().create_future()
                 self.inflight_inputs[key] = fut
-                kw = session_ops.input_kwargs(s, cmid, params.get("send_now"))
+                # `composed`: a reminder the hub sends, typed by nobody (§14.142).
+                kw = session_ops.input_kwargs(s, cmid, params.get("send_now"), params.get("composed"))
                 try:
                     if codex_inputs is not None:
                         res = await s.send_input(content, codex_inputs, **kw)

@@ -477,6 +477,10 @@ export type AgentEvent = (
   // TRANSIENT (agent >= 0.139.0): the parent asks the hub to DELETE one of its
   // sub-sessions (charon_peer `kill_sub_session`); answered by `peer_kill_resolve`.
   | { event: 'peer_kill_request'; session_id: string; request_id: string; handle: string }
+  // TRANSIENT (agent >= 0.184.0): the session's agent sets, lists, changes or
+  // deletes its own reminders (charon_peer `schedule_*`, §14.142); answered by
+  // `peer_schedule_resolve`.
+  | { event: 'peer_schedule_request'; session_id: string; request_id: string; op: string; args?: Record<string, unknown> }
   // turn_error (agent >= 0.36.0): typed failure off AssistantMessage.error
   // (authentication_failed, billing_error, …) — the same fact §14.65 infers by
   // regexing prose, stated.
@@ -520,6 +524,8 @@ export type AgentMethodName =
   | 'peer_interrupt'
   | 'peer_kill'
   | 'peer_kill_resolve'
+  | 'peer_schedule'
+  | 'peer_schedule_resolve'
   | 'ping'
   | 'list_sessions'
   | 'get_usage'

@@ -787,6 +787,11 @@ export const api = {
     send<OkResponse & ActionSyncStamp>('POST', `/api/sessions/${id}/goal`, { objective }),
   dismissSessionGoal: (id: string) =>
     send<OkResponse & ActionSyncStamp>('POST', `/api/sessions/${id}/goal`, { dismiss: true }),
+  /** `paused` holds it; `run` sends it now (§14.142). */
+  patchReminder: (id: string, reminderId: string, body: { paused?: boolean; run?: true }) =>
+    send<OkResponse & ActionSyncStamp>('PATCH', `/api/sessions/${id}/reminders/${reminderId}`, body),
+  deleteReminder: (id: string, reminderId: string) =>
+    send<OkResponse & ActionSyncStamp>('DELETE', `/api/sessions/${id}/reminders/${reminderId}`),
   setSessionHidden: (id: string, hidden: boolean) =>
     send<OkResponse & ActionSyncStamp & { hidden: boolean; ids: string[] }>('POST', `/api/sessions/${id}/hidden`, { hidden }),
   renameAgentSession: (id: string, name: string | null) =>

@@ -519,6 +519,42 @@ export const sessionScheduledResumes = sqliteTable('session_scheduled_resumes', 
   index('idx_session_scheduled_resumes_session').on(t.sessionId, t.status),
 ]);
 
+// Reminders (CLAUDE.md §14.142): a prompt the HUB sends to this session at a
+// date, once or on weekdays. One row per reminder; the occurrence being served
+// lives on it (`dueAt` … `sentAt`). Times are epoch ms but `createdAt` /
+// `updatedAt` (seconds). States and rules: lib/reminders.ts.
+export const sessionReminders = sqliteTable('session_reminders', {
+  id: text('id').primaryKey(),
+  sessionId: text('session_id').notNull().references(() => agentSessions.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  prompt: text('prompt').notNull(),
+  // Recurring: JSON weekdays (0 = Sunday) + 'HH:MM' in `timezone`; NULL = once.
+  days: text('days'),
+  time: text('time'),
+  timezone: text('timezone').notNull(),
+  nextRunAt: integer('next_run_at'),
+  state: text('state').notNull().default('scheduled'),
+  paused: integer('paused').notNull().default(0),
+  // The occurrence being served: its slot, its idempotency key, its transcript
+  // row, why it waits, its failed attempts and when the next one may go.
+  dueAt: integer('due_at'),
+  clientMessageId: text('client_message_id'),
+  rowId: integer('row_id'),
+  wait: text('wait'),
+  attempts: integer('attempts').notNull().default(0),
+  retryAt: integer('retry_at'),
+  noticed: integer('noticed').notNull().default(0),
+  sentAt: integer('sent_at'),
+  // How the last occurrence ended: 'done' | 'failed' | 'missed'.
+  lastResult: text('last_result'),
+  lastError: text('last_error'),
+  createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at').notNull().default(sql`(unixepoch())`),
+}, (t) => [
+  index('idx_session_reminders_session').on(t.sessionId),
+  index('idx_session_reminders_due').on(t.state, t.nextRunAt),
+]);
+
 export const sessionPendingPermissions = sqliteTable('session_pending_permissions', {
   id: text('id').primaryKey(),
   sessionId: text('session_id').notNull().references(() => agentSessions.id, { onDelete: 'cascade' }),
@@ -798,6 +834,7 @@ export const userCommands = sqliteTable('user_commands', {
 export type UserCommandRow = typeof userCommands.$inferSelect;
 export type AgentSessionMessageRow = typeof sessionMessages.$inferSelect;
 export type SessionScheduledResume = typeof sessionScheduledResumes.$inferSelect;
+export type SessionReminder = typeof sessionReminders.$inferSelect;
 // Internal compact-storage fields are deliberately not part of the API type:
 // route projections expose `wireContent ?? content` under the original
 // `content` key and never leak a second copy or implementation metadata.

@@ -1931,9 +1931,11 @@ export default function SessionView({
             provider={asSessionProvider(sessionKind)}
             sessionStatus={status ?? 'sleeping'} onOpenSession={onOpenSession ? openSubSession : undefined}
             onResumeWorkflow={sessionKind === 'claude' ? resumeWorkflow : undefined} />
-          {/* What will wake the session later (CronCreate / ScheduleWakeup /
-              /loop), from its summary. Same placement, same reason. */}
-          <ScheduledTasksBar state={selected.scheduledTasks} sessionStatus={status ?? 'sleeping'} />
+          {/* What will wake the session later (its reminders, the CLI's
+              CronCreate / ScheduleWakeup / /loop), from its summary. Same
+              placement, same reason. */}
+          <ScheduledTasksBar state={selected.scheduledTasks} reminders={selected.reminders} sessionId={sessionId}
+            sessionStatus={status ?? 'sleeping'} />
           {/* What the session keeps working toward (§14.119). */}
           {supportsSessionCapability(sessionKind, 'goal') && (
             <GoalBar goal={selected.goal} sessionId={sessionId} provider={asSessionProvider(sessionKind)} />

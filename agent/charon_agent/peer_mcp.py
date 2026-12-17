@@ -35,7 +35,14 @@ PEER_MODEL_INSTRUCTIONS = (
     "\"in parallel\" means your native subagent tool; ordinary coding tasks need "
     "neither. Its final answer arrives later as a <charon-peer-reply>, once its "
     "background work and its own sub-sessions are done (a failure arrives the same "
-    "way): end your turn, never poll."
+    "way): end your turn, never poll. "
+    "REMINDERS: when the user wants something later or regularly (\"in an hour\", "
+    "\"tomorrow at 9\", \"every Monday\"), use schedule_create: at that time Charon "
+    "sends your prompt back into THIS conversation, even asleep or with no browser "
+    "open. Prefer it to a native scheduler (CronCreate, ScheduleWakeup, which only "
+    "run while this process does), and never build one with cron, systemd or a "
+    "script. Then tell the user the exact date it returned. Intervals under a day "
+    "are not available: say so, never imitate them with chained reminders."
 )
 
 
@@ -229,6 +236,86 @@ _TOOLS = [
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
         "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
     },
+    # The session's own reminders (§14.142), kept and sent by the hub. Nothing
+    # here reaches beyond this conversation: no approval asked for them.
+    {
+        "name": "schedule_create",
+        "description": (
+            "Set a reminder: at the given time Charon sends `prompt` back into this "
+            "conversation, with its whole context, and you answer it here. Survives "
+            "sleep, restarts and closed browsers. Give exactly one of in_minutes, at, "
+            "or repeat_time (with repeat_days). Returns the exact date: tell it to the "
+            "user. If you are busy then, it waits for the end of your turn."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "prompt": {"type": "string",
+                           "description": "What to do at that time, complete: what to check, where, and what "
+                                          "to tell the user"},
+                "title": {"type": "string", "description": "A few words the user will recognise it by"},
+                "in_minutes": {"type": "integer", "minimum": 1, "description": "Once, this many minutes from now"},
+                "at": {"type": "string", "description": "Once, at this local date and time: YYYY-MM-DDTHH:MM"},
+                "repeat_time": {"type": "string", "description": "Again and again, at this local time: HH:MM, 24 h"},
+                "repeat_days": {"type": "array",
+                                "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]},
+                                "description": "With repeat_time: on these days (default: every day)"},
+                "timezone": {"type": "string",
+                             "description": "IANA zone of at / repeat_time, when the user names a place "
+                                            "(\"French time\" = Europe/Paris). Default: the user's own zone"},
+            },
+            "required": ["prompt"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True,
+                        "openWorldHint": False},
+    },
+    {
+        "name": "schedule_list",
+        "description": "This conversation's reminders, with their next date and state, and the current time.",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
+                        "openWorldHint": False},
+    },
+    {
+        "name": "schedule_update",
+        "description": (
+            "Change one of this conversation's reminders: its prompt, title or time "
+            "(same fields as schedule_create; a new time re-arms it), or hold it with "
+            "paused."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string"},
+                "prompt": {"type": "string"},
+                "title": {"type": "string"},
+                "in_minutes": {"type": "integer", "minimum": 1},
+                "at": {"type": "string", "description": "YYYY-MM-DDTHH:MM"},
+                "repeat_time": {"type": "string", "description": "HH:MM, 24 h"},
+                "repeat_days": {"type": "array",
+                                "items": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}},
+                "timezone": {"type": "string", "description": "IANA zone; default: the reminder's own"},
+                "paused": {"type": "boolean"},
+            },
+            "required": ["id"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True,
+                        "openWorldHint": False},
+    },
+    {
+        "name": "schedule_delete",
+        "description": "Cancel one of this conversation's reminders for good.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"id": {"type": "string"}},
+            "required": ["id"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True,
+                        "openWorldHint": False},
+    },
 ]
 
 
@@ -343,6 +430,12 @@ def _handle(request: dict[str, Any], source_session_id: str, socket_path: str) -
                     "source_session_id": source_session_id,
                     "conversation_id": args.get("conversation_id"),
                 })
+            elif isinstance(name, str) and name.startswith("schedule_"):
+                # Hub answer (25 s) + slack.
+                value = _agent_call(socket_path, "peer_schedule", {
+                    "source_session_id": source_session_id,
+                    "op": name.removeprefix("schedule_"), "args": args,
+                }, timeout=45.0)
             elif name == "list_inbox":
                 value = _agent_call(socket_path, "peer_inbox", {
                     "source_session_id": source_session_id,
