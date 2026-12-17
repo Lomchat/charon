@@ -1606,10 +1606,12 @@ function WorkspacePathGroups({
   // Only ROOTS name a path: a child follows its parent (its slot in the full
   // order is untouched, so the order sent stays complete).
   const movablePaths = useMemo(() => groups.filter((g) => g.rows.length).map((g) => g.path), [groups]);
+  // A folder lands between folders only: its heading places the drop, its
+  // sessions are no slot, and "after X" shows on the next folder's top edge.
   const pathDnd = useReorder(movablePaths, (orderedPaths) => {
     const fullOrder = mergeSidebarPathGroupOrder(allSessions, orderedPaths);
     if (fullOrder) onReorder?.(vpsId, fullOrder);
-  }, { axis: 'y' });
+  }, { axis: 'y', anchor: pathGroupHead, preferBefore: true });
   const pathsMovable = !!onReorder && movablePaths.length > 1;
 
   return (
@@ -1702,6 +1704,11 @@ const SubFoldRow = memo(function SubFoldRow({ parentId, depth, folded, count, at
     </button>
   );
 });
+
+/** A sidebar folder's heading: the part of the folder a dragged folder lands on. */
+function pathGroupHead(group: HTMLElement): HTMLElement | null {
+  return group.querySelector<HTMLElement>(':scope > .cs-path-head');
+}
 
 function SessionPathGroup({
   vpsId, path, rows, total, subFolded, onToggleSubFold, shells, allSessions, collapsed, onToggleCollapsed,

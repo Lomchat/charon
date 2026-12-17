@@ -1,5 +1,6 @@
 'use client';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { startDragAutoScroll } from './dragAutoScroll';
 
 /**
  * Drag-to-reorder for a single list, on native HTML5 drag events.
@@ -47,6 +48,14 @@ export type ReorderHandlers = {
 type Opts = {
   /** Layout direction of the list: 'x' for a strip of tabs, 'y' for a column. */
   axis?: 'x' | 'y';
+  /** The part of an item that places a drop (default: the whole item). A
+   *  sidebar folder is its heading AND its sessions; only the heading may say
+   *  "before/after this folder" — over its sessions there is no slot, or the
+   *  indicator would sit between two sessions a folder can never land in. */
+  anchor?: (item: HTMLElement) => HTMLElement | null;
+  /** "After X" is shown as "before the next item", on the boundary between
+   *  them — not at the bottom of a tall X, far from the pointer. */
+  preferBefore?: boolean;
 };
 
 /**
@@ -67,6 +76,26 @@ export function insertRelative(
   const at = rest.indexOf(target) + (after ? 1 : 0);
   rest.splice(at, 0, from);
   return rest.every((x, i) => x === ids[i]) ? null : rest;
+}
+
+/** Which side of an item a drop at `pos` takes, measured on its anchor's
+ *  [lo, hi] span: true = after, false = before, null = past an anchor that is
+ *  not the whole item (a folder's sessions: no slot there). Above the anchor
+ *  — the item's own top margin — still means "before". Pure (tested). */
+export function dropSide(pos: number, lo: number, hi: number, anchored: boolean): boolean | null {
+  if (anchored && pos > hi) return null;
+  return pos > lo + (hi - lo) / 2;
+}
+
+/** Where the indicator for "before/after `id`" shows: with `preferBefore`,
+ *  "after X" is drawn as "before" the item that follows X. Pure (tested). */
+export function shownSlot(ids: string[], id: string, after: boolean, preferBefore: boolean):
+  { id: string; after: boolean } {
+  if (after && preferBefore) {
+    const next = ids[ids.indexOf(id) + 1];
+    if (next != null) return { id: next, after: false };
+  }
+  return { id, after };
 }
 
 export function useReorder(
@@ -95,8 +124,17 @@ export function useReorder(
   onCommitRef.current = onCommit;
   const axisRef = useRef(axis);
   axisRef.current = axis;
+  const anchorRef = useRef(opts.anchor);
+  anchorRef.current = opts.anchor;
+  const preferBeforeRef = useRef(opts.preferBefore === true);
+  preferBeforeRef.current = opts.preferBefore === true;
+  // The list scrolls near its edges while one of its rows is dragged.
+  const stopScrollRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => { stopScrollRef.current?.(); }, []);
 
   const finish = useCallback(() => {
+    stopScrollRef.current?.();
+    stopScrollRef.current = null;
     draggingRef.current = null;
     overRef.current = null;
     setDraggingId(null);
@@ -115,32 +153,45 @@ export function useReorder(
   const itemProps = useCallback((id: string): ReorderItemProps => {
     let entry = cache.current.get(id);
     if (!entry) {
-      /** Is the pointer past the midpoint of the row it is over? */
-      const isAfter = (e: React.DragEvent) => {
-        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-        return axisRef.current === 'y'
-          ? e.clientY > r.top + r.height / 2
-          : e.clientX > r.left + r.width / 2;
+      /** Is the pointer past the midpoint of the row it is over? null: it is
+       *  over the item but outside its anchor — no slot there. */
+      const isAfter = (e: React.DragEvent): boolean | null => {
+        const item = e.currentTarget as HTMLElement;
+        const anchor = anchorRef.current?.(item) ?? item;
+        const r = anchor.getBoundingClientRect();
+        const y = axisRef.current === 'y';
+        return y ? dropSide(e.clientY, r.top, r.bottom, anchor !== item)
+          : dropSide(e.clientX, r.left, r.right, anchor !== item);
       };
+      const shown = (after: boolean) => shownSlot(idsRef.current, id, after, preferBeforeRef.current);
       const handlers = {
         draggable: true as const,
         onDragStart: (e: React.DragEvent) => {
           draggingRef.current = id;
           setDraggingId(id);
+          stopScrollRef.current?.();
+          stopScrollRef.current = startDragAutoScroll(e.currentTarget as HTMLElement, axisRef.current);
           e.dataTransfer.effectAllowed = 'move';
           // Firefox refuses to start a drag without some payload.
           try { e.dataTransfer.setData('text/plain', id); } catch { /* ignore */ }
         },
         onDragOver: (e: React.DragEvent) => {
           if (!draggingRef.current) return;
+          const after = isAfter(e);
+          if (after == null || insertRelative(idsRef.current, draggingRef.current, id, after) == null) {
+            // Not a slot, or one that moves nothing (right beside the dragged
+            // row): no indicator, and (no preventDefault) no drop.
+            if (overRef.current) { overRef.current = null; setOver(null); }
+            return;
+          }
           // Without preventDefault the browser never fires `drop`.
           e.preventDefault();
           e.dataTransfer.dropEffect = 'move';
-          const after = isAfter(e);
+          const target = shown(after);
           const cur = overRef.current;
-          if (cur?.id === id && cur.after === after) return;   // no re-render per pixel
-          overRef.current = { id, after };
-          setOver({ id, after });
+          if (cur?.id === target.id && cur.after === target.after) return;   // no re-render per pixel
+          overRef.current = target;
+          setOver(target);
         },
         onDrop: (e: React.DragEvent) => {
           const from = draggingRef.current;
@@ -156,6 +207,7 @@ export function useReorder(
           // be the one that lands.
           const after = isAfter(e);
           finish();
+          if (after == null) return;
           const next = insertRelative(idsRef.current, from, id, after);
           if (next) onCommitRef.current(next);
         },

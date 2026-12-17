@@ -1365,7 +1365,10 @@
    sub-session tab hanging under a card; the bright rule marks the active
    tab-row path without recolouring cards. */
 .cs-path-group { margin-top: 12px; padding-top: 1px; }
-.cs-path-group + .cs-path-group { margin-top: 17px; }
+/* The gap between two folders is the next one's PADDING, not a margin: a
+   folder dropped there lands before it (a margin belongs to no folder, so the
+   bar shown there led to a drop that silently did nothing). */
+.cs-path-group + .cs-path-group { margin-top: 0; padding-top: 18px; }
 .cs-path-head {
   display: flex; align-items: center; gap: 7px;
   width: calc(100% - 20px); min-width: 0; margin: 0 10px 3px; padding: 4px 2px;
@@ -6519,8 +6522,8 @@ button.mem-by:hover { color: var(--accent-strong); text-decoration: underline; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-vps-id { flex: none; width: 100%; align-items: center; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-vps-id > :not(.cs-vps-name) { display: none; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-vps-name { max-width: 100%; font-size: 7.5px; letter-spacing: .04em; text-overflow: clip; }
-  .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-path-group,
-  .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-path-group + .cs-path-group { margin-top: 7px; }
+  .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-path-group { margin-top: 7px; }
+  .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-path-group + .cs-path-group { margin-top: 0; padding-top: 8px; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-path-head { justify-content: center; width: auto; margin: 0 4px 2px; padding: 3px 0; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-path-head > :not(.cs-path-ico) { display: none; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-sub-fold { margin: -1px auto 0; padding: 1px 5px 2px; }
@@ -9969,9 +9972,11 @@ html:not([data-file-icons='mono']) .tt-row:not(.ignored) > .tt-ico.fi { opacity:
 .cs-card[data-over="after"]  { box-shadow: inset 0 -2px 0 var(--accent-strong); }
 /* A path group lands ABOVE or BELOW a whole other group, so its bar spans the
    group, not a row — and the dragged group dims entirely, cards included, or
-   only its 9px caption would say what is moving. */
+   only its 9px caption would say what is moving. The bar sits on the boundary
+   between groups ("after X" shows as "before" the next one; only the last
+   group shows "after"), outside the group, never over one of its cards. */
 .cs-path-group[data-over="before"] { box-shadow: inset 0 2px 0 var(--accent-strong); }
-.cs-path-group[data-over="after"]  { box-shadow: inset 0 -2px 0 var(--accent-strong); }
+.cs-path-group[data-over="after"]  { box-shadow: 0 2px 0 var(--accent-strong); }
 
 /* ── Explorer context menu (§14.80) ──────────────────────────────────────── */
 .tt-menu-scrim { position: fixed; inset: 0; z-index: 400; }
