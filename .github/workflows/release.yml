@@ -31,7 +31,7 @@ jobs:
         env: { NODE_ENV: production }
       - run: node scripts/build-release.mjs --out release
       - run: rm -rf release/.cache && ls -la release
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with: { name: release, path: release/, retention-days: 7 }
 
   agent-macos:
