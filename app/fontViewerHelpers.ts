@@ -349,7 +349,7 @@ export function describeFontError(e: unknown): string {
   const err = e as { name?: string; message?: string } | null;
   const msg = String(err?.message ?? e ?? '');
   if (err?.name === 'FileFetchError') {
-    return msg.startsWith('the file') ? msg : `could not read this file from the VPS: ${msg}`;
+    return msg.startsWith('the file') ? msg : `could not read this file from the machine: ${msg}`;
   }
   return 'could not decode this font — the file is damaged or not a TTF, OTF, WOFF or WOFF2 font';
 }

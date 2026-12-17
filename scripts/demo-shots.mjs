@@ -3,22 +3,16 @@
 // agent running (scripts/demo-agent-setup.sh). 100% fictitious data.
 // Output → docs/img/.
 //
-// What this captures (the CURRENT interface):
-//   dashboard.png   desktop 3-column: tab bar, Claude + Codex sessions, usage
-//                   gauge, a cross-session permission popup, the tool panel
-//   chat.png Claude session close-up (streamed answer, tool pairing)
-//   codex-chat.png  Codex session close-up (codex logo bubbles, sandbox mode)
-//   editor.png      the built-in editor: file tree + CodeMirror on a real file
-//   explorer.png    the explorer's context menu over the git-decorated tree
-//   git.png         the git tab: changed files, selection, commit box
+// What this captures:
+//   dashboard.png   the whole desktop, in the default theme (Nordic Tokyo)
+//   editor.png      a file open in the editor, its explorer beside it
 //   diff.png        the full-screen diff reader
-//   usage.png       the account-usage gauges (5h / 7d / weekly caps) popover
-//   shell.png       a LIVE terminal, beside that box's sessions
-//   mobile-*.png    the SAME UI reflowed to a phone
-//   theme-*.png     one matching desktop capture per shipped theme
+//   shell.png       a LIVE terminal
+//   mobile-*.png    the SAME UI on a phone
+//   theme-*.png     the same in the four other themes (docs/screenshots.md)
 //
-// Everything on `prod-eu-1` is LIVE against the demo agent (files, git,
-// terminal); the rest of the fleet is fictitious and unreachable on purpose.
+// `This computer` is LIVE against the demo agent (files, git, terminal); the
+// rest of the fleet is fictitious and unreachable on purpose.
 //
 // The sidebar is rendered in its DEFAULT compact mode ("details" OFF — forced
 // here via localStorage so the shot matches the shipped default on any build).
@@ -44,26 +38,36 @@ const COOKIE = {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const iso = (msFromNow) => new Date(Date.now() + msFromNow).toISOString();
 
-// ── Fictitious account-usage payloads (AccountUsage shape) ──────────────────
-const claudeUsage = {
-  ok: true, fetchedAt: Date.now(), provider: 'claude', subscriptionType: 'max',
-  fiveHour: { utilization: 41, resetsAt: iso(2.4 * 3600e3) },
-  sevenDay: { utilization: 63, resetsAt: iso(3.1 * 86400e3) },
+// ── Fictitious accounts, their gauges and the context window ────────────────
+const account = (id, provider, name, plan) => ({
+  id, provider, number: 1, name, email: 'ada@example.com', displayName: 'Ada', organization: null, plan,
+  accountKey: id, status: 'ok', lastError: null, accessExpiresAt: null, loginExpiresAt: null, lastRefreshAt: null,
+  createdAt: 0, alwaysShow: false,
+});
+const gauges = (id, provider, plan, five, week) => ({
+  ok: true, fetchedAt: Date.now(), provider, subscriptionType: plan, scope: 'account', accountProfile: id, accountKey: id,
+  fiveHour: { utilization: five, resetsAt: iso(2.4 * 3600e3) },
+  sevenDay: { utilization: week, resetsAt: iso(3.1 * 86400e3) },
   limits: [
-    { kind: 'session',       group: 'session', percent: 41, severity: 'normal',  resetsAt: iso(2.4 * 3600e3) },
-    { kind: 'weekly_all',    group: 'weekly',  percent: 63, severity: 'warning',  resetsAt: iso(3.1 * 86400e3) },
-    { kind: 'weekly_scoped', group: 'weekly',  percent: 88, severity: 'critical', resetsAt: iso(3.1 * 86400e3), scopeModel: 'Opus' },
+    { kind: 'session', group: 'session', percent: five, severity: 'normal', resetsAt: iso(2.4 * 3600e3) },
+    { kind: 'weekly_all', group: 'weekly', percent: week, severity: 'normal', resetsAt: iso(3.1 * 86400e3) },
   ],
+});
+// The ids demo-seed.mjs gives the sessions.
+const CLAUDE = 'c1a0de0000000001', CODEX = 'c0de000000000001';
+const accountsAnswer = {
+  accounts: [account(CLAUDE, 'claude', '', 'max'), account(CODEX, 'codex', '', 'pro')],
+  usage: { [CLAUDE]: gauges(CLAUDE, 'claude', 'max', 41, 63), [CODEX]: gauges(CODEX, 'codex', 'pro', 29, 47) },
+  migration: { waiting: 0, unmatched: 0 }, resetNoticesSeen: [],
 };
-const codexUsage = {
-  ok: true, fetchedAt: Date.now(), provider: 'codex', subscriptionType: 'pro',
-  fiveHour: { utilization: 29, resetsAt: iso(1.7 * 3600e3) },
-  sevenDay: { utilization: 47, resetsAt: iso(4.6 * 86400e3) },
-  limits: [
-    { kind: 'session',    group: 'session', percent: 29, severity: 'normal', resetsAt: iso(1.7 * 3600e3) },
-    { kind: 'weekly_all', group: 'weekly',  percent: 47, severity: 'normal', resetsAt: iso(4.6 * 86400e3) },
-  ],
+// The same two logins, as each machine's sessions see them.
+const profilesAnswer = {
+  profiles: ['v_eu1', 'v_api', 'v_stg', 'v_ml'].flatMap((vpsId) => accountsAnswer.accounts.map((a) => ({
+    id: a.id, vpsId, provider: a.provider, name: a.name, number: 1, loggedIn: true, accountKey: a.id,
+    displayName: a.displayName, email: a.email, plan: a.plan, organization: null, alwaysShow: false,
+  }))),
 };
+const contextAnswer = { ok: true, total_tokens: 62_400, max_tokens: 200_000, percentage: 31.2, model: 'claude-opus-5-5' };
 
 // ── Keep the demo DB in its seeded, healthy state before every shot ─────────
 // Reset persisted fixtures before navigation; browser runtime snapshots also
@@ -72,24 +76,14 @@ const SESSION_STATUS = {
   s_auth: 'active', s_review: 'active', s_tests: 'thinking', s_build: 'active',
   s_mig: 'sleeping', s_docs: 'sleeping', s_pipe: 'sleeping',
 };
-// The pending permission drives the cross-session popup. Great on the HERO
-// dashboard, cluttering on the chat close-ups → keep it only where asked.
-const PENDING = {
-  id: 'perm-1', session_id: 's_tests', tool_name: 'Bash',
-  tool_input: JSON.stringify({ command: 'npm test -- login --runInBand', description: 'Run the login test suite serially' }),
-};
-function resetDemoState(keepPending) {
+// The seed's pending permission is dropped: its popup would cover the explorer.
+function resetDemoState() {
   const db = new Database(DB);
   db.pragma('busy_timeout = 5000');
   db.prepare(`UPDATE vps SET agent_status='ok', agent_last_error=NULL, codex_available=1, claude_logged_in=1, codex_logged_in=1`).run();
   const up = db.prepare(`UPDATE agent_sessions SET status=? WHERE id=?`);
   for (const [id, st] of Object.entries(SESSION_STATUS)) up.run(st, id);
-  db.prepare(`DELETE FROM session_pending_permissions WHERE id=?`).run(PENDING.id);
-  if (keepPending) {
-    db.prepare(`INSERT INTO session_pending_permissions (id,session_id,tool_name,tool_input,status,created_at)
-                VALUES (?,?,?,?, 'pending', unixepoch())`)
-      .run(PENDING.id, PENDING.session_id, PENDING.tool_name, PENDING.tool_input);
-  }
+  db.prepare(`DELETE FROM session_pending_permissions WHERE id=?`).run('perm-1');
   db.close();
 }
 // File tabs opened by a previous shot would linger in the (shared, persisted)
@@ -107,7 +101,7 @@ const ONLY = (process.env.SHOTS || '').split(',').map((s) => s.trim()).filter(Bo
 
 async function shot(ctxOpts, fn, file, opts = {}) {
   if (ONLY.length && !ONLY.includes(file.replace(/\.png$/, ''))) return;
-  resetDemoState(!!opts.keepPending);
+  resetDemoState();
   if (!opts.keepFileTabs) closeFileTabs();
   const context = await browser.newContext({ colorScheme: 'dark', deviceScaleFactor: 2, ...ctxOpts });
   await context.addCookies([COOKIE]);
@@ -116,10 +110,16 @@ async function shot(ctxOpts, fn, file, opts = {}) {
   await context.addInitScript(() => {
     try { localStorage.setItem('hub.claude.showDetails.v1', '0'); } catch {}
   });
-  // Usage gauges are live-only server-side → mock the hydration endpoint.
-  await context.route('**/api/vps/*/usage', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json',
-      body: JSON.stringify({ usage: claudeUsage, codexUsage }) }));
+  await context.route('**/api/accounts', (route) => route.fulfill({ json: accountsAnswer }));
+  const usageOf = (provider) => accountsAnswer.usage[provider === 'codex' ? CODEX : CLAUDE];
+  await context.route('**/api/usage', (route) => route.fulfill({ json: {
+    readings: (route.request().postDataJSON()?.targets ?? []).map((t) => ({ ...t, usage: usageOf(t.provider) })),
+  } }));
+  await context.route('**/api/vps/*/usage*', (route) => route.fulfill({ json: {
+    usage: usageOf('claude'), codexUsage: usageOf('codex'), byProvider: { claude: usageOf('claude'), codex: usageOf('codex') },
+  } }));
+  await context.route('**/api/account-profiles*', (route) => route.fulfill({ json: profilesAnswer }));
+  await context.route('**/api/sessions/*/context*', (route) => route.fulfill({ json: contextAnswer }));
   // Demo sessions have no provider process; keep their runtime fixture stable
   // while the real agent continues to serve files, Git and terminal traffic.
   const snapshotResponse = await context.request.get(`${BASE}/api/sessions`);
@@ -145,8 +145,6 @@ async function shot(ctxOpts, fn, file, opts = {}) {
     ...snapshot.vpsRuntime.map((v) => ({ ...v, type: 'vps_status', sessionId: v.id })),
     ...Object.entries(SESSION_STATUS).map(([sessionId, status]) => ({ type: 'status', sessionId, status })),
     { type: 'model_notices', notices: [] },
-    ...(opts.keepPending ? [{ type: 'permission_request', sessionId: PENDING.session_id,
-      id: PENDING.id, tool: PENDING.tool_name, input: JSON.parse(PENDING.tool_input) }] : []),
   ];
   await context.route('**/api/events?*', (route) => route.fulfill({
     contentType: 'text/event-stream', body: 'retry: 60000\n\n' + events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(''),
@@ -154,7 +152,7 @@ async function shot(ctxOpts, fn, file, opts = {}) {
   const page = await context.newPage();
   try {
     await warmAgent(page);
-    resetDemoState(!!opts.keepPending);
+    resetDemoState();
     const theme = opts.theme || 'nordic';
     await open(page);
     const status = await page.evaluate(async (id) => (await fetch('/api/settings', {
@@ -165,7 +163,7 @@ async function shot(ctxOpts, fn, file, opts = {}) {
     await fn(page);
     await page.waitForFunction((id) => document.documentElement.dataset.theme === id, theme);
     await page.mouse.move(0, 0);
-    if (await page.getByText('vps unreachable (ssh)', { exact: true }).isVisible()) throw new Error('Unhealthy demo fixture');
+    if (await page.getByText('machine unreachable (ssh)', { exact: true }).isVisible()) throw new Error('Unhealthy demo fixture');
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: `${OUT}/${file}`, animations: 'disabled', timeout: 60000 });
     console.log('✓ ' + file);
@@ -207,6 +205,11 @@ async function clickToolTab(page, label) {
   await sleep(400);
 }
 const treeRow = (page, name) => page.locator('.tt-name', { hasText: new RegExp(`^${name}$`) }).first();
+// The panel's tabs TOGGLE: clicking the one already open folds the panel.
+async function showTree(page) {
+  if (!await treeRow(page, 'src').isVisible().catch(() => false)) await clickToolTab(page, 'files');
+  await treeRow(page, 'src').waitFor({ timeout: 12000 });
+}
 // The first RPC to the live agent opens the SSH connection; git/tree calls made
 // before it is up answer 'offline'. Warm it, then load the page.
 async function warmAgent(page) {
@@ -215,84 +218,36 @@ async function warmAgent(page) {
   await sleep(1200);
 }
 
-// 1) Desktop dashboard — tab bar, Claude + Codex sessions, usage, permission
-await shot({ viewport: { width: 1920, height: 1040 } }, async (page) => {
+const PROMPT = 'Refactor the auth middleware';
+async function openHero(page, query = '/?session=s_auth') {
   await warmAgent(page);
-  await open(page);
-  await clickSession(page, 'refactor auth middleware');
-  await page.getByText('Refactor the auth middleware', { exact: false }).first().waitFor({ timeout: 10000 });
-  await sleep(2500);
-}, 'dashboard.png', { keepPending: true });
+  await open(page, query);
+  await page.getByText(PROMPT, { exact: false }).first().waitFor({ timeout: 12000 });
+  await sleep(1500);   // let the chat settle: it steals clicks while it scrolls
+}
 
-// 2) Claude chat close-up — the discussion view (model chips, tool pairing)
-await shot({ viewport: { width: 1680, height: 1040 } }, async (page) => {
-  await open(page, '/?session=s_auth');
-  await page.getByText('Refactor the auth middleware', { exact: false }).first().waitFor({ timeout: 12000 });
-  await sleep(1800);
-}, 'chat.png');
+// 1) The whole desktop.
+await shot({ viewport: { width: 1760, height: 990 } }, async (page) => {
+  await openHero(page);
+  await showTree(page);
+  await sleep(1200);
+}, 'dashboard.png');
 
-// 3) Codex chat close-up — codex logo bubbles, gpt-6, sandbox mode
-await shot({ viewport: { width: 1680, height: 1040 } }, async (page) => {
-  await open(page, '/?session=s_review');
-  await page.getByText('Audit the new /checkout endpoint', { exact: false }).first().waitFor({ timeout: 12000 });
-  await sleep(1800);
-}, 'codex-chat.png');
-
-// 4) The built-in editor — LIVE: expand the tree, open the file the seeded
-//     conversation just created. It opens as its own tab, explorer beside it.
-await shot({ viewport: { width: 1920, height: 940 } }, async (page) => {
-  await warmAgent(page);
-  await open(page, '/?session=s_auth');
-  await page.locator('.app-chat').first().waitFor({ timeout: 12000 });
-  await sleep(1200);   // let the chat settle: it steals the click while it scrolls
-  await clickToolTab(page, 'files');
+// 2) The editor — LIVE: the file the seeded conversation just created.
+await shot({ viewport: { width: 1760, height: 990 } }, async (page) => {
+  await openHero(page);
+  await showTree(page);
   await treeRow(page, 'src').click({ timeout: 8000 });
   await treeRow(page, 'middleware').click({ timeout: 8000 });
   await treeRow(page, 'rateLimit\\.ts').dblclick({ timeout: 8000 });
   await page.locator('.cm-content').first().waitFor({ timeout: 12000 });
-  await sleep(900);
-  if (!await treeRow(page, 'middleware').isVisible()) await treeRow(page, 'src').click();
-  if (!await treeRow(page, 'rateLimit\\.ts').isVisible()) await treeRow(page, 'middleware').click();
-  await page.mouse.move(900, 980);   // no stray hover highlight in the tree
-  await sleep(900);
+  await page.evaluate(() => getSelection()?.removeAllRanges());   // the double click selects text
+  await sleep(1500);
 }, 'editor.png');
 
-// 5) The explorer's context menu over the git-decorated tree.
-await shot({ viewport: { width: 1680, height: 1000 } }, async (page) => {
-  await warmAgent(page);
-  await open(page, '/?session=s_auth');
-  await page.locator('.app-chat').first().waitFor({ timeout: 12000 });
-  await sleep(1200);
-  await clickToolTab(page, 'files');
-  await treeRow(page, 'src').click({ timeout: 8000 });
-  await treeRow(page, 'middleware').click({ timeout: 8000 });
-  await treeRow(page, 'rateLimit\\.ts').click({ button: 'right', timeout: 8000 });
-  await page.locator('.tt-menu').waitFor({ timeout: 8000 });
-  await sleep(600);
-}, 'explorer.png');
-
-// 6) The git tab — LIVE status of the demo repo, two files ticked for a commit.
-await shot({ viewport: { width: 1680, height: 1000 } }, async (page) => {
-  await warmAgent(page);
-  await open(page, '/?session=s_auth');
-  await page.locator('.app-chat').first().waitFor({ timeout: 12000 });
-  await sleep(1200);
-  await clickToolTab(page, 'git');
-  await page.locator('.git-tab .gt-files li').first().waitFor({ timeout: 12000 });
-  const boxes = page.locator('.git-tab .gt-files li input[type=checkbox]');
-  for (const i of [0, 1, 2]) await boxes.nth(i).click({ timeout: 4000 }).catch(() => {});
-  await page.locator('.git-tab .gt-msg').first()
-    .fill('auth: swap the session lookup to the async store').catch(() => {});
-  await sleep(800);
-}, 'git.png');
-
-// 7) The diff reader — opened from the git tab. Short viewport on purpose:
-//     the modal is full-height and the demo patch is small.
-await shot({ viewport: { width: 1680, height: 760 } }, async (page) => {
-  await warmAgent(page);
-  await open(page, '/?session=s_auth');
-  await page.locator('.app-chat').first().waitFor({ timeout: 12000 });
-  await sleep(1200);
+// 3) The diff reader — opened from the git tab.
+await shot({ viewport: { width: 1760, height: 660 } }, async (page) => {
+  await openHero(page);
   await clickToolTab(page, 'git');
   await page.locator('.git-tab .gt-files li').first().waitFor({ timeout: 12000 });
   await page.locator('.git-tab .gt-open').first().click({ timeout: 8000 });
@@ -300,19 +255,9 @@ await shot({ viewport: { width: 1680, height: 760 } }, async (page) => {
   await sleep(1000);
 }, 'diff.png');
 
-// 8) Usage gauges — open the header popover (5h / 7d / weekly caps)
-await shot({ viewport: { width: 1440, height: 940 } }, async (page) => {
-  await open(page, '/?session=s_auth');
-  await page.getByText('Refactor the auth middleware', { exact: false }).first().waitFor({ timeout: 12000 });
-  await sleep(700);
-  await page.getByRole('button', { name: 'Show account usage', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Account usage', exact: true }).waitFor();
-  await sleep(1000);
-}, 'usage.png');
-
-// 9) Shell — a LIVE terminal on the demo agent, beside that box's sessions.
+// 4) Shell — a LIVE terminal on the demo agent, beside that box's sessions.
 //    Created on demand so the shell tab/card appears next to them.
-await shot({ viewport: { width: 1920, height: 1040 } }, async (page) => {
+await shot({ viewport: { width: 1760, height: 990 } }, async (page) => {
   await open(page);
   // Mutations go through the PAGE's own fetch, not page.request: the session
   // cookie is SameSite=Lax, so an APIRequestContext POST/DELETE from
@@ -335,7 +280,7 @@ await shot({ viewport: { width: 1920, height: 1040 } }, async (page) => {
   // No `ls -l` (its owner column would print the demo user) and no line
   // carrying a URL (the wrapped-URL helper would pop over the shot).
   const cmds = [
-    "export PS1='\\[\\e[38;5;75m\\]deploy@prod-eu-1\\[\\e[0m\\]:\\[\\e[38;5;150m\\]\\w\\[\\e[0m\\]$ '",
+    "export PS1='\\[\\e[38;5;75m\\]you@this-computer\\[\\e[0m\\]:\\[\\e[38;5;150m\\]\\w\\[\\e[0m\\]$ '",
     'clear', 'ls', 'git status -sb', 'git log --oneline -4', 'head -n 3 deploy.log',
     'git diff --stat',
   ];
@@ -343,13 +288,13 @@ await shot({ viewport: { width: 1920, height: 1040 } }, async (page) => {
   // Typing takes long enough for the unreachable fictitious boxes to go red
   // (3 failed reconnects, §14.34). Re-green them and reload — the terminal
   // comes back from its durable tail replay, the health chips come back clean.
-  resetDemoState(false);
+  resetDemoState();
   await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
   await page.locator('.xterm').first().waitFor({ timeout: 12000 });
   await sleep(2600);
 }, 'shell.png');
 
-// 10) Mobile — the SAME responsive UI at a phone width. The session list is an
+// 5) Mobile — the SAME responsive UI at a phone width. The session list is an
 //     off-canvas drawer opened with the ☰ header button.
 await shot({ viewport: { width: 402, height: 874 }, isMobile: true, hasTouch: true }, async (page) => {
   await open(page, '/?session=s_auth');
@@ -358,28 +303,17 @@ await shot({ viewport: { width: 402, height: 874 }, isMobile: true, hasTouch: tr
   await sleep(1500);
 }, 'mobile-select.png');
 
-// 11) Mobile — deep-link into the chat (full-screen conversation + prompt bar).
+// 6) Mobile — deep-link into the chat (full-screen conversation + prompt bar).
 await shot({ viewport: { width: 402, height: 874 }, isMobile: true, hasTouch: true }, async (page) => {
   await open(page, '/?session=s_auth');
   await page.getByText('Refactor the auth middleware', { exact: false }).first().waitFor({ timeout: 12000 });
   await sleep(2200);
 }, 'mobile-chat.png');
 
-// 12) Mobile — the account-usage rings beside the session title (one per
-//     window, filling with what was used), tapped open to their detail.
-await shot({ viewport: { width: 402, height: 874 }, isMobile: true, hasTouch: true }, async (page) => {
-  await open(page, '/?session=s_auth');
-  await page.getByText('Refactor the auth middleware', { exact: false }).first().waitFor({ timeout: 12000 });
-  await sleep(700);
-  await page.locator('.usage-rings-button').click({ timeout: 8000 });
-  await page.getByRole('dialog', { name: 'Account usage', exact: true }).waitFor();
-  await sleep(600);
-}, 'mobile-usage.png');
-
-// Same conversation and viewport in each shipped theme, selected through the
+// The dashboard in the other themes, selected through the
 // normal settings API so CSS, editor, terminal and browser chrome stay in sync.
-for (const theme of ['nordic', 'daylight', 'etonc', 'cupertino', 'cupertino-night']) {
-  await shot({ viewport: { width: 1680, height: 1040 } }, async (page) => {
+for (const theme of ['daylight', 'etonc', 'cupertino', 'cupertino-night']) {
+  await shot({ viewport: { width: 1760, height: 990 } }, async (page) => {
     await open(page, '/?session=s_auth');
     await page.getByText('Refactor the auth middleware', { exact: false }).first().waitFor();
     await treeRow(page, 'src').waitFor();

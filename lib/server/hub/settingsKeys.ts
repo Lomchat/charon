@@ -27,6 +27,8 @@ export const SETTINGS_WRITE_ALLOWLIST = [
   'app.file_icons',
   // Auto-sleep after N hours idle (lib/autoSleep.ts), validated below.
   'sessions.auto_sleep_hours',
+  'sessions.sub_sleep_hours',
+  'sessions.sub_delete_hours',
   // In-app notification sounds (lib/notificationSounds.ts), validated below.
   ...Object.values(NOTIFICATION_SOUND_KEYS),
   // Hub-wide backend switches + per-provider defaults, DERIVED from the
@@ -56,6 +58,9 @@ export const SETTINGS_WRITE_ALLOWLIST = [
   // 'false' = Claude's answer is not previewed as it is written (the hub
   // drops `assistant_preview`); each block appears once complete. Default on.
   'claude.live_text',
+  // 'false' = no grey next-prompt suggestion in the composer (§14.138).
+  'claude.prompt_suggestions',
+  'codex.prompt_suggestions',
   // Auto-compact window in tokens, fleet-wide, read at every start: '400000'
   // or '' (= 1M, the default). The CLI caps it at the model's own window.
   'claude.auto_compact_window',

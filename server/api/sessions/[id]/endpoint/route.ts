@@ -45,6 +45,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return Response.json(result);
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Could not configure endpoint.';
-    return Response.json({ error: /unknown method|no such method|-32601/i.test(message) ? 'Update the agent on this VPS to use custom endpoints.' : message }, { status: 400 });
+    return Response.json({ error: /unknown method|no such method|-32601/i.test(message) ? 'Update the agent on this machine to use custom endpoints.' : message }, { status: 400 });
   }
 }

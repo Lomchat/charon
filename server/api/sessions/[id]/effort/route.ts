@@ -57,6 +57,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   // client construction, so both apply at the next start. Absent = unchanged.
   let ultracode = typeof body?.ultracode === 'boolean' ? body.ultracode as boolean : undefined;
   const fastMode = typeof body?.fastMode === 'boolean' ? body.fastMode as boolean : undefined;
+  // Codex's Persistent reasoning switch (§14.59). Absent = unchanged.
+  const persistent = typeof body?.persistent === 'boolean' ? body.persistent as boolean : undefined;
   // Codex's speed tier (§14.59): present = change it, null = inherit.
   let serviceTier: string | null | undefined;
   if (body && 'serviceTier' in body) {
@@ -82,7 +84,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
   try {
     // Each switch reaches only its own provider (sessionOps checks the kind).
-    await stream.setEffort(effort as any, { ultracode, fastMode, serviceTier });
+    await stream.setEffort(effort as any, { ultracode, fastMode, serviceTier, persistent });
     return Response.json({ ok: true, sync: syncAfter([id]) });
   } catch (e: any) {
     return Response.json({ error: e?.message ?? String(e) }, { status: 500 });

@@ -110,8 +110,8 @@ const NAV_KEYWORDS: Partial<Record<Cat, string>> = {
   commands: 'slash prompt command',
   updates: 'auto-update sdk version release',
   ...Object.fromEntries(SESSION_PROVIDERS.map((p) => [p, 'model effort speed fast mode default']) as [Cat, string][]),
-  claude: 'model fallback effort speed fast ultracode recap mode settings files catalog api key',
-  codex: 'model effort speed fast ultrafast mode approve reviewer',
+  claude: 'model fallback effort speed fast ultracode recap suggest next prompt tab complete mode settings files catalog api key',
+  codex: 'model effort speed fast ultrafast persistent suggest next prompt tab complete mode approve reviewer',
   cursor: 'model effort speed fast thinking context mode usage',
   antigravity: 'agy gemini google model thinking mode plan',
 };
@@ -412,7 +412,11 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                       </SetRow>
                     </SetCard>
                     <AutoSleepSettings value={s['sessions.auto_sleep_hours']}
-                      onChange={(v) => set('sessions.auto_sleep_hours', v)} />
+                      onChange={(v) => set('sessions.auto_sleep_hours', v)}
+                      subSleep={s['sessions.sub_sleep_hours']}
+                      onSubSleep={(v) => set('sessions.sub_sleep_hours', v)}
+                      subDelete={s['sessions.sub_delete_hours']}
+                      onSubDelete={(v) => set('sessions.sub_delete_hours', v)} />
                     <SetCard title="Connection">
                       <SetRow label="SSH key" hint="Path on the hub server">
                         <input className="st-input st-mono" aria-label="SSH key path" value={s['ssh.private_key_path'] ?? ''}
@@ -553,6 +557,10 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                         <Toggle checked={s['claude.auto_recap'] !== 'false'} size="sm"
                           onChange={(v) => set('claude.auto_recap', v ? '' : 'false')} label="Recap after each turn" />
                       </SetRow>
+                      <SetRow label="Suggest next prompt" hint="Grey in the message box · Tab · from each session's next start">
+                        <Toggle checked={s['claude.prompt_suggestions'] !== 'false'} size="sm"
+                          onChange={(v) => set('claude.prompt_suggestions', v ? '' : 'false')} label="Suggest the next prompt" />
+                      </SetRow>
                       <SetRow label="Compact at" hint="From each session's next start">
                         <Segmented label="Auto-compact window"
                           value={s['claude.auto_compact_window'] === '400000' ? '400k' : '1m'}
@@ -645,7 +653,7 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                           </SetRow>
                         )}
                       </> : <>
-                        <SetRow label="Model" hint="No catalog yet: no signed-in VPS">
+                        <SetRow label="Model" hint="No catalog yet: no signed-in machine">
                           <input className="st-input st-mono" aria-label="Default model" value={s['codex.default_model'] ?? ''}
                             onChange={(e) => set('codex.default_model', e.target.value)} placeholder="gpt-5.6-sol" autoComplete="off" spellCheck={false} />
                         </SetRow>
@@ -662,6 +670,10 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                           onChange={(v) => set('codex.default_approvals_reviewer', v ? 'auto_review' : 'user')}
                           label={providerText.autoReviewDefault('codex')} />
                       </SetRow>
+                      <SetRow label="Suggest next prompt" hint="Grey in the message box · Tab">
+                        <Toggle checked={s['codex.prompt_suggestions'] !== 'false'} size="sm"
+                          onChange={(v) => set('codex.prompt_suggestions', v ? '' : 'false')} label="Suggest the next prompt" />
+                      </SetRow>
                     </SetCard>
                     {usageCard('codex')}
                   </>
@@ -672,7 +684,7 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                   <>
                     {agentHeader('cursor', cursorVps)}
                     <SetCard title="New sessions start with">
-                      <SetRow label="Model" hint={cursorVps ? undefined : 'No catalog yet: no signed-in VPS'}>
+                      <SetRow label="Model" hint={cursorVps ? undefined : 'No catalog yet: no signed-in machine'}>
                         {cursorVps
                           ? <CursorModelPicker catalogVersion={modelNotices.cursor.map((m) => m.id).join(',')} vpsId={cursorVps.id}
                               value={s['cursor.default_model'] ?? ''} onChange={setCursorDefaultModel}
@@ -695,7 +707,7 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                   <>
                     {agentHeader('antigravity', agyVps)}
                     <SetCard title="New sessions start with">
-                      <SetRow label="Model" hint={agyVps ? undefined : 'No catalog yet: no VPS with the CLI'}>
+                      <SetRow label="Model" hint={agyVps ? undefined : 'No catalog yet: no machine with the CLI'}>
                         {agyVps
                           ? <AntigravityModelPicker catalogVersion={modelNotices.antigravity.map((m) => m.id).join(',')} vpsId={agyVps.id}
                               value={s['antigravity.default_model'] ?? ''} onChange={(v) => set('antigravity.default_model', v)}
@@ -770,14 +782,14 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
 
                 {cat === 'updates' && (
                   <>
-                    <SetHeader icon={<IconArrowRepeat />} title="Updates" sub="Agents update themselves when a VPS is idle." />
+                    <SetHeader icon={<IconArrowRepeat />} title="Updates" sub="Agents update themselves when a machine is idle." />
                     {/* One row per DECLARED backend, and the packages it names
                         come from its own registry entry (§14.102). Hand-written,
                         this block had two rows for three backends — and the
                         third's gate defaults ON, so an opt-in backend nobody
                         had enabled was sleeping and resuming every session on
                         every quiet VPS at each of its releases. */}
-                    <SetCard title="Auto-update when a VPS is idle">
+                    <SetCard title="Auto-update when a machine is idle">
                       {SESSION_PROVIDERS.map((p) => {
                         const key = PROVIDERS[p].settings.autoUpdateKey;
                         return (
@@ -786,7 +798,7 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                             <Toggle
                               checked={(s[key] ?? 'true') === 'true'} size="sm"
                               onChange={(v) => set(key, v ? 'true' : 'false')}
-                              label={`auto-update ${providerText.agentLabel(p)} when a VPS is idle`}
+                              label={`auto-update ${providerText.agentLabel(p)} when a machine is idle`}
                             />
                           </SetRow>
                         );

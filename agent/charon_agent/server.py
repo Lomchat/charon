@@ -83,7 +83,7 @@ def _compute_pyz_sha() -> str:
 
 
 _PYZ_SHA = _compute_pyz_sha()
-from . import protocol
+from . import blocking_pool, protocol
 from .protocol import (
     ERR_INTERNAL,
     ERR_INVALID_PARAMS,
@@ -250,7 +250,7 @@ def _peer_read_entries(events: list[dict[str, Any]]) -> list[str]:
 _PEER_HOLD_QUIET_EVENTS = frozenset({
     "assistant_text", "assistant_preview", "thinking", "usage", "generation_progress", "tool_progress",
     "edit_progress", "plan_progress", "bg_task_progress", "codex_signal",
-    "rate_limit", "endpoint_usage", "tool_activity",
+    "rate_limit", "endpoint_usage", "tool_activity", "prompt_suggestion",
 })
 # Idle: a peer turn of its own starts now.
 _PEER_RECEIVE_STATUSES = frozenset({"active", "failed"})
@@ -260,7 +260,7 @@ _PEER_ACCEPT_STATUSES = _PEER_RECEIVE_STATUSES | {"starting", "thinking"}
 _PEER_FINAL_STATUSES = frozenset({"replied", "failed"})
 # Sub-sessions (peer_spawn). Mirrored by the hub (sessionOps.ts).
 MAX_SUBSESSION_DEPTH = 3
-MAX_LIVE_SUBSESSIONS = 10
+MAX_LIVE_SUBSESSIONS = 15
 _SPAWN_HUB_TIMEOUT_S = 25.0
 _SPAWN_READY_TIMEOUT_S = 20.0
 _SPAWN_BG_DEADLINE_S = 5 * 60.0
@@ -308,6 +308,7 @@ class Server:
         # the heavy output keeps flowing only to the WS subscribers (avoids
         # doubling egress — see CLAUDE.md §14 on the shell idle-notify path).
         self.shell_watchers: set[Client] = set()
+        self.clients: set[Client] = set()
         # Idempotency keys for send_input (P1.1): per-session ring of the
         # last client_message_ids ACCEPTED. A hub retry after an ambiguous
         # RPC timeout re-sends the same id → answered {ok, duplicate} without
@@ -805,6 +806,17 @@ class Server:
             out["sub_sessions_starting"] = starting
         return out or None
 
+    def _peer_owns(self, source_id: str, target: Any) -> bool:
+        """`target` is a sub-session of `source_id`, at any depth."""
+        cur, hops = target, 0
+        while cur is not None and hops < 16:
+            parent = getattr(cur, "parent_session_id", None)
+            if parent == source_id:
+                return True
+            cur = self.sessions.get(parent) if isinstance(parent, str) else None
+            hops += 1
+        return False
+
     def _peer_read(self, params: dict[str, Any]) -> dict[str, Any]:
         """What one of the caller's sub-sessions (any depth) is doing, read
         without disturbing it: its state and its latest messages, tool calls
@@ -821,17 +833,7 @@ class Server:
             raise RpcError(ERR_SESSION_NOT_FOUND, f"peer @{handle} not found")
         target = matches[0]
         child_id = str(getattr(target, "session_id", ""))
-        # Owned: the caller is one of its ancestors.
-        cur, hops = target, 0
-        while cur is not None and hops < 16:
-            parent = getattr(cur, "parent_session_id", None)
-            if parent == source_id:
-                break
-            cur = self.sessions.get(parent) if isinstance(parent, str) else None
-            hops += 1
-        else:
-            cur = None
-        if cur is None:
+        if not self._peer_owns(source_id, target):
             raise RpcError(ERR_INVALID_PARAMS, f"@{handle} is not one of your sub-sessions")
         events = list(self.rings.get(child_id) or ())
         if not events:
@@ -1335,6 +1337,8 @@ class Server:
             "session_runtime",
             # A peer answer waits for this sleeping session: the hub wakes it.
             "peer_wake",
+            # The next-prompt guess after a turn: stale once missed (§14.138).
+            "prompt_suggestion",
         )
         if not transient:
             # 1. durable log (mutates payload to add seq, ts)
@@ -2071,10 +2075,12 @@ class Server:
         if target is source:
             raise RpcError(ERR_INVALID_PARAMS, "a session cannot message itself")
         target_status = str(getattr(target, "status", "error"))
+        target_id = str(getattr(target, "session_id", ""))
+        if target_status == "sleeping" and self._peer_owns(source_id, target):
+            return await self._peer_send_waking(params, source_id, target_id, handle)
         if target_status not in _PEER_ACCEPT_STATUSES:
             raise RpcError(ERR_SESSION_DEAD,
                            f"peer @{handle} is not running (status={target_status})")
-        target_id = str(getattr(target, "session_id", ""))
         inbound_id = self.peer_target_active.get(str(source_id))
         inbound = self.peer_messages.get(inbound_id) if inbound_id else None
         if inbound is not None and inbound.get("source_session_id") == target_id:
@@ -2194,6 +2200,36 @@ class Server:
                        "provider": target_kind},
         }
 
+    async def _peer_send_waking(self, params: dict[str, Any], source_id: str,
+                                target_id: str, handle: str) -> dict[str, Any]:
+        """A message to one's OWN idle sub-session wakes it with its context,
+        like a native sub-agent (§14.137). The hub resumes it, and only if it
+        put it to sleep itself: one the user paused stays asleep."""
+        self._emit({"event": "peer_wake", "session_id": source_id,
+                    "target_session_id": target_id})
+        deadline = time.monotonic() + _SPAWN_READY_TIMEOUT_S
+        status = "sleeping"
+        while time.monotonic() < deadline:
+            await asyncio.sleep(0.2)
+            target = self.sessions.get(target_id)
+            if target is None:
+                raise RpcError(ERR_SESSION_NOT_FOUND, f"peer @{handle} is not found")
+            status = str(getattr(target, "status", "error"))
+            if status in _PEER_RECEIVE_STATUSES or status == "thinking":
+                return await self._peer_send(params)
+        if status != "starting":
+            raise RpcError(ERR_SESSION_DEAD,
+                           f"@{handle} is asleep and did not wake up (the user may have paused it)")
+        self._deliver_when_ready(source_id, target_id, params)
+        return {"ok": True, "status": "starting", "handle": handle}
+
+    def _deliver_when_ready(self, source_id: str, child_id: str, send_params: dict[str, Any]) -> None:
+        # The parent's own held request waits for this delivery (§14.93).
+        self.spawn_delivering[source_id] = self.spawn_delivering.get(source_id, 0) + 1
+        bg = asyncio.create_task(self._spawn_deliver_later(child_id, send_params))
+        self.spawn_bg_tasks.add(bg)
+        bg.add_done_callback(self.spawn_bg_tasks.discard)
+
     def _subsession_depth(self, session_id: str) -> int:
         """Number of ancestors of a session (cycle-safe)."""
         depth, seen, cur = 0, {session_id}, self.sessions.get(session_id)
@@ -2267,7 +2303,8 @@ class Server:
             and str(getattr(sess, "status", "error")) in _PEER_LIVE_STATUSES)
         if live_children + self.spawn_pending.get(source_id, 0) >= MAX_LIVE_SUBSESSIONS:
             raise RpcError(ERR_INVALID_PARAMS,
-                           f"too many live sub-sessions ({MAX_LIVE_SUBSESSIONS})")
+                           f"too many live sub-sessions (max {MAX_LIVE_SUBSESSIONS}): "
+                           "delete the finished ones with kill_sub_session first")
         if not self.subscribers.get(source_id):
             raise RpcError(ERR_SESSION_DEAD, "the Charon hub is not connected")
         now = time.monotonic()
@@ -2322,11 +2359,7 @@ class Server:
             result.update(status="delivered", message_id=sent.get("message_id"),
                           conversation_id=sent.get("conversation_id"))
             return result
-        # The parent's own held request waits for this delivery (§14.93).
-        self.spawn_delivering[source_id] = self.spawn_delivering.get(source_id, 0) + 1
-        bg = asyncio.create_task(self._spawn_deliver_later(child_id, send_params))
-        self.spawn_bg_tasks.add(bg)
-        bg.add_done_callback(self.spawn_bg_tasks.discard)
+        self._deliver_when_ready(source_id, child_id, send_params)
         result["status"] = "starting"
         return result
 
@@ -2531,7 +2564,7 @@ class Server:
     _SESSION_METHODS = frozenset({
         "start_session", "subscribe", "unsubscribe", "send_input", "interrupt",
         "set_permission_mode", "set_model", "set_effort", "set_session_name",
-        "side_question", "set_goal",
+        "side_question", "set_goal", "prompt_suggestion",
         "set_session_handle",
         "fork_session", "compact_session", "rollback_session", "review_session",
         "codex_fork_points",
@@ -2568,6 +2601,8 @@ class Server:
                 "agent_version": __version__,
                 # Hub-owned accounts (§14.115): this agent takes `accounts_set`.
                 "global_accounts": True,
+                # A message to one's own sub-session asleep wakes it (§14.137).
+                "sub_wake": True,
                 "agent_pyz_sha": _PYZ_SHA,
                 "sdk_available": SDK_AVAILABLE,
                 "sdk_error": SDK_IMPORT_ERROR,
@@ -2636,7 +2671,8 @@ class Server:
                     "cwd": getattr(sess, "cwd", None),
                     "parent_handle": getattr(sess, "parent_handle", None),
                     "is_child": getattr(sess, "parent_session_id", None) == source_id,
-                    "available": status in _PEER_ACCEPT_STATUSES
+                    "available": (status in _PEER_ACCEPT_STATUSES
+                                  or (status == "sleeping" and self._peer_owns(source_id, sess)))
                     and sid not in self.peer_target_active,
                 }
                 row.update(self._peer_activity(sid, status))
@@ -3545,6 +3581,9 @@ class Server:
         if method == "sleep_session":
             sid = self._require_sid(params)
             s = self._require_session(sid)
+            # A peer request it still owes an answer to is work (§14.93).
+            if params.get("only_if_idle") and sid in self.peer_target_active:
+                return {"ok": False, "busy": True}
             if isinstance(s, RemoteSession):
                 await s.wait_migration()
                 if params.get("only_if_idle"):
@@ -3890,6 +3929,7 @@ class Server:
                 pass
 
     async def serve(self) -> None:
+        blocking_pool.install()
         # ⚠ A socket FILE is NOT proof of a dead daemon, and unlinking it
         # blind (what we did before 0.72.0) is how ONE box ends up with TWO
         # daemons on one state.json: both restore the same sessions, both
@@ -4057,17 +4097,16 @@ class Server:
             pass
         log_task = asyncio.create_task(rotation_loop(log_path))
 
-        async with server:
-            serve_task = asyncio.create_task(server.serve_forever())
+        # Neither `async with server` nor `serve_forever` (it accepts already):
+        # since Python 3.12 both wait, on the way out, until every client has
+        # left. A hub or an open terminal never does on its own, so the daemon
+        # hung before it had saved anything, until it was killed 90 s later.
+        try:
             await stop_evt.wait()
             self._stopping = True
             log_task.cancel()
             ledger_task.cancel()
-            serve_task.cancel()
-            try:
-                await serve_task
-            except asyncio.CancelledError:
-                pass
+            server.close()
             for task in list(self.peer_timeout_tasks.values()):
                 task.cancel()
             self.peer_timeout_tasks.clear()
@@ -4096,12 +4135,17 @@ class Server:
                     self.socket_path.unlink()
             except OSError:
                 pass
+        finally:
+            server.close()
+            for client in list(self.clients):
+                client.writer.transport.abort()
         print("[server] bye", file=sys.stderr, flush=True)
 
     async def _handle_client(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
         client = Client(self, reader, writer)
+        self.clients.add(client)
         try:
             await client.run()
         finally:
@@ -4114,6 +4158,7 @@ class Server:
             try:
                 await client.flush_before_close()
             finally:
+                self.clients.discard(client)
                 # Remove from all subscriptions
                 for sid in list(client.subscribed):
                     self.subscribers.get(sid, set()).discard(client)

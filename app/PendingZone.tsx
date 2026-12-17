@@ -9,8 +9,9 @@ export type PendingKind = 'question' | 'exit_plan' | 'permission';
  * folds the card away to see the chat, a click brings it back. No sizing.
  *
  * Folded, it is a REMINDER strip, never nothing: the agent is blocked until
- * this is answered, so it must stay in sight — and the composer does NOT come
- * back under it, there being nothing to send while the gate is open.
+ * this is answered, so it must stay in sight. A question or a plan hides the
+ * composer; a permission keeps it under the card (SessionView): what is sent
+ * there denies the permission and says what to do instead.
  *
  * Folding is per INTERACTION (a new one always arrives unfolded) and lives in
  * module memory: it survives a session switch (the view remounts), not an F5.

@@ -33,6 +33,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from . import macproc
+
 LEDGER_NAME = "children.json"
 RECORD_INTERVAL_S = 5.0
 TERM_GRACE_S = 3.0
@@ -41,6 +43,8 @@ PROC = Path("/proc")
 
 def proc_stat(pid: int, proc: Path = PROC) -> tuple[str, int, int, int] | None:
     """(state, ppid, sid, start ticks) of `pid`, or None once it is gone."""
+    if macproc.IS_MAC and proc is PROC:
+        return macproc.stat(pid)
     try:
         raw = (proc / str(pid) / "stat").read_text()
         # comm (field 2) is parenthesised and may itself hold spaces or ')'.
@@ -51,6 +55,9 @@ def proc_stat(pid: int, proc: Path = PROC) -> tuple[str, int, int, int] | None:
 
 
 def _comm(pid: int, proc: Path) -> str:
+    if macproc.IS_MAC and proc is PROC:
+        p = macproc.info(pid)
+        return p.name if p and p.name else "?"
     try:
         return (proc / str(pid) / "comm").read_text().strip() or "?"
     except OSError:
@@ -58,6 +65,8 @@ def _comm(pid: int, proc: Path) -> str:
 
 
 def _boot_id(proc: Path) -> str:
+    if macproc.IS_MAC and proc is PROC:
+        return macproc.boot_id()
     try:
         return (proc / "sys" / "kernel" / "random" / "boot_id").read_text().strip()
     except OSError:
@@ -71,6 +80,8 @@ def children_of(pid: int, proc: Path = PROC) -> set[int]:
     Kernels built without CONFIG_PROC_CHILDREN have no such file: scan every
     pid's ppid instead.
     """
+    if macproc.IS_MAC and proc is PROC:
+        return macproc.children(pid)
     found: set[int] = set()
     supported = False
     try:
@@ -115,7 +126,7 @@ class ChildLedger:
         me = os.getpid() if pid is None else pid
         mine = proc_stat(me, self._proc)
         if mine is None:
-            return None  # no /proc: nothing to record, nothing to reap
+            return None  # no process view: nothing to record, nothing to reap
         kids = []
         for child in sorted(children_of(me, self._proc)):
             st = proc_stat(child, self._proc)

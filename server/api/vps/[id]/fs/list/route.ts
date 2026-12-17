@@ -76,7 +76,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     if (e instanceof AgentRpcError && e.code === -32601) {
       return json<FsListResponse>({
         ok: false, entries: [],
-        error: 'this VPS runs an agent older than 0.25.0 — update it to browse files',
+        error: 'this machine runs an agent older than 0.25.0 — update it to browse files',
       });
     }
     const msg = e instanceof Error ? e.message : String(e);

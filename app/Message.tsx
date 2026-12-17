@@ -1,5 +1,5 @@
 'use client';
-import React, { memo, useCallback, useMemo, useState } from 'react';
+import React, { memo, useCallback, useDeferredValue, useMemo, useState } from 'react';
 import dynamic from '@/app/dynamic';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -24,6 +24,7 @@ import { findTextLinks, messageFileTarget, remarkCodeUrls, remarkFilePaths } fro
 import type { MessageFileTarget } from './messageLinks';
 import { rehypeTrimBlockEdges } from './rehypeTrimBlockEdges';
 import { hasMathDelimiters, MATH_REMARK_PLUGINS, mathCodeKind } from './markdownMath';
+import { splitMarkdownBlocks } from './markdownBlocks';
 import MathFormula from './MathFormula';
 import { openFileInGroup } from './fileTabs';
 import { fileLinkViewUrl } from './fileViews';
@@ -280,10 +281,7 @@ function Message({ m, vpsId, cwd, streaming = false, attachedResult, kind = 'cla
       {isAssistant && m.turnUsage && <TurnLedgerLine ledger={m.turnUsage} provider={kind} />}
       <div className="content md">
         {isAssistant && streaming ? (
-          // Parsing + auto-detecting/highlighting the entire growing answer
-          // at 60Hz was quadratic work. The final persisted bubble gets the
-          // full Markdown renderer; the live tail stays deliberately cheap.
-          <span className="streaming-plain">{m.content}</span>
+          <StreamingMarkdown content={m.content} vpsId={vpsId} cwd={cwd} />
         ) : isAssistant || isExternal || isPeerStatus ? (
           // A peer's message, and the one this session sent, are agent-written
           // Markdown like an answer.
@@ -396,8 +394,37 @@ function cachedMarkdown(key: string, chars: number, render: () => React.ReactEle
   return el;
 }
 
-export const MessageMarkdown = memo(function MessageMarkdown({ content, vpsId, cwd }: {
+// The open tail of a streaming answer (§14.17): no language auto-detection
+// (every grammar, per commit), and a mermaid/math fence stays source till its
+// block closes — no diagram or formula redrawn from half a text.
+const LIVE_REHYPE_PLUGINS: NonNullable<React.ComponentProps<typeof ReactMarkdown>['rehypePlugins']> = [
+  rehypeTrimBlockEdges,
+  [rehypeHighlight, { detect: false, ignoreMissing: true, plainText: ['math'] }],
+];
+function LiveCodeBlock(props: React.ComponentPropsWithoutRef<'pre'> & { node?: unknown }) {
+  const language = hastCodeLanguage(props.node);
+  if (language !== 'mermaid' && language !== 'math') return <CodeBlock {...props} />;
+  const { node: _node, children, ...rest } = props;
+  return <div className="code-block"><pre {...rest}>{children}</pre></div>;
+}
+
+/** A streaming answer as Markdown: its closed blocks render once each (memo),
+ *  only the open tail is parsed again per commit (markdownBlocks.ts). None of
+ *  it enters the tree cache: `stop` renders the whole text once. */
+function StreamingMarkdown({ content, vpsId, cwd }: { content: string; vpsId?: string; cwd?: string | null }) {
+  // Lower priority than input: a burst of text never delays a keystroke.
+  const text = useDeferredValue(content);
+  const { closed, tail } = useMemo(() => splitMarkdownBlocks(text), [text]);
+  return <>
+    {closed.map((block, i) => <MessageMarkdown key={i} content={block} vpsId={vpsId} cwd={cwd} live="block" />)}
+    {tail && <MessageMarkdown key="tail" content={tail} vpsId={vpsId} cwd={cwd} live="tail" />}
+  </>;
+}
+
+export const MessageMarkdown = memo(function MessageMarkdown({ content, vpsId, cwd, live }: {
   content: string; vpsId?: string; cwd?: string | null;
+  /** A piece of a streaming answer (StreamingMarkdown): never cached. */
+  live?: 'block' | 'tail';
 }) {
   // Bare paths become explorer links too — only where a VPS can open them.
   // Math parsing only for a text that holds a delimiter (markdownMath.ts).
@@ -415,8 +442,10 @@ export const MessageMarkdown = memo(function MessageMarkdown({ content, vpsId, c
     (url, key) => (key === 'href' || key === 'src') && messageFileTarget(url, vpsId, cwd) ? url : defaultUrlTransform(url),
     [vpsId, cwd],
   );
+  const tail = live === 'tail';
   const components = useMemo(() => ({
     ...MARKDOWN_COMPONENTS,
+    ...(tail ? { pre: LiveCodeBlock } : null),
     a: ({ node: _node, ...props }: React.ComponentProps<'a'> & { node?: unknown }) => (
       <MessageLink {...props} vpsId={vpsId} cwd={cwd} />
     ),
@@ -428,12 +457,15 @@ export const MessageMarkdown = memo(function MessageMarkdown({ content, vpsId, c
       const url = file ? api.fsFileUrl(file.vpsId, file.root, file.path, { inline: true }) : src;
       return <MarkdownImage {...props} src={url} loading="lazy" />;
     },
-  }), [vpsId, cwd]);
+  }), [vpsId, cwd, tail]);
   // react-markdown's sync `Markdown` is a plain function (no hooks): its tree
   // can be computed here and kept.
-  return useMemo(() => cachedMarkdown(`${vpsId ?? ''}\u0000${cwd ?? ''}\u0000${content}`, content.length, () => ReactMarkdown({
-    children: content, remarkPlugins, rehypePlugins: MARKDOWN_REHYPE_PLUGINS, components, urlTransform,
-  })), [content, vpsId, cwd, remarkPlugins, components, urlTransform]);
+  return useMemo(() => {
+    const render = () => ReactMarkdown({
+      children: content, remarkPlugins, rehypePlugins: tail ? LIVE_REHYPE_PLUGINS : MARKDOWN_REHYPE_PLUGINS, components, urlTransform,
+    });
+    return live ? render() : cachedMarkdown(`${vpsId ?? ''}\u0000${cwd ?? ''}\u0000${content}`, content.length, render);
+  }, [content, vpsId, cwd, live, tail, remarkPlugins, components, urlTransform]);
 });
 
 /** YOUR bubble's body, where `> ` lines (a quote made from the chat,
@@ -476,7 +508,10 @@ export function MessageLink({ href, vpsId, cwd, ...props }: React.ComponentProps
   vpsId?: string; cwd?: string | null;
 }) {
   const links = React.useContext(FileLinkContext);
-  const file = messageFileTarget(href ?? '', vpsId, cwd);
+  // Its address was dropped (a scheme react-markdown refuses): an empty href
+  // would open this very page.
+  if (!href) return <span className={props.className} title={props.title}>{props.children}</span>;
+  const file = messageFileTarget(href, vpsId, cwd);
   if (!file) return <a {...props} href={href} target="_blank" rel="noopener noreferrer" />;
   const abs = `${file.root.replace(/\/$/, '')}/${file.path}${file.line ? `:${file.line}` : ''}`;
   if (links) {

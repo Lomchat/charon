@@ -82,7 +82,7 @@ export type BridgeEvent =
   // the change takes effect on the next sleep+resume. null values mean
   // "cleared back to the global default".
   | { type: 'model_changed'; model: string | null; fallbackModel: string | null; appliedAtNextStart: boolean }
-  | { type: 'effort_changed'; effort: EffortLevel | null; ultracode?: boolean; fastMode?: boolean; serviceTier?: string | null; appliedAtNextStart: boolean }
+  | { type: 'effort_changed'; effort: EffortLevel | null; ultracode?: boolean; fastMode?: boolean; serviceTier?: string | null; speedNextTurn?: boolean; persistent?: boolean; appliedAtNextStart: boolean }
   // The Claude CLI's fast-mode verdict, on change (FastModeVerdict).
   | { type: 'fast_mode'; state: string; reason: string | null }
   // effective_model = what Anthropic ACTUALLY billed for the last
@@ -437,7 +437,7 @@ export type SyntheticEvent =
   | { type: 'session_activity'; activity: import('@/lib/sessionActivity').SessionActivity }
   // A rewind removed a suffix of this session's transcript rows: a view
   // re-windows (focused only, like the rows it invalidates).
-  | { type: 'transcript_reset'; reason: 'rollback' | 'edit' }
+  | { type: 'transcript_reset'; reason: 'rollback' | 'edit' | 'fork' }
   // The workspace layout changed (a tab opened / closed / pinned / activated).
   // LOW_VOLUME: tabs are shared across devices, so every connection needs it
   // regardless of which session it is focused on. §14.78.

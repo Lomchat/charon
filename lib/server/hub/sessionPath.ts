@@ -37,6 +37,6 @@ export async function checkSessionPath(v: Vps, path: string, create = false): Pr
   const error = r.code === 3 ? 'The parent directory does not exist or is inaccessible.'
     : r.code === 4 ? 'This path exists but is not a directory.'
     : r.code === 5 ? 'The directory could not be created. Check the parent directory permissions.'
-    : 'The directory could not be verified or accessed on the VPS.';
+    : 'The directory could not be verified or accessed on the machine.';
   return { ok: false, error };
 }

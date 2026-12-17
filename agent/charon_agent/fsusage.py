@@ -44,6 +44,7 @@ import json
 import math
 import os
 import queue
+import re
 import stat
 import subprocess
 import sys
@@ -75,9 +76,9 @@ _SKIP_FS = frozenset({
     "proc", "sysfs", "devtmpfs", "devpts", "tmpfs", "ramfs", "cgroup", "cgroup2",
     "securityfs", "debugfs", "tracefs", "pstore", "bpf", "mqueue", "hugetlbfs",
     "fusectl", "configfs", "autofs", "binfmt_misc", "nsfs", "efivarfs",
-    "rpc_pipefs", "nfsd", "selinuxfs", "squashfs",
+    "rpc_pipefs", "nfsd", "selinuxfs", "squashfs", "devfs",
     "nfs", "nfs4", "cifs", "smb3", "smbfs", "9p", "ceph", "glusterfs", "davfs",
-    "afs", "lustre", "gpfs", "sshfs",
+    "afs", "lustre", "gpfs", "sshfs", "afpfs", "webdav",
 })
 # Asked for directly, a tmpfs or a network share is still measured (someone
 # asked); these never are — their sizes are not bytes anywhere (/proc/kcore).
@@ -88,8 +89,16 @@ _NEVER_FS = frozenset({
 
 
 def _mount_types() -> dict[str, str]:
-    """Mount point → filesystem type, from /proc/self/mountinfo (Linux)."""
+    """Mount point → filesystem type, from /proc/self/mountinfo (macOS: mount)."""
     out: dict[str, str] = {}
+    if sys.platform == "darwin":
+        try:
+            text = subprocess.run(["/sbin/mount"], capture_output=True, timeout=5).stdout.decode("utf-8", "replace")
+        except (OSError, subprocess.SubprocessError):
+            return out
+        for m in re.finditer(r"^.* on (/.*) \((\w+)", text, re.M):
+            out[m.group(1)] = m.group(2)
+        return out
     try:
         with open("/proc/self/mountinfo", encoding="utf-8", errors="replace") as fh:
             for line in fh:
@@ -501,6 +510,11 @@ class _Scan:
         if self.mounts is None:
             self.mounts = _mount_types()
         path = c["_p"]
+        # macOS shows the data volume twice: grafted into / (/Users, /Library…)
+        # and whole under /System/Volumes. Count it where people see it.
+        if (sys.platform == "darwin" and path.startswith("/System/Volumes/")
+                and not self.target.startswith("/System/Volumes")):
+            return False
         fstype = self.mounts.get(path)
         if fstype is None:
             with contextlib.suppress(OSError, ValueError):

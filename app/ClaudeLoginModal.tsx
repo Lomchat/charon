@@ -213,8 +213,8 @@ export default function ClaudeLoginModal({ vps, onClose, profile }: {
             </div>
             <div className="cxl-status">
               {phase === 'verifying'
-                ? '⟳ confirming the sign-in on the VPS…'
-                : 'The VPS stores its own credentials — nothing is kept by Charon.'}
+                ? '⟳ confirming the sign-in on the machine…'
+                : 'The machine stores its own credentials — nothing is kept by Charon.'}
             </div>
           </div>
         )}

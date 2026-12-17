@@ -31,7 +31,7 @@ export async function POST(req: Request) {
     try {
       requireAccountProfile(vpsId, provider, profile);
       usage = getAccountProfileUsage(vpsId, provider, profile);
-    } catch { /* unknown VPS/login: null */ }
+    } catch { /* unknown machine/login: null */ }
     readings.push({ vpsId, provider, profile, usage });
   }
   return Response.json({ readings } satisfies CachedUsageBatchResponse);

@@ -52,7 +52,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (e instanceof AgentRpcError && e.code === -32601) {
       return json<FsWriteResponse>({
         ok: false, reason: 'unsupported',
-        error: 'this VPS runs an agent older than 0.26.0 — update it to save files',
+        error: 'this machine runs an agent older than 0.26.0 — update it to save files',
       });
     }
     const msg = e instanceof Error ? e.message : String(e);

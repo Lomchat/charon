@@ -85,12 +85,12 @@ function LoadingInsight() {
 
 function why(r: { reason?: string; error?: string } | null): string | null {
   if (!r) return null;
-  if (r.reason === 'unsupported') return 'needs a newer agent on this VPS';
+  if (r.reason === 'unsupported') return 'needs a newer agent on this machine';
   // `unavailable` ≠ `unsupported`. The first is "this backend has no such
   // surface, however new the agent gets"; the second is a rollout lag. Told
   // apart, the inspector stopped advising an update for an already-current box.
   if (r.reason === 'unavailable') return 'not reported by this backend';
-  if (r.reason === 'offline') return 'the VPS agent is offline';
+  if (r.reason === 'offline') return "the machine's agent is offline";
   if (r.error) return r.error;
   return null;
 }

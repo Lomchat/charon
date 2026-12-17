@@ -25,7 +25,7 @@ async function rpc<T>(vpsId: string, method: string, params: Record<string, unkn
   try {
     client = getAgentClientForVpsId(vpsId);
   } catch {
-    return { ok: false, error: 'no agent for this VPS', reason: 'offline' };
+    return { ok: false, error: 'no agent for this machine', reason: 'offline' };
   }
   // Checked BEFORE calling: `AgentClient.call` waits up to 30s for a
   // connection, and an editor keystroke must not hang on a dead box.
@@ -40,7 +40,7 @@ async function rpc<T>(vpsId: string, method: string, params: Record<string, unkn
     if (e instanceof AgentRpcError && e.code === -32601) {
       return {
         ok: false, reason: 'unsupported',
-        error: 'this VPS runs an agent older than 0.33.0 — update it for code intelligence',
+        error: 'this machine runs an agent older than 0.33.0 — update it for code intelligence',
       };
     }
     const msg = e instanceof Error ? e.message : String(e);

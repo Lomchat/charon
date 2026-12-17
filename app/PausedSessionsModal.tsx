@@ -208,7 +208,7 @@ export default function PausedSessionsModal({
             <p>
               {everything.ids.length === 0
                 ? 'Nothing is paused.'
-                : `${plural(everything.ids.length, hidden ? 'paused hidden session' : 'paused session')} on ${vpsCount} VPS`}
+                : `${plural(everything.ids.length, hidden ? 'paused hidden session' : 'paused session')} on ${plural(vpsCount, 'machine')}`}
               {' · deleting removes a session and its whole history.'}
             </p>
           </div>
@@ -225,7 +225,7 @@ export default function PausedSessionsModal({
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="filter: name, message, path, VPS, @handle…"
+              placeholder="filter: name, message, path, machine, @handle…"
               aria-label="filter paused sessions"
             />
           </div>

@@ -188,11 +188,11 @@ export function contextUsagePresentation(
   }
 
   let explicitFailure: string | null = null;
-  if (context?.reason === 'unsupported') explicitFailure = 'needs a newer agent on this VPS';
+  if (context?.reason === 'unsupported') explicitFailure = 'needs a newer agent on this machine';
   // `unavailable` ≠ `unsupported`: the backend has no such surface at all, so
   // telling the user to update an already-current agent would be a lie.
   else if (context?.reason === 'unavailable') explicitFailure = 'not reported by this backend';
-  else if (context?.reason === 'offline') explicitFailure = 'the VPS agent is offline';
+  else if (context?.reason === 'offline') explicitFailure = "the machine's agent is offline";
   else if (context?.error) explicitFailure = context.error;
 
   if (explicitFailure) return { meta: 'unavailable', empty: explicitFailure };

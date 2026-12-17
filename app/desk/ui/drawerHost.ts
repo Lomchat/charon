@@ -35,10 +35,10 @@ export type DrawerHost = {
   killed(id: string): void;                                   // onKilled → deselect + refresh
 };
 
-/** Charon's own layers (a dialog, the model / effort popover, a picker's list,
- *  the upload veil): while one is open the keys are its own — the board and the
+/** Charon's own layers (a dialog, the model / effort popover, a picker's
+ *  list): while one is open the keys are its own — the board and the
  *  full view both stand back. */
-export const CHARON_LAYER = '.app-modal-bg, .runtime-choice-popover, .picker-popup, .ci-upload-overlay';
+export const CHARON_LAYER = '.app-modal-bg, .runtime-choice-popover, .picker-popup';
 
 export const DrawerHostContext = createContext<DrawerHost | null>(null);
 export function useDrawerHost(): DrawerHost {

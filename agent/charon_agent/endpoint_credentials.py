@@ -1,4 +1,5 @@
-"""AES-256-GCM for endpoint tokens in agent state, using the system OpenSSL.
+"""AES-256-GCM for endpoint tokens in agent state, using the system OpenSSL
+(macOS: CommonCrypto; loading its libcrypto aborts the process).
 
 The zipapp remains stdlib-only. OpenSSL's EVP performs authenticated encryption;
 the per-instance key is a separate 0600 file, never part of state or RPC output.
@@ -10,10 +11,26 @@ import copy
 import ctypes as c
 import ctypes.util
 import os
+import sys
 from pathlib import Path
 
 
+def _crypt_mac(data: bytes, key: bytes, iv: bytes, tag: bytes | None) -> tuple[bytes, bytes]:
+    lib = c.CDLL("/usr/lib/libSystem.B.dylib")
+    out = c.create_string_buffer(len(data) + 1)
+    tag_buf = c.create_string_buffer(tag or b"", 16)
+    fn = lib.CCCryptorGCMOneshotEncrypt if tag is None else lib.CCCryptorGCMOneshotDecrypt
+    fn.restype = c.c_int32
+    fn.argtypes = [c.c_uint32, c.c_void_p, c.c_size_t, c.c_void_p, c.c_size_t, c.c_void_p, c.c_size_t,
+                   c.c_void_p, c.c_size_t, c.c_void_p, c.c_void_p, c.c_size_t]
+    if fn(0, key, len(key), iv, len(iv), None, 0, data, len(data), out, tag_buf, 16) != 0:  # 0 = AES
+        raise ValueError("Endpoint credential authentication failed")
+    return out.raw[:len(data)], tag_buf.raw
+
+
 def _crypt(data: bytes, key: bytes, iv: bytes, tag: bytes | None = None) -> tuple[bytes, bytes]:
+    if sys.platform == "darwin":
+        return _crypt_mac(data, key, iv, tag)
     lib = c.CDLL(ctypes.util.find_library("crypto") or "libcrypto.so.3")
     signatures = {
         "EVP_CIPHER_CTX_new": ([], c.c_void_p),

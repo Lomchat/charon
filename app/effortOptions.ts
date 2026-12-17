@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import type { CodexModelPick, KnownClaudeModel } from '@/lib/types/api';
 import { CANONICAL_EFFORTS, CODEX_CANONICAL_EFFORTS } from '@/lib/types/api';
 import { getModels, getEfforts, peekModels, peekEfforts } from './modelsCache';
-import { getCodexModels, peekCodexModels } from './codexModelsCache';
+import { CODEX_PERSISTENT, getCodexModels, peekCodexModels } from './codexModelsCache';
 
 // The effort levels a default can take, as the pickers compute them: the
 // model's own ladder when it is known, else the catalog's union, else the
@@ -38,5 +38,7 @@ export function useCodexEffortLevels(vpsId: string, modelId: string, value: stri
     return () => { cancelled = true; };
   }, [vpsId, profile]);
   const own = modelId ? models.find((m) => m.id === modelId)?.efforts : undefined;
-  return keep(Array.isArray(own) && own.length ? own : (union.length ? union : [...CODEX_CANONICAL_EFFORTS]), value);
+  // Persistent is a switch beside effort (§14.59), never a rung.
+  return keep((Array.isArray(own) && own.length ? own : (union.length ? union : [...CODEX_CANONICAL_EFFORTS]))
+    .filter((e) => e !== CODEX_PERSISTENT), value);
 }

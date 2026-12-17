@@ -66,13 +66,6 @@ export const providerText = {
   /** The same bar while the provider summarises the conversation. */
   compacting: (kind: Kind) => `${providerName(kind)} is compacting the conversation`,
 
-  /** Composer placeholder, long and short forms. The touch one stays a single
-   *  short line: a phone's box rests at two lines, and a hint that fills them
-   *  reads as text already typed. */
-  composerHint: (kind: Kind, touch: boolean) => (touch
-    ? `Message ${providerName(kind)}…`
-    : `message to ${providerName(kind)} — drop a file anywhere or use 📎 (Enter sends, Shift/Ctrl+Enter for newline)`),
-
   /** The composer during a compaction: open, what it sends waits (§14.125). */
   composerCompacting: (kind: Kind) =>
     `Compacting — what you send now goes to ${providerName(kind)} when it ends`,
@@ -86,12 +79,12 @@ export const providerText = {
    *  null = the VPS's own login; `canMove` = another hub account can take over. */
   signInExpired: (kind: Kind, on: { account: string; signedIn: boolean } | null, canMove: boolean) => (
     !on ? (canMove
-      ? `This session still runs on this VPS's own ${providerName(kind)} login, which is signed out. A hub account can take over — same conversation:`
-      : `This session runs on this VPS's own ${providerName(kind)} login, which is signed out — sign in to continue.`)
-    : on.signedIn ? `${on.account} is signed in: the hub has re-sent its token to this VPS — continue where it stopped.`
+      ? `This session still runs on this machine's own ${providerName(kind)} login, which is signed out. A hub account can take over — same conversation:`
+      : `This session runs on this machine's own ${providerName(kind)} login, which is signed out — sign in to continue.`)
+    : on.signedIn ? `${on.account} is signed in: the hub has re-sent its token to this machine — continue where it stopped.`
     : `${on.account} is signed out — sign it in again to continue.`),
   signInAction: (kind: Kind) => `Sign in to ${providerName(kind)}`,
-  signOutOnVps: (kind: Kind) => `Sign out ${providerName(kind)} on this VPS`,
+  signOutOnVps: (kind: Kind) => `Sign out ${providerName(kind)} on this machine`,
 
   /** Import/scan entry point — provider-agnostic, so it must say WHICH. */
   scanSessions: (kind: Kind) => `scan existing ${providerName(kind)} sessions (import)`,
@@ -136,7 +129,7 @@ export const providerText = {
   /** A launcher with several accounts on its VPS: the choice is a menu. */
   chooseAccount: (kind: Kind) => `Choose a ${providerName(kind)} account`,
   accountsLauncher: (kind: Kind, count: number) =>
-    `${providerName(kind)} — ${count} accounts on this VPS, point or tap to choose`,
+    `${providerName(kind)} — ${count} accounts on this machine, point or tap to choose`,
   review: (kind: Kind) => `Run ${providerName(kind)} code review`,
 
   // ── Copy that is genuinely about ONE backend ─────────────────────────────
@@ -152,7 +145,7 @@ export const providerText = {
 
   /** §14.100 — which on-disk settings files a session loads. Claude-only. */
   settingScopeTitle: (scope: string | null | undefined) =>
-    `${providerName('claude')} settings files loaded on this VPS — ${scope || 'inheriting the hub default'}`,
+    `${providerName('claude')} settings files loaded on this machine — ${scope || 'inheriting the hub default'}`,
   settingScopeAria: () => `${providerName('claude')} settings scope`,
   settingScopeHeading: () => `${providerName('claude')} settings on`,
   settingScopeLead: () =>
@@ -301,7 +294,7 @@ export const backgroundWorkText = {
   unavailablePath: 'The output path cannot be resolved for this session.',
   sessionAgents: 'Session sub-agents', transcript: 'Saved transcript',
   inventoryLoading: 'Reading session sub-agents…', inventoryUnavailable: 'Session sub-agents are unavailable.',
-  needsAgentUpdate: 'This VPS agent does not support the sub-agent reader. Update the agent to use it.',
+  needsAgentUpdate: "This machine's agent does not support the sub-agent reader. Update the agent to use it.",
   inventoryHint: 'Saved sub-agents for this session. Their association with the selected task is not reported.',
   missingProgress: 'Live workflow details have not been received. This does not mean there are no sub-agents.',
   detailsUnknown: 'Details not received', noAgents: 'No saved sub-agent transcripts were found.',

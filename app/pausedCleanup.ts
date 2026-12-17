@@ -1,5 +1,7 @@
 import type { Vps, VpsFolder } from '@/lib/db/schema';
 import type { SessionListItem } from '@/lib/types/api';
+import { isRetiredSubSession } from '@/lib/autoSleep';
+import { machineAddress } from './machine';
 import { sidebarPathKey, sidebarPathOrder } from './sidebarPathGroups';
 
 /**
@@ -20,12 +22,13 @@ import { sidebarPathKey, sidebarPathOrder } from './sidebarPathGroups';
  *   everything" is one set operation on the rows actually shown.
  */
 
-export type PausedSessionLike = Pick<SessionListItem, 'status' | 'liveStatus'> & { autoSleptAt?: number | null };
+export type PausedSessionLike = Pick<SessionListItem, 'status' | 'liveStatus'>
+  & Partial<Pick<SessionListItem, 'autoSleptAt' | 'parentSessionId' | 'firstUserMessage'>>;
 
-/** Paused BY HAND: a dozing session (auto-slept, §14.137) stays in the
- *  normal view and out of this cleanup. */
+/** Paused BY HAND, or a finished sub-session put to sleep: any other dozing
+ *  session (auto-slept, §14.137) stays in the normal view, out of this cleanup. */
 export function isPausedSession(s: PausedSessionLike): boolean {
-  return (s.liveStatus ?? s.status) === 'sleeping' && s.autoSleptAt == null;
+  return (s.liveStatus ?? s.status) === 'sleeping' && (s.autoSleptAt == null || isRetiredSubSession(s));
 }
 
 export type PausedPathGroup = { key: string; path: string; ids: string[]; sessions: SessionListItem[] };
@@ -60,9 +63,7 @@ export function sessionHeadline(s: Pick<SessionListItem, 'name' | 'firstUserMess
   return s.name || (preview ? preview.slice(0, 80) : s.cwd.split('/').slice(-2).join('/'));
 }
 
-function hostOf(v: Vps): string {
-  return `${v.sshUser}@${v.ip}${v.sshPort !== 22 ? `:${v.sshPort}` : ''}`;
-}
+const hostOf = machineAddress;
 
 function matches(s: SessionListItem, vpsName: string, terms: string[]): boolean {
   if (terms.length === 0) return true;

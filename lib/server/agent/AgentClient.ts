@@ -17,6 +17,7 @@ import {
 // Single source of truth with server.js's per-WS shell proxies — see the
 // module header in sshShared.js.
 import { buildAgentSshArgs } from './sshShared.js';
+import { machineCommand } from './machineTransport.js';
 import { hubHooks } from './hubHooks';
 import { compareVersions } from '@/lib/version';
 
@@ -777,7 +778,8 @@ export class AgentClient {
     const keyPath = getSetting('ssh.private_key_path');
     const args = buildAgentSshArgs(this.vps, { keyPath });
 
-    const child = spawn('ssh', args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    const run = machineCommand(this.vps, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(run.file, run.args, run.options) as ChildProcessWithoutNullStreams;
     this.child = child;
 
     child.stdout.on('data', (b) => this._onStdout(b));

@@ -257,7 +257,7 @@ describe('sessions on hub accounts', () => {
     db.update(schema.agentSessions).set({ status: 'active' }).run();
     // An agent predating hub accounts would run it signed out: refused.
     fake.clients = [{ vps: { id: 'a' }, status: 'connected', hello: {}, call: vi.fn() }];
-    await expect(switchSessionAccount('s1', 'bbbbbbbbbbbbbbbb')).rejects.toThrow(/Update this VPS/);
+    await expect(switchSessionAccount('s1', 'bbbbbbbbbbbbbbbb')).rejects.toThrow(/Update this machine/);
     fake.clients = [{ vps: { id: 'a' }, status: 'connected', hello: { global_accounts: true }, call: vi.fn(async () => ({ ok: true, found: {} })) }];
     await expect(switchSessionAccount('s1', 'bbbbbbbbbbbbbbbb')).resolves.toEqual({ restarted: true });
     expect(JSON.parse(db.select().from(schema.agentSessions).get()!.providerConfig!).accountProfile).toBe('bbbbbbbbbbbbbbbb');

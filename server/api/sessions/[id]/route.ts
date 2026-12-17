@@ -1,4 +1,5 @@
-import { ultracodeOf, fastModeOf, serviceTierOf } from '@/lib/providerConfigFlags';
+import { ultracodeOf, fastModeOf, serviceTierOf, persistentOf } from '@/lib/providerConfigFlags';
+import { publicFork } from '@/lib/forkJob';
 import { parseHeldInputs, publicHeldInputs } from '@/lib/heldInputs';
 import { parseWaitingInputs, publicWaitingInputs } from '@/lib/waitingInputs';
 import { accountProfileId, accountProfileNumber } from '@/lib/accountProfiles';
@@ -335,7 +336,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     // The session's cross-session fact as the list/SSE carry it (§14.108);
     // null when archived. Window mode only.
     ...(since == null ? { summary: buildSessionSummary(id) } : {}),
-    session: { ...row, providerConfig: undefined, goalJson: undefined, contextReadingJson: undefined, heldInputsJson: undefined, waitingInputsJson: undefined, ultracode: ultracodeOf(row.providerConfig), fastMode: fastModeOf(row.providerConfig), serviceTier: serviceTierOf(row.providerConfig), accountProfile: accountProfileId(row.providerConfig), accountProfileNumber: accountProfileNumber(row.providerConfig), endpoint: publicConnection(row.providerConfig) },
+    session: { ...row, providerConfig: undefined, goalJson: undefined, contextReadingJson: undefined, heldInputsJson: undefined, waitingInputsJson: undefined, forkJobJson: undefined, fork: publicFork(row.forkJobJson), ultracode: ultracodeOf(row.providerConfig), fastMode: fastModeOf(row.providerConfig), serviceTier: serviceTierOf(row.providerConfig), persistent: persistentOf(row.providerConfig), accountProfile: accountProfileId(row.providerConfig), accountProfileNumber: accountProfileNumber(row.providerConfig), endpoint: publicConnection(row.providerConfig) },
     liveStatus: stream ? stream.status : row.status,
     liveCompacting: stream?.compacting === true,
     // Inputs a compaction holds (§14.125): the stream's list, else the column.
@@ -483,7 +484,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       eq(agentSessions.handle, update.handle),
     )).get();
     if (conflict && conflict.id !== id) {
-      return Response.json({ error: `@${update.handle} is already used on this VPS` }, { status: 409 });
+      return Response.json({ error: `@${update.handle} is already used on this machine` }, { status: 409 });
     }
   }
 
@@ -491,7 +492,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     db.update(agentSessions).set(update).where(eq(agentSessions.id, id)).run();
   } catch (e) {
     if (typeof update.handle === 'string' && /unique/i.test(String(e))) {
-      return Response.json({ error: `@${update.handle} is already used on this VPS` }, { status: 409 });
+      return Response.json({ error: `@${update.handle} is already used on this machine` }, { status: 409 });
     }
     throw e;
   }
@@ -533,7 +534,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   // the summary dirty and makes legacy tabs refetch the list.
   emitGlobalSessionListChanged(id);
 
-  const publicRow = { ...row, providerConfig: undefined, goalJson: undefined, contextReadingJson: undefined, heldInputsJson: undefined, waitingInputsJson: undefined, ultracode: ultracodeOf(row.providerConfig), fastMode: fastModeOf(row.providerConfig), serviceTier: serviceTierOf(row.providerConfig), accountProfile: accountProfileId(row.providerConfig), accountProfileNumber: accountProfileNumber(row.providerConfig), endpoint: publicConnection(row.providerConfig) };
+  const publicRow = { ...row, providerConfig: undefined, goalJson: undefined, contextReadingJson: undefined, heldInputsJson: undefined, waitingInputsJson: undefined, forkJobJson: undefined, fork: publicFork(row.forkJobJson), ultracode: ultracodeOf(row.providerConfig), fastMode: fastModeOf(row.providerConfig), serviceTier: serviceTierOf(row.providerConfig), persistent: persistentOf(row.providerConfig), accountProfile: accountProfileId(row.providerConfig), accountProfileNumber: accountProfileNumber(row.providerConfig), endpoint: publicConnection(row.providerConfig) };
   const sync = syncAfter([id]);
   return Response.json({ ...publicRow, sync });
 }
@@ -559,12 +560,13 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
 }
 
 /** The stream's known pending-apply flags (null = unknown: omitted). */
-function pendingApplyOf(stream: { pendingApply?: { model: boolean | null; effort: boolean | null } }):
-  { pendingApply?: { model?: boolean; effort?: boolean } } {
+function pendingApplyOf(stream: { pendingApply?: { model: boolean | null; effort: boolean | null }; speedNextTurn?: boolean }):
+  { pendingApply?: { model?: boolean; effort?: boolean; speed?: boolean } } {
   const p = stream.pendingApply;
   if (!p) return {};
-  const out: { model?: boolean; effort?: boolean } = {};
+  const out: { model?: boolean; effort?: boolean; speed?: boolean } = {};
   if (p.model != null) out.model = p.model;
   if (p.effort != null) out.effort = p.effort;
+  if (stream.speedNextTurn !== undefined) out.speed = stream.speedNextTurn;
   return Object.keys(out).length ? { pendingApply: out } : {};
 }

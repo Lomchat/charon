@@ -32,8 +32,9 @@ def _kill_processes_with_home(home):
     """SIGKILL every process started with HOME=<home>: shell holders are
     detached (start_new_session) and outlive the daemon ON PURPOSE, so a test
     that starts a shell (even `shell_start {}` in the dispatch sweep) leaks one
-    holder + its bash per run unless reaped here. Linux only (/proc)."""
-    if not os.path.isdir("/proc"):
+    holder + its bash per run unless reaped here."""
+    if sys.platform == "darwin":  # no /proc
+        subprocess.run(["pkill", "-9", "-f", home + "/"], check=False)
         return
     marker = ("HOME=" + home).encode()
     for entry in os.listdir("/proc"):
@@ -168,8 +169,12 @@ class TestDaemonIntegration(unittest.TestCase):
         self.sock = os.path.join(self.home, ".charon", "agent.sock")
         deadline = time.time() + 12
         while time.time() < deadline:
-            if os.path.exists(self.sock):
+            # The file appears at bind(), a moment before the daemon listens.
+            try:
+                _Conn(self.sock).close()
                 break
+            except OSError:
+                pass
             if self.proc.poll() is not None:
                 self.skipTest("daemon exited early (rc=%s)" % self.proc.returncode)
             time.sleep(0.1)
@@ -193,6 +198,17 @@ class TestDaemonIntegration(unittest.TestCase):
         try:
             r = c.call("ping")
             self.assertTrue(r.get("pong"))
+        finally:
+            c.close()
+
+    def test_sigterm_ends_a_daemon_its_clients_are_still_connected_to(self):
+        """Python >= 3.12 waits for every client on the way out: the service
+        manager killed the daemon after 90 s whenever a terminal was open."""
+        c = _Conn(self.sock)
+        try:
+            c.call("ping")
+            self.proc.terminate()
+            self.assertEqual(self.proc.wait(timeout=10), 0)
         finally:
             c.close()
 

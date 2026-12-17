@@ -22,7 +22,7 @@ import {
 import type { PermissionMode } from '@/lib/server/hub/types';
 import type { WorkerEvent, WorkerStatus, AccountUsage, WaitingInput } from '@/lib/server/hub/types';
 import { getAgentClientForVpsId } from './AgentClientPool';
-import { deleteSubtree, handlePeerKillRequest, handlePeerSpawnRequest, wakeForPeerAnswer } from '@/lib/server/hub/subSessions';
+import { deleteSubtree, handlePeerKillRequest, handlePeerSpawnRequest, wakeForParentMessage, wakeForPeerAnswer } from '@/lib/server/hub/subSessions';
 import { peerPendingFromWire } from '@/lib/peerPending';
 import type { AgentSessionInfo } from './types';
 import { sendPushToAll } from '@/lib/server/hub/webPush';
@@ -48,6 +48,7 @@ import {
 } from '@/lib/terminalClaudeError';
 import { classifySessionError, interruptedSessionError, type SessionErrorPayload } from '@/lib/sessionError';
 import { isRenderedRow } from '@/lib/transcriptRows';
+import { isChosenModelNotice } from '@/lib/providerNotice';
 import { pickVpsRuntimeFields } from '@/lib/vpsRuntimeFields';
 import { normalizeResetAtMs, resolveResetAtMs } from '@/lib/rateLimitReset';
 import { purgeSessionBlobs } from '@/lib/server/hub/attachments';
@@ -69,7 +70,7 @@ import { withBgTaskLaunchers } from '@/lib/server/hub/conversationSources';
 import { readScheduledTasks, recordScheduledTasks } from '@/lib/server/hub/scheduledTaskState';
 import { readGoal, recordGoal } from '@/lib/server/hub/goalState';
 import { createLiveFold, foldLiveFrame, type LiveActivity, type LiveFold } from '@/lib/liveActivity';
-import { ultracodeOf, fastModeOf, serviceTierOf, isServiceTierId } from '@/lib/providerConfigFlags';
+import { ultracodeOf, fastModeOf, serviceTierOf, persistentOf, isServiceTierId } from '@/lib/providerConfigFlags';
 import { dueScheduledTask, fireKey, matchFiredTask, type ScheduledTask } from '@/lib/scheduledTasks';
 import { readCodexBgState } from '@/lib/server/hub/codexBgState';
 import { codexTerminalProcessId, isBgStopCause, type BgTask } from '@/app/bgTasks';
@@ -88,9 +89,11 @@ import {
 } from './pendingInteractions';
 import { flushSummaryNow, markSummaryDirty, publish, subscribeFrames } from '@/lib/server/sync/syncBus';
 import { RECAP_MAX_CHARS, RECAP_QUESTION, type SessionRecap } from '@/lib/sessionRecap';
+import { PROMPT_SUGGESTION_MAX_CHARS, promptSuggestionSetting, type PromptSuggestion } from '@/lib/promptSuggestion';
 import { markAsyncQuestionDelivering } from '@/lib/server/agent/asyncQuestionDelivery';
 import { providerText, providerName } from '@/lib/providerText';
 import { parseHeldInputs, publicHeldInputs, type HeldInput, type HeldInputState } from '@/lib/heldInputs';
+import { forkPending, parseForkJob } from '@/lib/forkJob';
 import { parseWaitingInputs, publicWaitingInputs, type TakenInput, type WaitingEntry } from '@/lib/waitingInputs';
 import {
   allowRulesOf, offeredSuggestions, parsePermissionPrompt, parseSuggestions, type PermissionPrompt, type PermissionSuggestion,
@@ -177,6 +180,8 @@ export type SideRow = { question: string; status: 'pending' | 'answered' | 'fail
 
 /** One `side_question` RPC: the agent's own deadline (240 s) plus slack. */
 const SIDE_QUESTION_RPC_MS = 270_000;
+/** The agent gives `thread/sample` 90 s (codex_session.prompt_suggestion). */
+const PROMPT_SUGGESTION_RPC_MS = 100_000;
 
 /** This session's earlier ANSWERED side exchanges, oldest first (the last 10),
  *  for the CLI's `history`: a follow-up question needs the previous ones. */
@@ -201,16 +206,20 @@ function sideHistory(sessionId: string): Array<{ question: string; response: str
 export const UNATTENDED_PERMISSION_REASON =
   'Nobody is watching this session (unattended mode), so this action was not approved and did not run. '
   + 'Do not retry it as is: continue without it, or take another way that needs no approval, and say what you skipped.';
+/** A permission denied because the user wrote a message instead (§14.18). */
+export const DECLINED_FOR_MESSAGE_REASON =
+  'The user declined this and sent you a message instead: read it and do what it says.';
 export const UNATTENDED_QUESTION_REASON =
   'Nobody is watching this session (unattended mode), so no one can answer this question. '
   + 'Make the most reasonable choice yourself, state the assumption you made, and continue.';
 
 /** Write a provider's setting beside effort into the session's construction
  *  JSON (every start/resume sends it): Claude's ultracode (§14.56) and fast
- *  mode as `true`/absent, Codex's speed tier (§14.59) as an id/null. */
-export function setEffortSwitch(sessionId: string, key: 'ultracode' | 'fastMode', on: boolean): void;
+ *  mode as `true`/absent, Codex's speed tier (§14.59) as an id/null and its
+ *  Persistent switch as `true`/absent. */
+export function setEffortSwitch(sessionId: string, key: 'ultracode' | 'fastMode' | 'persistent', on: boolean): void;
 export function setEffortSwitch(sessionId: string, key: 'serviceTier', tier: string | null): void;
-export function setEffortSwitch(sessionId: string, key: 'ultracode' | 'fastMode' | 'serviceTier', value: boolean | string | null): void {
+export function setEffortSwitch(sessionId: string, key: 'ultracode' | 'fastMode' | 'persistent' | 'serviceTier', value: boolean | string | null): void {
   const row = db.select({ providerConfig: agentSessions.providerConfig }).from(agentSessions)
     .where(eq(agentSessions.id, sessionId)).get();
   if (!row) return;
@@ -289,11 +298,14 @@ export function withUnattended<T extends object | null>(config: T, unattended: b
 /** Claude's auto-compact window (`claude.auto_compact_window`): a FLEET
  *  setting sent with every start, never persisted per session, so a change
  *  reaches each session at its next start (§14.35). Default 1M: the CLI's own
- *  "auto" window moves with its rollouts; it caps ours at the model's window. */
-export function withClaudeFleetConfig<T extends object | null>(kind: string, config: T): T | (NonNullable<T> & { autoCompactWindow: number }) {
+ *  "auto" window moves with its rollouts; it caps ours at the model's window.
+ *  The CLI's next-prompt suggestions (`claude.prompt_suggestions`, §14.138)
+ *  ride the same way: a start-time flag (the agent skips unattended ones). */
+export function withClaudeFleetConfig<T extends object | null>(kind: string, config: T): T | (NonNullable<T> & { autoCompactWindow: number; promptSuggestions: boolean }) {
   if (kind !== 'claude') return config;
   const window = getSetting('claude.auto_compact_window') === '400000' ? 400_000 : 1_000_000;
-  return { ...(config ?? {}), autoCompactWindow: window } as NonNullable<T> & { autoCompactWindow: number };
+  const promptSuggestions = getSetting('claude.prompt_suggestions') !== 'false';
+  return { ...(config ?? {}), autoCompactWindow: window, promptSuggestions } as NonNullable<T> & { autoCompactWindow: number; promptSuggestions: boolean };
 }
 
 /** Resolve the safety reviewer once, when a Codex session is created.
@@ -690,9 +702,10 @@ export function emitGlobalSessionListChanged(sessionId: string): void {
   emitGlobalSession({ type: 'session_list_changed', sessionId });
 }
 
-/** A rewind deleted a suffix of this session's rows, or the history editor
- *  changed some (§14.133): every view of it re-windows (focused frame; C13). */
-export function emitGlobalTranscriptReset(sessionId: string, reason: 'rollback' | 'edit'): void {
+/** A rewind deleted a suffix of this session's rows, the history editor
+ *  changed some (§14.133), or a fork's older rows all arrived (§14.94): every
+ *  view of it re-windows (focused frame; C13). */
+export function emitGlobalTranscriptReset(sessionId: string, reason: 'rollback' | 'edit' | 'fork'): void {
   emitGlobalSession({ type: 'transcript_reset', reason, sessionId });
 }
 
@@ -808,6 +821,8 @@ function resetFromCodexLimits(detail: unknown): number | null {
 // partly evaluated copy under vite-node (TDZ on its `inflight`). A failed load
 // is retried by the next caller.
 let endpointOpsLoad: Promise<typeof import('./endpointOps')> | null = null;
+const loadForkJobs = (): Promise<typeof import('@/lib/server/hub/forkJobs')> => import('@/lib/server/hub/forkJobs');
+
 function loadEndpointOps(): Promise<typeof import('./endpointOps')> {
   if (!endpointOpsLoad) {
     endpointOpsLoad = import('./endpointOps');
@@ -857,6 +872,8 @@ export class SessionStream {
   fastMode = false;
   /** Codex's speed tier (§14.59), mirrored from provider_config. */
   serviceTier: string | null = null;
+  /** Codex's Persistent reasoning switch (§14.59), mirrored likewise. */
+  persistent = false;
   /** The Claude CLI's fast-mode verdict at its last init; memory only, like
    *  `sessionInfo` (it describes the running process). */
   fastModeVerdict: FastModeVerdict | null = null;
@@ -1035,6 +1052,13 @@ export class SessionStream {
    *  the window GET serves the known ones, so a view whose SSE missed the
    *  `starting` frame (a resync gap) drops a stale "apply now" badge. */
   readonly pendingApply: { model: boolean | null; effort: boolean | null } = { model: null, effort: null };
+  /** Codex: the speed tier the RUNNING turn started with, kept once the tier
+   *  is changed under it (§14.59: a turn never changes speed). Ends with it. */
+  private turnTier: { tier: string | null } | null = null;
+  /** The chosen speed waits for the next turn. */
+  get speedNextTurn(): boolean {
+    return this.turnTier !== null && this.turnTier.tier !== this.serviceTier;
+  }
 
   // ── Replay exactness (P0.2/P0.3) ──────────────────────────────────────
   // `currentEventSeq`: seq of the event being dispatched RIGHT NOW (null
@@ -1114,6 +1138,8 @@ export class SessionStream {
   private retract: RetractState | null = null;
   // Sends wait while the provider's own history drops a taken-back input.
   private retractHold = false;
+  /** A branch whose native session is not made yet (§14.94): sends wait. */
+  private forkHold = false;
   private compactRequestTimer: ReturnType<typeof setTimeout> | null = null;
   private releasingHeld = false;
   // The held input `_releaseHeld` is handing to the agent right now: a
@@ -1174,6 +1200,10 @@ export class SessionStream {
   // time; a finish meanwhile asks again once it lands.
   private recapInflight = false;
   private recapAgain: number | null = null;
+  // The answer the next-prompt suggestion follows (§14.138), and the Codex
+  // request in flight for it.
+  private suggestAfterRowId: number | null = null;
+  private suggestInflight = false;
   private pendingTurnErrorKind: string | null = null;
   // The turn's prompt-cache ledger (lib/promptCache.ts), held from its
   // `usage final:true` until `stop` names the final assistant row it lands
@@ -1254,10 +1284,12 @@ export class SessionStream {
     ultracode?: boolean;
     fastMode?: boolean;
     serviceTier?: string | null;
+    persistent?: boolean;
     effectiveModel?: string | null;
     customEndpoint?: boolean;
     heldInputs?: HeldInput[];
     waitingInputs?: WaitingEntry[];
+    forkHold?: boolean;
   }) {
     this.id = opts.id;
     this.vpsId = opts.vpsId;
@@ -1282,8 +1314,10 @@ export class SessionStream {
     this.ultracode = opts.ultracode === true;
     this.fastMode = opts.fastMode === true;
     this.serviceTier = opts.serviceTier ?? null;
+    this.persistent = opts.persistent === true;
     this.effectiveModel = opts.effectiveModel ?? null;
     this.held = opts.heldInputs ?? [];
+    this.forkHold = opts.forkHold === true;
     this.waiting = opts.waitingInputs ?? [];
     // Delta providers' reasoning coalesces hub-side (one row per block).
     this.coalesceThinking = PROVIDERS[this.kind]?.thinkingDelivery === 'delta';
@@ -1948,6 +1982,7 @@ export class SessionStream {
           this.interruptManual = false;
           this.interruptSeen = false;
         }
+        if (ev.status !== 'thinking') this.turnTier = null;
         // A new SDK client applies the queued config (the reducer's rule).
         if (ev.status === 'starting') { this.pendingApply.model = false; this.pendingApply.effort = false; }
         // The Claude daemon returns to idle after ResultMessage even when the
@@ -2667,6 +2702,9 @@ export class SessionStream {
         if (ev.service_tier !== undefined && this.kind === 'codex' && (ev.service_tier ?? null) !== this.serviceTier) {
           try { setEffortSwitch(this.id, 'serviceTier', ev.service_tier ?? null); this.serviceTier = ev.service_tier ?? null; markSummaryDirty(this.id); } catch {}
         }
+        if (typeof ev.persistent === 'boolean' && this.kind === 'codex' && ev.persistent !== this.persistent) {
+          try { setEffortSwitch(this.id, 'persistent', ev.persistent); this.persistent = ev.persistent; markSummaryDirty(this.id); } catch {}
+        }
         const effortFrame: Extract<WorkerEvent, { type: 'effort_changed' }> = {
           type: 'effort_changed',
           // BridgeEvent.effort_changed (locked) types effort as EffortLevel|null;
@@ -2675,7 +2713,7 @@ export class SessionStream {
           appliedAtNextStart: !!ev.applied_at_next_start,
         };
         if (this.kind === 'claude') { effortFrame.ultracode = this.ultracode; effortFrame.fastMode = this.fastMode; }
-        if (this.kind === 'codex') effortFrame.serviceTier = this.serviceTier;
+        if (this.kind === 'codex') { effortFrame.serviceTier = this.serviceTier; effortFrame.speedNextTurn = this.speedNextTurn; effortFrame.persistent = this.persistent; }
         this._broadcast(effortFrame);
         break;
       case 'effective_model':
@@ -2781,6 +2819,14 @@ export class SessionStream {
         this._broadcast(withRowId(payload, this._persist('event', payload)));
         break;
       }
+      case 'prompt_suggestion':
+        // Claude's CLI, right after the result (§14.138). Transient: never
+        // replayed, so a missed one is simply gone.
+        if (this.kind === 'claude' && this.suggestAfterRowId != null && typeof ev.text === 'string'
+            && this._promptSuggestionsOn()) {
+          this._storePromptSuggestion(ev.text, this.suggestAfterRowId);
+        }
+        break;
       case 'inputs_taken':
         // Replayed too: the list is durable, and only a listed input moves
         // (to when it was read, on the agent's clock like its turn's rows).
@@ -2789,7 +2835,7 @@ export class SessionStream {
       case 'provider_notice': {
         if (this._replayAlreadyPersisted(ev)) break;
         const summary = typeof ev.summary === 'string' ? ev.summary.trim().slice(0, 500) : '';
-        if (!summary) break;
+        if (!summary || isChosenModelNotice(summary, this.model)) break;
         if (!this.providerNotices) {
           this.providerNotices = new Set();
           try {
@@ -2804,7 +2850,8 @@ export class SessionStream {
           } catch {}
         }
         // A provider repeats its notices at every start: one row says it.
-        if (this.providerNotices.has(summary)) break;
+        // `each` (a refusal, a denial) is one event per occurrence.
+        if (ev.each !== true && this.providerNotices.has(summary)) break;
         if (!this._flushAssistant()) break; // order-preserving stop (16.3)
         this.providerNotices.add(summary);
         const payload = {
@@ -2908,7 +2955,12 @@ export class SessionStream {
       case 'peer_wake': {
         // Hub-internal and transient: an answer awaits this sleeping session,
         // which ended its turn to wait for it (§14.93). A replay never wakes.
-        if (!this.isReplaying) void wakeForPeerAnswer(this.id);
+        if (this.isReplaying) break;
+        if (ev.target_session_id) {
+          void wakeForParentMessage(this.id, ev.target_session_id).catch((e) => {
+            console.warn(`[sub-sessions] wake failed: ${(e as Error)?.message ?? e}`);
+          });
+        } else void wakeForPeerAnswer(this.id);
         break;
       }
       case 'peer_message_status': {
@@ -3066,6 +3118,7 @@ export class SessionStream {
         // turn, handled already: it neither finalizes nor resets the live
         // turn, and no `stop` frame cuts the answer streaming now.
         if (this._replayPrecedesOpenAssistant()) break;
+        this.turnTier = null;
         this.liveToolOutput.clear();
         if (!this.isReplaying) { this._setCompacting(false); this._endCompactRequest(); }
         this.peerDrivenFinish = ev.peer_request_id !== undefined
@@ -3251,6 +3304,9 @@ export class SessionStream {
         if (!this.isReplaying && isNewFinish && !terminalError && !interrupted && !waitingLeft
             && typeof finalAssistantId === 'number') {
           this._scheduleRecap(finalAssistantId);
+          // The next-prompt suggestion follows the same answer (§14.138).
+          this.suggestAfterRowId = finalAssistantId;
+          this._askPromptSuggestion(finalAssistantId);
         }
         // Order (§14.47): stop → status → unread (DB + `session_unread`) →
         // finish cursor → usage poll → push → Telegram. The in-app marker
@@ -3776,10 +3832,27 @@ export class SessionStream {
   }
 
   // ── Inputs held by a compaction (§14.125) ─────────────────────────────────
-  /** Sends wait: a compaction runs, the hub just asked for one, or the
-   *  provider's history is dropping a taken-back input. */
+  /** Sends wait: a compaction runs, the hub just asked for one, the
+   *  provider's history is dropping a taken-back input, or the branch is
+   *  still being made. */
   holdsInputs(): boolean {
-    return this.compacting || this.compactRequestedAt > 0 || this.retractHold;
+    return this.compacting || this.compactRequestedAt > 0 || this.retractHold || this.forkHold;
+  }
+
+  /** The branch can talk (§14.94): what waited leaves, behind `first` (a
+   *  handoff's own opening message). `release: false`: it was paused
+   *  meanwhile, its next start releases them. */
+  endForkHold(first?: string, release = true): void {
+    if (first) {
+      const clientMessageId = crypto.randomUUID();
+      const rowId = this._persist('user', first) || null;
+      this.held.unshift({ rowId, clientMessageId, content: first });
+      this._broadcast(withRowId({ type: 'user_echo' as const, content: first,
+        createdAt: Math.floor(Date.now() / 1000), clientMessageId }, rowId));
+      this._saveHeld();
+    }
+    this.forkHold = false;
+    if (release) this._scheduleRelease();
   }
 
   /** The window GET's `heldInputs` (the `held_inputs` frame's list). */
@@ -3957,14 +4030,12 @@ export class SessionStream {
   /**
    * Change the model (and optionally the fallback) for this session.
    *
-   * Takes effect at the NEXT SDK start (sleep + resume, or auto-resume after
-   * Charon restart). The underlying claude-agent-sdk binds the model at
-   * ClaudeSDKClient construction — there is no runtime swap. Pass null to
-   * clear back to the global default.
+   * Applied live when the provider can (§14.35). Pass null to clear back to
+   * the global default.
    *
    * The agent persists the new value to its state.json and emits
-   * `model_changed` (with `applied_at_next_start: true` when a live client
-   * exists). Charon's _dispatchEvent handler does the DB write + broadcast.
+   * `model_changed`; `applied_at_next_start` is the provider's answer (true =
+   * waits for a sleep + resume). _dispatchEvent does the DB write + broadcast.
    */
   async setModel(model: string | null, fallbackModel: string | null = null): Promise<void> {
     const row = db.select({ config: agentSessions.providerConfig }).from(agentSessions).where(eq(agentSessions.id, this.id)).get();
@@ -3983,15 +4054,16 @@ export class SessionStream {
   }
 
   /**
-   * Change the effort level for this session. Same deferred-apply semantics
-   * as setModel — effort is also part of ClaudeAgentOptions. Pass null to
-   * clear back to the global default. Invalid values are dropped agent-side.
+   * Change the effort level for this session, live like setModel (Claude:
+   * `apply_flag_settings`, §14.35); a changed switch below waits for the next
+   * start. Pass null to clear back to the global default. Invalid values are
+   * dropped agent-side.
    */
   async setEffort(effort: AnyEffort | null, switches: EffortSwitches = {}): Promise<void> {
     // The switches beside effort are construction config: the row is their
     // truth for the next start/resume, written first so an agent too old to
     // echo them still gets them at the restart (§14.56, §14.59).
-    const { ultracode, fastMode, serviceTier } = switches;
+    const { ultracode, fastMode, serviceTier, persistent } = switches;
     const params: Record<string, unknown> = { session_id: this.id, effort: effort ?? null };
     if (this.kind === 'claude') {
       if (typeof ultracode === 'boolean') {
@@ -4006,9 +4078,15 @@ export class SessionStream {
       }
     }
     if (this.kind === 'codex' && serviceTier !== undefined) {
+      if (this.status === 'thinking') this.turnTier ??= { tier: this.serviceTier };
       setEffortSwitch(this.id, 'serviceTier', serviceTier);
       this.serviceTier = serviceTier;
       params.service_tier = serviceTier;
+    }
+    if (this.kind === 'codex' && typeof persistent === 'boolean') {
+      setEffortSwitch(this.id, 'persistent', persistent);
+      this.persistent = persistent;
+      params.persistent = persistent;
     }
     const client = getAgentClientForVpsId(this.vpsId);
     await client.call('set_effort', params);
@@ -4022,7 +4100,7 @@ export class SessionStream {
    * lists its best one first.
    */
   async respondPermission(
-    permId: string, allow: boolean, always = false, suggestion?: number,
+    permId: string, allow: boolean, always = false, suggestion?: number, message?: string,
   ): Promise<void> {
     const client = getAgentClientForVpsId(this.vpsId);
     const [row] = db.select().from(sessionPendingPermissions)
@@ -4072,6 +4150,8 @@ export class SessionStream {
     const response = await client.call('respond_permission', {
       session_id: this.id, perm_id: permId, allow, always,
       ...(pick != null ? { suggestion: pick } : {}),
+      // A refusal's reason, for the model (Claude reads it; others ignore it).
+      ...(!allow && message ? { message } : {}),
     });
     if ((response as { resolved?: boolean } | undefined)?.resolved === false) {
       this._retireRefusedGate('permission', permId);
@@ -4089,6 +4169,22 @@ export class SessionStream {
         )).run();
     } catch {}
     this.publishResolution('permission', permId, allow ? 'answered' : 'denied');
+  }
+
+  /** The user wrote instead of answering (the composer under a permission
+   *  card): deny every pending permission, telling the model to read the
+   *  message just sent. Best effort per gate: one already resolved elsewhere
+   *  or expired stays as it is. */
+  async declinePendingPermissions(): Promise<void> {
+    const rows = db.select({ id: sessionPendingPermissions.id }).from(sessionPendingPermissions)
+      .where(and(
+        eq(sessionPendingPermissions.sessionId, this.id),
+        eq(sessionPendingPermissions.status, 'pending'),
+      )).all();
+    for (const r of rows) {
+      try { await this.respondPermission(r.id, false, false, undefined, DECLINED_FOR_MESSAGE_REASON); }
+      catch { /* resolved meanwhile */ }
+    }
   }
 
   async respondQuestion(qid: string, answers: Record<string, string> | null): Promise<void> {
@@ -5894,6 +5990,47 @@ export class SessionStream {
     })();
   }
 
+  /** The user's likely next message (lib/promptSuggestion.ts, §14.138),
+   *  stored like the recap: on the session row, published with its summary,
+   *  shown while `afterRowId` is the last word. Never for a session nobody
+   *  watches, nor on a custom endpoint (a paid extra request). */
+  private _promptSuggestionsOn(): boolean {
+    const key = promptSuggestionSetting(this.kind);
+    return !!key && getSetting(key) !== 'false' && !this.customEndpoint && !this._unattended();
+  }
+
+  private _storePromptSuggestion(text: string, afterRowId: number): void {
+    const clean = text.trim().slice(0, PROMPT_SUGGESTION_MAX_CHARS);
+    if (!clean) return;
+    const value: PromptSuggestion = { text: clean, afterRowId, at: Date.now() };
+    try {
+      db.update(agentSessions).set({ promptSuggestionJson: JSON.stringify(value) })
+        .where(eq(agentSessions.id, this.id)).run();
+      markSummaryDirty(this.id);
+    } catch { /* the next finish brings another */ }
+  }
+
+  /** Codex: ask the agent (`thread/sample` on an ephemeral fork). Claude's
+   *  CLI sends its own after the result (`prompt_suggestion` event). An agent
+   *  too old for the RPC just has none. */
+  private _askPromptSuggestion(afterRowId: number): void {
+    if (this.kind !== 'codex' || this.suggestInflight || !this._promptSuggestionsOn()) return;
+    this.suggestInflight = true;
+    void (async () => {
+      try {
+        const r = await getAgentClientForVpsId(this.vpsId).call<{ ok?: boolean; text?: string }>(
+          'prompt_suggestion', { session_id: this.id }, { timeoutMs: PROMPT_SUGGESTION_RPC_MS },
+        );
+        // A later finish moved on: this guess answers an older turn.
+        if (r?.ok && typeof r.text === 'string' && this.suggestAfterRowId === afterRowId) {
+          this._storePromptSuggestion(r.text, afterRowId);
+        }
+      } catch { /* none for this turn */ } finally {
+        this.suggestInflight = false;
+      }
+    })();
+  }
+
   private _unattended(): boolean {
     try {
       return db.select({ unattended: agentSessions.unattended }).from(agentSessions)
@@ -6057,6 +6194,7 @@ export function getOrCreateStream(sessionId: string): SessionStream | null {
     ultracode: ultracodeOf(row.providerConfig),
     fastMode: fastModeOf(row.providerConfig),
     serviceTier: serviceTierOf(row.providerConfig),
+    persistent: persistentOf(row.providerConfig),
     customEndpoint: !!connectionConfig(row.providerConfig).customEndpoint,
     // Last API-confirmed model — needed right after a Charon restart so the
     // very next assistant flush is stamped correctly (the agent won't re-emit
@@ -6068,6 +6206,7 @@ export function getOrCreateStream(sessionId: string): SessionStream | null {
     // Inputs the provider had not read when the hub went down: the replayed
     // `inputs_taken` settles them.
     waitingInputs: parseWaitingInputs(row.waitingInputsJson),
+    forkHold: forkPending(parseForkJob(row.forkJobJson)),
   });
   streams.set(sessionId, s);
   return s;
@@ -6247,6 +6386,8 @@ export async function startNewSession(opts: {
   unattended?: boolean;
   /** Born strict (§14.118): no fallback model; another model stops the turn. */
   strictModel?: boolean;
+  /** A branch (§14.94): its `fork_job`. The row only: the job starts it. */
+  forkJob?: string;
 }): Promise<SessionStream> {
   const [vps] = db.select().from(vpsTable).where(eq(vpsTable.id, opts.vpsId)).all();
   if (!vps) throw new Error(`vps ${opts.vpsId} not found`);
@@ -6296,7 +6437,7 @@ export async function startNewSession(opts: {
       // profile and run signed out (§14.115).
       const client = getAgentClientForVpsId(opts.vpsId);
       if (client.status === 'connected' && client.hello && !client.hello.global_accounts) {
-        throw new Error("Update this VPS's agent first — it predates hub accounts.");
+        throw new Error("Update this machine's agent first — it predates hub accounts.");
       }
     }
     if (profile.number > 1 && !(await import('@/lib/server/accounts/store')).isGlobalAccountId(profile.id)) {
@@ -6358,7 +6499,9 @@ export async function startNewSession(opts: {
     hidden: opts.hidden ? 1 : 0,
     unattended: opts.unattended ? 1 : 0,
     strictModel: opts.strictModel ? 1 : 0,
+    forkJobJson: opts.forkJob ?? null,
   }).run();
+  if (opts.forkJob) return getOrCreateStream(sessionId)!;
   // Out of other agents' `list_sessions` before it can answer anyone.
   if (opts.hidden) void import('@/lib/server/hub/hiddenSessions').then((m) => m.pushPeerHidden(opts.vpsId)).catch(() => {});
 
@@ -6435,10 +6578,21 @@ const _resumeInflight = resumeGlobal._sessionResumes ??= new Map<string, Promise
  * Idempotent concurrency-side too: two simultaneous calls for the same
  * session share the same promise (cf. `_resumeInflight`).
  */
-export async function resumeSession(sessionId: string): Promise<SessionStream> {
+/** `fork`: the fork job's own start of a branch that has no native session yet. */
+export async function resumeSession(sessionId: string, opts: { fork?: boolean } = {}): Promise<SessionStream> {
   const existing = _resumeInflight.get(sessionId);
   if (existing) {
     return existing;
+  }
+  // A branch still being made has no native id: resuming it here would start
+  // an EMPTY conversation under its history. The job (re)starts it (§14.94).
+  if (!opts.fork) {
+    const fork = db.select({ job: agentSessions.forkJobJson }).from(agentSessions).where(eq(agentSessions.id, sessionId)).get();
+    if (forkPending(parseForkJob(fork?.job))) {
+      await (await loadForkJobs()).completeFork(sessionId);
+      const concurrent = _resumeInflight.get(sessionId);
+      if (concurrent) return concurrent;
+    }
   }
   // Apply before owning the resume lock: applying an idle connection may itself
   // resume the session. Holding both promises would make them await each other.
@@ -6459,27 +6613,9 @@ export async function resumeSession(sessionId: string): Promise<SessionStream> {
     if (!vps) throw new Error('vps no longer exists');
 
     const kind: AgentKind = (row.kind as AgentKind) ?? 'claude';
-    let stream = streams.get(sessionId);
-    if (!stream) {
-      stream = new SessionStream({
-        id: row.id, vpsId: row.vpsId,
-        name: row.name, status: row.status as WorkerStatus,
-        kind,
-        accountProfile: accountProfileId(row.providerConfig),
-        permissionMode: row.permissionMode as SessionMode,
-        nativeSessionId: row.nativeSessionId,
-        cwd: row.cwd,
-        lastSeenSeq: row.lastSeenSeq ?? null,
-        lastStopNotifiedSeq: row.lastStopNotifiedSeq ?? null,
-        model: row.model ?? null,
-        fallbackModel: row.fallbackModel ?? null,
-        effectiveModel: row.effectiveModel ?? null,
-        effort: row.effort ?? null,
-        customEndpoint: !!connectionConfig(row.providerConfig).customEndpoint,
-      });
-      streams.set(sessionId, stream);
-    } else {
-    }
+    // Held and waiting inputs included: a boot's resume may come first.
+    const stream = getOrCreateStream(sessionId);
+    if (!stream) throw new Error(`session ${sessionId} not found`);
 
     const client = getAgentClientForVpsId(row.vpsId);
     if (accountProfileId(row.providerConfig) !== 'default') {
@@ -6612,10 +6748,9 @@ export async function resumeSession(sessionId: string): Promise<SessionStream> {
     // Before anyone sends: the fresh thread gets the conversation first. A
     // failure puts the session back to sleep, still owed it (§14.131).
     if (rethreaded) {
-      const live = stream;
       try {
         await handOverCodexHistory({ sessionId, client, rethreaded, previous: handover,
-          notice: (n) => live.noteProviderNotice(n) });
+          notice: (n) => stream.noteProviderNotice(n) });
       } catch (e) {
         await client.call('sleep_session', { session_id: sessionId }).catch(() => {});
         await sleepSession(sessionId);
@@ -6795,8 +6930,8 @@ export async function stopBackgroundTask(sessionId: string, taskId: string): Pro
     // do — "no such method" in a toast is not an instruction.
     if (e instanceof AgentRpcError && e.code === -32601) {
       throw new Error(processId
-        ? "this VPS's agent is too old to stop a background process — update it (needs 0.53.0)"
-        : "this VPS's agent is too old to stop a task — update it (needs 0.35.0)");
+        ? "this machine's agent is too old to stop a background process — update it (needs 0.53.0)"
+        : "this machine's agent is too old to stop a task — update it (needs 0.35.0)");
     }
     throw e;
   }

@@ -22,7 +22,7 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
     if (!r.ok) return Response.json({ ok: false, error: 'Claude logout failed' }, { status: 502 });
     const status = await readClaudeAuthStatus(v);
     if (!status.ok || status.loggedIn) {
-      return Response.json({ ok: false, error: status.error ?? 'Claude is still signed in; check the VPS authentication configuration' }, { status: 502 });
+      return Response.json({ ok: false, error: status.error ?? 'Claude is still signed in; check the machine authentication configuration' }, { status: 502 });
     }
     const patch = providerLoginPatch('claude', 0);
     db.update(vpsTable).set(patch).where(eq(vpsTable.id, id)).run();

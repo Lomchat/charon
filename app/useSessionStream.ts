@@ -137,6 +137,10 @@ export type SessionStreamState = {
   fastModeVerdict: FastModeVerdict | null;
   /** Codex's speed tier (§14.59); applies at the next turn, like effort. */
   serviceTier: string | null;
+  /** That tier was chosen under the running turn: the next one takes it. */
+  speedNextTurn: boolean;
+  /** Codex's Persistent reasoning switch (§14.59); next turn, like effort. */
+  persistent: boolean;
   modelPendingApply: boolean;
   effortPendingApply: boolean;
   effectiveModel: string | null;
@@ -181,7 +185,9 @@ export type SessionStreamState = {
 
 export type SessionStreamActions = {
   /** `codexInputs`: a Codex message's text + `skill` items (slashCommands.ts). */
-  send(content: string, codexInputs?: Array<Record<string, unknown>>, now?: boolean): Promise<void>;
+  /** `declinePermissions`: written under a permission card — the hub denies
+   *  the pending permissions once the message is in. */
+  send(content: string, codexInputs?: Array<Record<string, unknown>>, now?: boolean, declinePermissions?: boolean): Promise<void>;
   /** A waiting input (its clientMessageId): the CLI reads it now. */
   sendNow(clientMessageId: string): Promise<void>;
   cancelInput(clientMessageId: string): Promise<boolean>;
@@ -193,6 +199,7 @@ export type SessionStreamActions = {
   setUltracode(on: boolean): Promise<void>;
   setFastMode(on: boolean): Promise<void>;
   setServiceTier(tier: string | null): Promise<void>;
+  setPersistent(on: boolean): Promise<void>;
   doSleep(): Promise<void>;
   doResume(): Promise<void>;
   doRestart(): Promise<void>;
@@ -716,7 +723,7 @@ export function useSessionStream(
     }
   }, [sessionId, publish]);
 
-  const send = useCallback(async (content: string, codexInputs?: Array<Record<string, unknown>>, now = false) => {
+  const send = useCallback(async (content: string, codexInputs?: Array<Record<string, unknown>>, now = false, declinePermissions = false) => {
     const trimmed = content.trim();
     if (!trimmed) return;
     // Optimistic bubble `u-<clientMessageId>` + a `thinking` overlay: the id
@@ -734,7 +741,7 @@ export function useSessionStream(
     watchOverlays();
     resetResponseSpeed();
     try {
-      const res = await settle(h, sessionApi.sendInput(sessionId, trimmed, clientMessageId, codexInputs, now));
+      const res = await settle(h, sessionApi.sendInput(sessionId, trimmed, clientMessageId, codexInputs, now, declinePermissions));
       const rowId = typeof res?.rowId === 'number' ? res.rowId : null;
       if (rowId != null) {
         stateRef.current = applyLocalSendAck(stateRef.current, clientMessageId, rowId);
@@ -822,6 +829,10 @@ export function useSessionStream(
   }, [sessionId, effort]);
   const setServiceTier = useCallback(async (tier: string | null) => {
     try { await sessionApi.setEffort(sessionId, effort, { serviceTier: tier }); }
+    catch (e) { setError({ msg: errorText(e) }); throw e; }
+  }, [sessionId, effort]);
+  const setPersistent = useCallback(async (on: boolean) => {
+    try { await sessionApi.setEffort(sessionId, effort, { persistent: on }); }
     catch (e) { setError({ msg: errorText(e) }); throw e; }
   }, [sessionId, effort]);
 
@@ -912,7 +923,7 @@ export function useSessionStream(
     streamingInto: state.buf.streamingInto,
     status, compacting: state.compacting && status === 'thinking', held: state.held, waiting: state.waiting, pending, runtimeOutdated: state.runtimeOutdated, runtimeVersions: state.runtimeVersions, permissionMode,
     liveActivity: status === 'thinking' ? state.activity : null,
-    model: modelPair.model, fallbackModel: modelPair.fallbackModel, effort, ultracode: state.meta.ultracode, fastMode: state.meta.fastMode, fastModeVerdict: state.meta.fastModeVerdict, serviceTier: state.meta.serviceTier,
+    model: modelPair.model, fallbackModel: modelPair.fallbackModel, effort, ultracode: state.meta.ultracode, fastMode: state.meta.fastMode, fastModeVerdict: state.meta.fastModeVerdict, serviceTier: state.meta.serviceTier, speedNextTurn: state.meta.speedNextTurn, persistent: state.meta.persistent,
     modelPendingApply: state.meta.modelPendingApply, effortPendingApply: state.meta.effortPendingApply,
     effectiveModel: state.meta.effectiveModel,
     liveUsage: state.liveUsage, tokenUsage: state.tokenUsage, responseSpeed,
@@ -922,7 +933,7 @@ export function useSessionStream(
     isLoadingHistory: !state.loaded && !loadFailed,
     isSyncing, historyReady,
     hasMore: state.hasMore, isLoadingMore, view, windowInFlight,
-    send, sendNow, cancelInput, interrupt, forceStop, setMode, setModel, setEffort, setUltracode, setFastMode, setServiceTier,
+    send, sendNow, cancelInput, interrupt, forceStop, setMode, setModel, setEffort, setUltracode, setFastMode, setServiceTier, setPersistent,
     doSleep, doResume, doRestart, doDelete,
     respondPermission, respondQuestion, respondExitPlan,
     clearPrefillInput, refetchHistory, requestWindow, loadMoreHistory, trimHistory, setHistoryHold, clearError,
@@ -930,7 +941,7 @@ export function useSessionStream(
     state, status, permissionMode, modelPair.model, modelPair.fallbackModel, effort, responseSpeed,
     toolCallCount, bgTasks, pending, editsMissing, loadEditContents, prefillInput, restoredInput, clearRestoredInput, error, loadFailed, isSyncing, historyReady, isLoadingMore, view,
     windowInFlight,
-    send, sendNow, cancelInput, interrupt, forceStop, setMode, setModel, setEffort, setUltracode, setFastMode, setServiceTier,
+    send, sendNow, cancelInput, interrupt, forceStop, setMode, setModel, setEffort, setUltracode, setFastMode, setServiceTier, setPersistent,
     doSleep, doResume, doRestart, doDelete,
     respondPermission, respondQuestion, respondExitPlan,
     clearPrefillInput, refetchHistory, requestWindow, loadMoreHistory, trimHistory, setHistoryHold, clearError,

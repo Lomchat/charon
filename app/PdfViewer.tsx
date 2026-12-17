@@ -38,7 +38,7 @@ function errorText(e: unknown): string {
   const name = (e as { name?: string })?.name;
   if (name === 'PasswordException') return 'this PDF is password-protected — download it to open it';
   if (name === 'InvalidPDFException') return 'this file is not a valid PDF';
-  if (name === 'ResponseException') return 'could not read this file from the VPS';
+  if (name === 'ResponseException') return 'could not read this file from the machine';
   return e instanceof Error ? e.message : String(e);
 }
 

@@ -341,7 +341,7 @@ export function seedTabsIfEmpty(): number {
   for (const s of live) {
     try {
       openTab({ vpsId: s.vpsId, path: s.cwd, kind: 'session', ref: s.id, pin: true, noActivate: true });
-    } catch { /* a session whose VPS vanished — skip */ }
+    } catch { /* a session whose machine vanished — skip */ }
   }
   const first = db.select().from(tabs).orderBy(tabs.updatedAt).all().pop();
   if (first) setActive(first.id);

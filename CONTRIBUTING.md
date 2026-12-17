@@ -15,8 +15,8 @@ npm run dev           # http://127.0.0.1:10556
 
 `npm run dev` runs `server.js` with the UI served by Vite (hot reload) and the
 server bundle rebuilt on every change; `npm start` runs the production build.
-`HOST` / `PORT` override the defaults. You also need one VPS to test against: a throwaway
-Ubuntu/Debian box with your key in `authorized_keys` is enough.
+`HOST` / `PORT` override the defaults. Your own computer is enough to test
+against (**Machines & paths → + this computer**); over SSH, any throwaway box.
 
 ## Repo map
 
@@ -37,8 +37,10 @@ Ubuntu/Debian box with your key in `authorized_keys` is enough.
 - `drizzle/` — SQL migrations + journal.
 - `scripts/` — `migrate.mjs`, the prebuild `check-protocol-sync.mjs`, CI's
   `check-agent-version-bump.mjs`, smoke and demo-capture scripts.
-- `docs/` — ADR-001, screenshot guide, systemd example.
+- `docs/` — hosting guide, ADR-001, screenshot guide, systemd example.
 - `docker/` — entrypoint + the bind-mounted `docker/ssh` (gitignored).
+- `bin/charon.mjs`, `install.sh`, `install.ps1` — the installed product;
+  `.github/workflows/release.yml` tests it on every system, then publishes.
 - `.github/workflows/ci.yml` — the gates your PR must pass.
 
 The JSON-RPC spec is the code: `agent/charon_agent/protocol.py` (`METHODS`)
@@ -89,7 +91,8 @@ hook. Check it before adding another `useEffect`.
 - **Commits / PR titles**: imperative subject ("fix permission queue race"),
   short body if needed.
 - **Comments**: English for new code; some existing comments are French.
-- **Docs**: `README.md` for user-visible features, an ADR when an architectural
+- **Docs**: `README.md` for what a user must know, in as few words as possible
+  (`docs/server.md` for hosting), an ADR when an architectural
   decision changes. Stale docs are bugs.
 
 ## Tests

@@ -1095,7 +1095,7 @@ export default function Desk({ vpsList, folders, vpsPaths = [], initialSummaries
       {handlingSession && (
         <PromptModal
           title="Change session address"
-          hint={<>Stable on this VPS and independent from the display name. You may type it with or without <code>@</code>; spaces and accents are normalized.</>}
+          hint={<>Stable on this machine and independent from the display name. You may type it with or without <code>@</code>; spaces and accents are normalized.</>}
           initial={handlingSession.handle ?? ''}
           placeholder="api-worker"
           confirmLabel="change address"

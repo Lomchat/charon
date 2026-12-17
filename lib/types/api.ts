@@ -81,7 +81,7 @@ export type CodexModelPick = {
 /** A provider's settings beside effort, absent = unchanged: Claude's
  *  ultracode (§14.56) and fast mode (next start), Codex's speed tier
  *  (§14.59, next turn; null = inherit, `default` = standard). */
-export type EffortSwitches = { ultracode?: boolean; fastMode?: boolean; serviceTier?: string | null };
+export type EffortSwitches = { ultracode?: boolean; fastMode?: boolean; serviceTier?: string | null; persistent?: boolean };
 /** The Claude CLI's fast-mode verdict at its last init; reason
  *  `sdk_opt_in_required` = available, not asked for. */
 export type FastModeVerdict = { state: string; reason: string | null };
@@ -94,10 +94,30 @@ export type CodexModelsResponse = {
 
 // ── VPS ──────────────────────────────────────────────────────────────────────
 
+/** GET /api/hub-release: a hub set up by the installer (hubRelease.ts). */
+export type HubRelease = {
+  version: string;
+  /** A newer release, or null. */
+  latest: string | null;
+  updating: boolean;
+};
+
+/** GET /api/local-machine: the hub's own computer as a machine (§14.139). */
+export type LocalMachineInfo = {
+  /** Why it cannot be one (container, unsupported system…); null = it can. */
+  unavailable: string | null;
+  /** The machine that already is this computer. */
+  machineId: string | null;
+  /** SSH machines that look like this computer: offer the switch on them. */
+  candidates: string[];
+};
+
 export type CreateVpsBody = {
   name: string;
-  ip: string;
-  sshUser: string;
+  /** 'local' = the hub's own computer, no SSH: the address fields are unused. */
+  transport?: 'ssh' | 'local';
+  ip?: string;
+  sshUser?: string;
   sshPort?: number;
   defaultPath?: string | null;
   // Folder in which to place the new VPS. If omitted, the server assigns it
@@ -1401,16 +1421,22 @@ export type SessionListItem = AgentSession & {
   /** The prompt cache the last turn left (lib/promptCache.ts); null = none
    *  reported. The countdown runs on the browser's clock. */
   promptCache?: import('@/lib/promptCache').PromptCacheState | null;
+  /** A branch still being made, or whose fork failed (§14.94); null = none. */
+  fork?: import('@/lib/forkJob').ForkInfo | null;
   /** The session's goal (lib/sessionGoal.ts, §14.119); null = none. */
   goal?: import('@/lib/sessionGoal').SessionGoal | null;
   /** The recap after the last finished turn (lib/sessionRecap.ts, §14.122). */
   recap?: import('@/lib/sessionRecap').SessionRecap | null;
+  /** The user's likely next message (lib/promptSuggestion.ts, §14.138). */
+  promptSuggestion?: import('@/lib/promptSuggestion').PromptSuggestion | null;
   /** Claude's ultracode switch (§14.56), off its private construction JSON. */
   ultracode?: boolean;
   /** Claude's fast mode (same source). */
   fastMode?: boolean;
   /** Codex's speed tier (§14.59), same source; null = inherit. */
   serviceTier?: string | null;
+  /** Codex's Persistent reasoning switch (§14.59), same source. */
+  persistent?: boolean;
 };
 
 // Non-sensitive VPS fields that can change while the dashboard stays open.
@@ -1595,8 +1621,9 @@ export type AgentSessionDetailResponse = {
   // §14.124); null when idle. Optional: older hubs omit it.
   liveActivity?: import('@/lib/liveActivity').LiveActivity | null;
   // "Applies at next start" flags the hub knows (window mode; a key is absent
-  // when unknown since the hub's boot — keep the view's own value).
-  pendingApply?: { model?: boolean; effort?: boolean };
+  // when unknown since the hub's boot — keep the view's own value). `speed`:
+  // Codex's tier was changed under the running turn, the next one takes it.
+  pendingApply?: { model?: boolean; effort?: boolean; speed?: boolean };
   subscribers: number;
   // Window of the last `limit` "chat" messages (user/assistant/tool_use/
   // tool_result/user_question/exit_plan_request/thinking) + all the
@@ -1822,6 +1849,9 @@ export type CodexSessionConfig = SharedSessionConfig & {
    *  `fast`/`flex`, or `default` (standard); null = inherit. Sent per turn;
    *  the CLI ignores a tier the model does not offer. */
   serviceTier?: string | null;
+  /** Persistent reasoning beside effort: replaces it, sent per turn, on the
+   *  models whose catalog offers it. */
+  persistent?: boolean;
   ephemeral?: boolean;
   modelProvider?: string | null;
   codexBin?: string | null;
@@ -1899,6 +1929,10 @@ export type SendAgentInputBody = {
   codexInputs?: Array<Record<string, unknown>>;
   // Claude, mid-turn: have the CLI read it NOW (the running step stops).
   sendNow?: boolean;
+  // Sent from the composer under a permission card: once the message is in,
+  // every pending permission of the session is DENIED (the message says what
+  // to do instead).
+  declinePermissions?: boolean;
 };
 export type SendAgentInputResponse = { ok: true; rowId: number | null; clientMessageId: string } & ActionSyncStamp;
 // The /input endpoint also accepts `{ type: 'interrupt' }` — modelled as a
@@ -2088,7 +2122,18 @@ export type SessionAttachment = {
   createdAt: number;
 };
 export type SessionAttachmentsResponse = { attachments: SessionAttachment[] };
-export type UploadSessionAttachmentResponse = { attachment: SessionAttachment };
+/** …/attachments/<id>, POST (begin) and PUT (a chunk): where the next chunk
+ *  starts, or the attachment once the VPS has the whole file. */
+export type AttachmentUploadResponse =
+  | { received: number; attachment?: undefined }
+  | { attachment: SessionAttachment };
+/** POST …/attachments/reserve: the path of each file before its bytes travel,
+ *  or the short reason it cannot go (nothing to retry). */
+export type ReserveAttachmentsBody = { files: { name: string; size: number }[] };
+export type AttachmentReservation =
+  | { id: string; name: string; remotePath: string; error?: undefined }
+  | { error: string };
+export type ReserveAttachmentsResponse = { files: AttachmentReservation[] };
 
 // ── Generic response helpers ─────────────────────────────────────────────────
 

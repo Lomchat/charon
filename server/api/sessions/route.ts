@@ -238,7 +238,7 @@ export async function POST(req: Request) {
   if (backend.availability.blocksLaunch
       && providerBackendState(v as any, kind).available !== 1) {
     return Response.json(
-      { error: `${PROVIDERS[kind].label} is not available on this VPS (the agent is too old to report it, or ${backend.packageName} is not installed).` },
+      { error: `${PROVIDERS[kind].label} is not available on this machine (the agent is too old to report it, or ${backend.packageName} is not installed).` },
       { status: 400 },
     );
   }
@@ -286,7 +286,7 @@ export async function POST(req: Request) {
       // An agent predating endpoints answers the capability probe -32601.
       return Response.json({
         error: /unknown method|no such method|method not found|-32601/i.test(message)
-          ? 'Update the agent on this VPS to use custom endpoints.' : message,
+          ? 'Update the agent on this machine to use custom endpoints.' : message,
       }, { status: 400 });
     }
   }

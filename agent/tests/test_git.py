@@ -868,8 +868,9 @@ class GitHistoryTest(unittest.TestCase):
         self.assertEqual(r["reason"], "bad_path")
 
     def test_safe_rel_accepts_paths_under_the_filesystem_root(self):
-        self.assertEqual(G._safe_rel("/", "/etc/passwd"), "etc/passwd")
-        self.assertEqual(G._safe_rel("/", "etc/passwd"), "etc/passwd")
+        # A real directory everywhere (/etc is a link on macOS).
+        self.assertEqual(G._safe_rel("/", "/usr/lib/x"), "usr/lib/x")
+        self.assertEqual(G._safe_rel("/", "usr/lib/x"), "usr/lib/x")
         self.assertIsNone(G._safe_rel("/", "/"))
 
     def test_show_returns_metadata_files_and_patch(self):

@@ -447,6 +447,10 @@ export type TranscriptMeta = {
   fastModeVerdict: FastModeVerdict | null;
   /** Codex's speed tier (§14.59); null = the model's default. */
   serviceTier: string | null;
+  /** That tier was chosen under the running turn: the next one takes it. */
+  speedNextTurn: boolean;
+  /** Codex's Persistent reasoning switch (§14.59). */
+  persistent: boolean;
   /** A config change queued behind a live SDK client (`appliedAtNextStart`):
    *  carried across snapshots (no row holds it), cleared by the next start. */
   modelPendingApply: boolean;
@@ -551,7 +555,7 @@ export function createTranscriptState(sessionId: string, provider?: SessionProvi
     snapshotRev: null, toolCallBase: null, toolCallIdsSince: new Set(), afterId: 0, hubBoundaries: false, hasMore: false, oldestChatId: null,
     provider: p, session: null,
     meta: {
-      permissionMode: defaultSessionMode(p), model: null, fallbackModel: null, effort: null, ultracode: false, fastMode: false, fastModeVerdict: null, serviceTier: null,
+      permissionMode: defaultSessionMode(p), model: null, fallbackModel: null, effort: null, ultracode: false, fastMode: false, fastModeVerdict: null, serviceTier: null, speedNextTurn: false, persistent: false,
       modelPendingApply: false, effortPendingApply: false, effectiveModel: null,
     },
     tokenUsage: null, liveUsage: null, loaded: false, seq: 0, retryBanner: false,
@@ -588,6 +592,11 @@ function withRowIds(s: TranscriptState, ...ids: Array<number | null | undefined>
     (next ??= new Set(s.knownRowIds)).add(id);
   }
   return next ? { ...s, knownRowIds: next } : s;
+}
+
+/** The turn is over: the speed chosen under it applies from now on. */
+function endSpeedWait(s: TranscriptState): TranscriptState {
+  return s.meta.speedNextTurn ? { ...s, meta: { ...s.meta, speedNextTurn: false } } : s;
 }
 
 /** A client bubble boundary — ONLY against a hub without `assistant_flushed`
@@ -718,6 +727,7 @@ export function applyFrame(s: TranscriptState, ev: SessionFrame, ctx: Transcript
     case 'status': {
       if (ev.status === 'killed') { effects.push({ kind: 'killed' }); break; }
       st = { ...st, status: ev.status, ...(ev.status !== 'thinking' ? { compacting: false, buf: { ...st.buf, preview: '' } } : {}) };
+      if (ev.status !== 'thinking') st = endSpeedWait(st);
       // A new SDK client applies the queued config.
       if (ev.status === 'starting' && (st.meta.modelPendingApply || st.meta.effortPendingApply)) {
         st = { ...st, meta: { ...st.meta, modelPendingApply: false, effortPendingApply: false } };
@@ -840,7 +850,7 @@ export function applyFrame(s: TranscriptState, ev: SessionFrame, ctx: Transcript
       st = { ...st, activity: ev.activity ?? null };
       break;
     case 'stop':
-      st = legacyBoundary(st, nowMs);
+      st = endSpeedWait(legacyBoundary(st, nowMs));
       st = { ...st, compacting: false, buf: { ...st.buf, preview: '' } };
       // Marks `m<finalAssistantId>` final; closes the reasoning bubble. The
       // row is already on screen (its `assistant_flushed` came first): no
@@ -1112,6 +1122,8 @@ export function applyFrame(s: TranscriptState, ev: SessionFrame, ctx: Transcript
         ...(typeof ev.ultracode === 'boolean' ? { ultracode: ev.ultracode } : {}),
         ...(typeof ev.fastMode === 'boolean' ? { fastMode: ev.fastMode } : {}),
         ...(ev.serviceTier !== undefined ? { serviceTier: ev.serviceTier ?? null } : {}),
+        ...(typeof ev.speedNextTurn === 'boolean' ? { speedNextTurn: ev.speedNextTurn } : {}),
+        ...(typeof ev.persistent === 'boolean' ? { persistent: ev.persistent } : {}),
         effortPendingApply: !!ev.appliedAtNextStart } };
       break;
     case 'fast_mode':
@@ -1300,7 +1312,7 @@ export function applySnapshot(s: TranscriptState, r: SessionWindowResponse,
     ? [...new Map([...history, ...rebuilt.bgTasks].map((t) => [t.taskId, t] as const)).values()]
     : rebuilt.bgTasks;
   const bg = bgTasksAfterWindowAnswer(fromRows, r, s.bgTasks.values());
-  const sess = r.session as (SessionWindowResponse['session'] & { model?: string | null; fallbackModel?: string | null; effort?: string | null; ultracode?: boolean; fastMode?: boolean; serviceTier?: string | null }) | undefined;
+  const sess = r.session as (SessionWindowResponse['session'] & { model?: string | null; fallbackModel?: string | null; effort?: string | null; ultracode?: boolean; fastMode?: boolean; serviceTier?: string | null; persistent?: boolean }) | undefined;
   const pm = sess?.permissionMode as SessionMode | undefined;
   const tailKeepsPaging = kept.length > 0;
   return {
@@ -1347,11 +1359,13 @@ export function applySnapshot(s: TranscriptState, r: SessionWindowResponse,
       fastMode: sess?.fastMode === true,
       fastModeVerdict: r.fastModeVerdict ?? null,
       serviceTier: sess?.serviceTier ?? null,
+      persistent: sess?.persistent === true,
       effectiveModel: r.effectiveModel ?? null,
       // The hub's known flags win (a `starting` lost in a resync gap must not
       // leave a stale "apply now"); unknown ones keep the view's value.
       ...(typeof r.pendingApply?.model === 'boolean' ? { modelPendingApply: r.pendingApply.model } : {}),
       ...(typeof r.pendingApply?.effort === 'boolean' ? { effortPendingApply: r.pendingApply.effort } : {}),
+      ...(typeof r.pendingApply?.speed === 'boolean' ? { speedNextTurn: r.pendingApply.speed } : {}),
     },
     tokenUsage: mergeSessionTokenUsage(s.tokenUsage, r.tokenUsage),
     loaded: true,

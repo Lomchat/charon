@@ -86,7 +86,8 @@ _TOOLS = [
         "name": "send_message",
         "description": (
             "Send a message to another live Charon session by stable handle. "
-            "Pass the handle with or without @. The target sees who sent it."
+            "Pass the handle with or without @. The target sees who sent it. An idle "
+            "sub-session of yours may be asleep: your message wakes it, with its context."
         ),
         "inputSchema": {
             "type": "object",
@@ -120,8 +121,9 @@ _TOOLS = [
             "sub-session, something they can follow in Charon, or another provider. "
             "Returns its @handle at once; its final answer arrives later as a "
             "<charon-peer-reply>, once its background work and its own sub-sessions are "
-            "done (a failure too), so end your turn instead of polling. Never more "
-            "permissions than this session."
+            "done (a failure too), so end your turn instead of polling. Left idle it "
+            "falls asleep (send_message wakes it), and is deleted about a day later. Never "
+            "more permissions than this session."
         ),
         "inputSchema": {
             "type": "object",

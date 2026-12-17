@@ -15,7 +15,7 @@ export type BootstrapEvent = {
        | 'install_antigravity'
        | 'install_claude_cli'
        | 'install_agent' | 'install_service' | 'ping_agent'
-       | 'check_login' | 'done';
+       | 'done';
   status: 'running' | 'ok' | 'error' | 'warn';
   detail?: string;
 };
@@ -46,7 +46,6 @@ const PHASE_LABEL: Record<BootstrapEvent['phase'], string> = {
   install_agent:      'deploying charon-agent',
   install_service:    'systemd-user service',
   ping_agent:         'pinging daemon',
-  check_login:        'checking claude login',
   done:               'done',
 };
 
@@ -221,7 +220,7 @@ export default function InstallSessionView({
             <button
               className="install-btn primary"
               onClick={onSetupLogin}
-              title="open the claude login terminal for this VPS"
+              title="open the claude login terminal for this machine"
             ><IconRobot /> setup claude login</button>
           )}
           <button

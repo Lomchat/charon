@@ -108,15 +108,15 @@ export default function AccountLoginModal({ provider, accountId, onClose }: {
             </>}
             <div className="cxl-status">
               {phase === 'verifying' ? '⟳ finishing the sign-in…'
-                : attempt.kind === 'code' ? 'Charon keeps this login for every VPS — sign in once.'
-                : '⟳ waiting for you to finish signing in… Charon keeps the login for every VPS.'}
+                : attempt.kind === 'code' ? 'Charon keeps this login for every machine — sign in once.'
+                : '⟳ waiting for you to finish signing in… Charon keeps the login for every machine.'}
             </div>
           </div>
         )}
 
         {phase === 'success' && attempt?.account && (
           <div className="cxl-body">
-            <div className="cxl-status ok">✓ {providerAccountLabel(name, attempt.account)} is ready on every VPS</div>
+            <div className="cxl-status ok">✓ {providerAccountLabel(name, attempt.account)} is ready on every machine</div>
             {attempt.account.plan && <div className="cxl-account">{[attempt.account.plan, attempt.account.email].filter(Boolean).join(' · ')}</div>}
             <button className="wiz-btn primary" onClick={() => onClose(true)}>Done</button>
           </div>

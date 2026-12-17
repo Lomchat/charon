@@ -333,7 +333,7 @@ export default function FileEditor({ tabId, vpsId, root, path, onInteract, onOpe
       if (r.exists === false) {
         versionRef.current = token;
         setRes(null);
-        setErr('this file was deleted on the VPS');
+        setErr('this file was deleted on the machine');
         setNote({ kind: 'err', text: 'the open file no longer exists' });
         return;
       }
@@ -342,11 +342,11 @@ export default function FileEditor({ tabId, vpsId, root, path, onInteract, onOpe
         versionRef.current = token;
         setErr(null);
         setMediaRev((n) => n + 1);
-        setNote({ kind: 'ok', text: 'reloaded — the file changed on the VPS' });
+        setNote({ kind: 'ok', text: 'reloaded — the file changed on the machine' });
         return;
       }
       await load();
-      setNote({ kind: 'ok', text: 'reloaded — the file changed on the VPS' });
+      setNote({ kind: 'ok', text: 'reloaded — the file changed on the machine' });
     } catch {
       // Connectivity is already represented by the VPS badge. A stat probe is
       // advisory and must not turn a temporarily-offline editor into an error.
@@ -621,7 +621,7 @@ export default function FileEditor({ tabId, vpsId, root, path, onInteract, onOpe
         )}
         {!media && !readOnly && (
           <button className="fe-save" onClick={() => save()} disabled={saving || !dirty}
-                  title="save to the VPS (Ctrl+S)">
+                  title="save to the machine (Ctrl+S)">
             {saving ? 'saving…' : 'save'}
           </button>
         )}
@@ -656,13 +656,13 @@ export default function FileEditor({ tabId, vpsId, root, path, onInteract, onOpe
 
       {conflict && (
         <div className="fe-conflict">
-          <b>This file changed on the VPS since you opened it.</b>
+          <b>This file changed on the machine since you opened it.</b>
           <span>
             Something else — most likely an agent working in this repo — wrote to
             it. Reloading discards your edits; overwriting discards theirs.
           </span>
           <div className="fe-conflict-actions">
-            <button onClick={() => { setConflict(null); void load(); }}>reload from the VPS</button>
+            <button onClick={() => { setConflict(null); void load(); }}>reload from the machine</button>
             <button className="danger" onClick={() => { setConflict(null); void save(true); }}>
               overwrite with my version
             </button>
@@ -808,7 +808,7 @@ export default function FileEditor({ tabId, vpsId, root, path, onInteract, onOpe
       {rename && (
         <PromptModal
           title="Rename symbol"
-          hint={`Every reference to ${rename.word} in this project is rewritten on the VPS. There is no undo — commit or stash first if you want one.`}
+          hint={`Every reference to ${rename.word} in this project is rewritten on the machine. There is no undo — commit or stash first if you want one.`}
           initial={rename.word}
           confirmLabel="Rename"
           busyLabel="renaming…"

@@ -44,7 +44,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (compareVersions(v.agentVersion, FS_UPLOAD_AGENT_VERSION) < 0) {
     return json<FsUploadResponse>({
       ok: false, reason: 'unsupported',
-      error: `update this VPS agent to ${FS_UPLOAD_AGENT_VERSION} to upload files into folders`,
+      error: `update this machine's agent to ${FS_UPLOAD_AGENT_VERSION} to upload files into folders`,
     });
   }
 

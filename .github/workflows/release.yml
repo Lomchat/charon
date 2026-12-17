@@ -1,0 +1,156 @@
+name: Release
+
+# Builds the archives install.sh downloads, installs them the way a person does
+# on every supported system, and drives the result (scripts/install-test.mjs).
+# A `v*` tag then publishes them; any other run stops after the tests.
+#
+#   git tag v1.2.3 && git push origin v1.2.3     (package.json says 1.2.3)
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths: ['install.sh', 'install.ps1', 'bin/**', 'packaging/**', 'scripts/build-release.mjs', 'scripts/install-test.mjs', '.github/workflows/release.yml', 'agent/**', 'lib/server/hub/bootstrap.ts', 'lib/server/hub/macService.ts', 'lib/server/hub/managedPython.ts', 'lib/server/agent/machineTransport.js']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: '24', cache: 'npm' }
+      - name: The tag is package.json's version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      - run: npm ci --no-audit
+      - run: node scripts/build-client.mjs && node scripts/build-server.mjs
+        env: { NODE_ENV: production }
+      - run: node scripts/build-release.mjs --out release
+      - run: rm -rf release/.cache && ls -la release
+      - uses: actions/upload-artifact@v6
+        with: { name: release, path: release/, retention-days: 7 }
+
+  agent-macos:
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-latest, macos-15-intel] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: '3.13' }
+      - name: Agent tests
+        # The default TMPDIR is a symlink, and too long for a Unix socket.
+        run: TMPDIR=/private/tmp python -m unittest discover -s agent/tests
+
+  install:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-22.04, ubuntu-24.04-arm, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with: { name: release, path: served/latest/download }
+      - name: Install
+        run: CHARON_NO_OPEN=1 CHARON_RELEASE_URL="file://$PWD/served" sh served/latest/download/install.sh
+      - name: Use it, then remove it
+        run: ~/.local/share/charon/current/node scripts/install-test.mjs --providers --purge
+      - name: Logs
+        if: failure()
+        run: |
+          ~/.local/bin/charon status || true
+          tail -80 ~/.local/share/charon/hub.log 2>/dev/null || journalctl --user -u charon-hub -n 80 --no-pager || true
+          tail -60 ~/.charon/agent.log || true
+
+  # No root, no Python, no systemd: what install.sh promises not to need.
+  bare:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:12-slim', 'rockylinux:9', 'fedora:latest', 'archlinux:latest']
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with: { name: release, path: served/latest/download }
+      - name: Install and use as an ordinary user
+        run: |
+          cat > inside.sh <<'SH'
+          set -e
+          if command -v apt-get >/dev/null; then apt-get update -qq && apt-get install -y -qq curl git procps ca-certificates >/dev/null
+          elif command -v dnf >/dev/null; then dnf install -y -q git procps-ng ca-certificates shadow-utils util-linux tar gzip >/dev/null
+          else pacman -Sy --noconfirm --quiet git procps-ng >/dev/null; fi
+          useradd -m person
+          command -v python3 && python3 --version || echo "no system python"
+          su person -c 'cd && export CHARON_LOCAL_MACHINE=1 CHARON_NO_OPEN=1 CHARON_RELEASE_URL=file:///src/served && sh /src/served/latest/download/install.sh && ~/.local/share/charon/current/node /src/scripts/install-test.mjs --purge' \
+            || { su person -c 'tail -60 ~/.local/share/charon/hub.log; tail -40 ~/.charon/agent.log'; exit 1; }
+          SH
+          docker run --rm -v "$PWD:/src:ro" "${{ matrix.image }}" bash /src/inside.sh
+
+  windows:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with: { name: release, path: served/latest/download }
+      - name: A WSL2 distribution with a user
+        shell: powershell
+        run: |
+          $env:WSL_UTF8 = '1'
+          wsl --update
+          wsl --install -d Ubuntu-24.04 --no-launch
+          # A script file: PowerShell and wsl.exe both rewrite quotes.
+          wsl -d Ubuntu-24.04 -u root --exec bash .github/wsl-setup.sh
+          if ($LASTEXITCODE) { exit 1 }
+          wsl --terminate Ubuntu-24.04
+          wsl -d Ubuntu-24.04 --exec id
+          wsl -l -v
+      - name: Install from PowerShell
+        shell: powershell
+        run: |
+          $env:CHARON_RELEASE_URL = 'file:///home/person/src/served'
+          $env:CHARON_NO_OPEN = '1'
+          Get-Content -Raw served/latest/download/install.ps1 | Invoke-Expression
+          Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Charon
+          Get-Item "$([Environment]::GetFolderPath('Programs'))\Charon.lnk", "$env:LOCALAPPDATA\Charon\charon.ico"
+      - name: Windows reaches it, and it outlives its console
+        shell: powershell
+        run: |
+          Start-Sleep 60
+          (Invoke-WebRequest -UseBasicParsing http://localhost:10556/api/health).Content
+      - name: Use it, then remove it
+        shell: powershell
+        run: |
+          wsl -d Ubuntu-24.04 --exec /home/person/.local/share/charon/current/node /home/person/src/scripts/install-test.mjs --purge
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Logs
+        if: failure()
+        shell: powershell
+        run: |
+          wsl -l -v
+          wsl -d Ubuntu-24.04 --exec sh -c 'uname -a; ps -p 1 -o comm=; ~/.local/bin/charon status; journalctl --user -u charon-hub -n 60 --no-pager; tail -60 ~/.local/share/charon/hub.log; tail -40 ~/.charon/agent.log'
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, agent-macos, install, bare, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with: { name: release, path: release }
+      - run: gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --title "Charon ${GITHUB_REF_NAME#v}" --generate-notes
+        env: { GH_TOKEN: '${{ github.token }}' }

@@ -269,7 +269,7 @@ function cursorCapableVps(): string | null {
 
 async function startCursorAgentLogin(): Promise<{ vpsId: string; loginId: string; url: string }> {
   const vpsId = cursorCapableVps();
-  if (!vpsId) throw new Error(`${providerName('cursor')} sign-in needs one connected VPS with its runtime (update that VPS's agent).`);
+  if (!vpsId) throw new Error(`${providerName('cursor')} sign-in needs one connected machine with its runtime (update that machine's agent).`);
   const r = await getAgentClientForVpsId(vpsId).call<{ ok: boolean; login_id: string; url: string }>('cursor_login_start', { isolated: true }, { timeoutMs: 60_000 });
   if (!r?.ok || !r.url) throw new Error(`${providerName('cursor')} did not return a sign-in link`);
   return { vpsId, loginId: r.login_id, url: r.url };
@@ -328,7 +328,7 @@ function agyCapableVps(): string | null {
 
 async function startAgyLogin(): Promise<{ vpsId: string; loginId: string; url: string }> {
   const vpsId = agyCapableVps();
-  if (!vpsId) throw new Error(`${providerName('antigravity')} sign-in needs one connected VPS with its CLI (update that VPS's agent).`);
+  if (!vpsId) throw new Error(`${providerName('antigravity')} sign-in needs one connected machine with its CLI (update that machine's agent).`);
   const r = await getAgentClientForVpsId(vpsId).call<{ ok: boolean; login_id: string; url: string }>(
     'antigravity_login_start', {}, { timeoutMs: 90_000 });
   if (!r?.ok || !r.url) throw new Error(`${providerName('antigravity')} did not return a sign-in link`);

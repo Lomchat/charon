@@ -848,7 +848,7 @@
   position: absolute; top: 1px; left: 1px; width: 9px; height: 9px;
   fill: var(--bg); stroke: var(--text-muted); stroke-width: 1.3; pointer-events: none;
 }
-.wiz-kind-btn .account-choice-mark { top: 2px; left: 2px; }
+.wiz-kind-btn .account-choice-mark { top: calc(50% - 13px); left: calc(50% - 15px); }
 .account-choice-anchor .account-choice-mark { top: -5px; left: -6px; }
 .has-accounts:hover .account-choice-mark, .has-accounts[aria-expanded="true"] .account-choice-mark { stroke: var(--accent-strong); }
 .account-choice-menu {
@@ -1100,6 +1100,10 @@
   display: flow-root;
   border: 1px solid var(--border); border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--bg-raised) 45%, transparent); overflow: clip;
+  /* Opaque floors under this box and under a card's translucent fill (the
+     sub-session tab, `.cs-sub-fold`, paints them). */
+  --cs-vps-floor: color-mix(in srgb, var(--bg-raised) 45%, var(--cs-floor));
+  --cs-card-floor: color-mix(in srgb, var(--bg-raised) 55%, var(--cs-vps-floor));
 }
 .cs-vps.agent-error { border-color: var(--danger-deep); }
 /* Pinned to the top of the list while its VPS's rows scroll under it (where am
@@ -1174,6 +1178,9 @@
 .cs-vps-body { padding: 8px 0 10px; }
 .cs-vps-body > :first-child { margin-top: 0; }
 .cs-empty { padding: 6px 12px; font-size: 11px; font-style: italic; color: var(--text-muted); opacity: 0.6; }
+.cs-first { display: grid; gap: 8px; padding: 16px 12px; }
+.cs-first button { min-height: 36px; }
+.cs-first-err { font-size: 12px; color: var(--danger); }
 
 /* agent status / action bar */
 .cs-agent-bar {
@@ -1353,41 +1360,125 @@
 .cs-card.colored { padding-left: 17px; }
 
 /* Sessions and SSH shells are grouped by cwd. This is intentionally open
-   typography + spacing, not another box around already-boxed cards. The short
-   white marker identifies the active tab-row path without recolouring cards. */
-.cs-path-group { margin-top: 11px; padding-top: 1px; }
-.cs-path-group + .cs-path-group { margin-top: 15px; }
+   typography + spacing, not another box around already-boxed cards. A folder
+   reads as a TITLE (folder glyph, rule to the count), never like the
+   sub-session tab hanging under a card; the bright rule marks the active
+   tab-row path without recolouring cards. */
+.cs-path-group { margin-top: 12px; padding-top: 1px; }
+.cs-path-group + .cs-path-group { margin-top: 17px; }
 .cs-path-head {
   display: flex; align-items: center; gap: 7px;
   width: calc(100% - 20px); min-width: 0; margin: 0 10px 3px; padding: 4px 2px;
   border: 0; background: transparent; text-align: left; cursor: pointer;
-  color: var(--text-muted); font-family: var(--mono); font-size: 9px;
+  color: var(--text); font: 600 10.5px var(--mono);
 }
 .cs-path-head:hover { color: var(--accent-strong); background: color-mix(in srgb, var(--accent) 8%, transparent); }
-.cs-path-mark { width: 8px; height: 2px; flex: none; border-radius: var(--radius-sm); background: var(--border); }
-.cs-path-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cs-path-count { flex: none; opacity: .62; }
+.cs-path-ico { width: 13px; height: 13px; flex: none; color: var(--accent); }
+/* A saved folder (PathFavorite.tsx): its name first, whole as long as it can;
+   the path gets what is left. */
+.cs-path-name {
+  flex: 0 1 auto; min-width: 0; margin: -2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 650 12px/1.3 var(--body); color: var(--text-strong);
+}
+.cs-path-group.is-favorite .cs-path-line { font-weight: 500; color: var(--text-muted); }
+/* ONE line of a row wrapping from its end (`PathTail`): the rule, the button,
+   then the path's folders, last one first; those that do not fit wrap out of
+   sight. `--tail` = what the last folder must leave on its line. */
+.cs-path-line {
+  --h: 18px;
+  --tail: 15px;
+  flex: 1 1 0; min-width: 0; height: var(--h); margin: -3px 0; overflow: hidden;
+  display: flex; flex-flow: row-reverse wrap; align-content: flex-start; align-items: center;
+  line-height: var(--h); white-space: nowrap;
+}
+.cs-path-line > span { flex: none; }
+.cs-path-line > .cs-path-last { max-width: calc(100% - var(--tail)); overflow: hidden; text-overflow: ellipsis; }
+.cs-path-line > .cs-path-rule { flex: 1 1 8px; min-width: 8px; height: 1px; margin-left: 7px; background: var(--border); }
+.cs-path-count { flex: none; font-weight: 500; color: var(--text-muted); }
+/* Its favorite button: on the hovered (or keyboard-focused) heading, always
+   there on touch. */
+.cs-fav-btn {
+  display: none; flex: none; align-items: center; justify-content: center; box-sizing: border-box;
+  width: 50px; height: var(--h); padding: 0 0 0 6px; color: var(--warning); line-height: 1;
+}
+.cs-fav-btn > span {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: 44px; height: 17px;
+  border-radius: 999px; background: color-mix(in srgb, var(--warning) 16%, transparent); font: 600 10px/1 var(--body);
+}
+.cs-fav-btn:hover > span { background: color-mix(in srgb, var(--warning) 30%, transparent); }
+.cs-fav-btn svg { width: 10px; height: 10px; flex: none; }
+.cs-fav-btn.is-edit { width: 22px; color: var(--text-muted); }
+.cs-fav-btn.is-edit:hover { color: var(--accent-strong); }
+.cs-fav-btn:focus-visible { outline: 1px solid var(--accent-strong); outline-offset: -1px; border-radius: var(--radius-sm); }
+.cs-path-head:is(:hover, :focus-visible, .is-naming) .cs-fav-btn, .cs-fav-btn:focus-visible { display: inline-flex; }
+/* The button keeps its place whatever the name's length. */
+.cs-path-head:is(:hover, :focus-visible, .is-naming) .cs-path-line, .cs-path-line:focus-within { --tail: 65px; min-width: var(--tail); }
+.is-favorite .cs-path-head:is(:hover, :focus-visible, .is-naming) .cs-path-line, .is-favorite .cs-path-line:focus-within { --tail: 37px; }
+.cs-path-head.is-naming { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+@media (hover: none) {
+  .cs-path-line { --h: 28px; --tail: 65px; min-width: var(--tail); margin: -6px 0; }
+  .is-favorite .cs-path-line { --tail: 41px; }
+  .cs-fav-btn { display: inline-flex; }
+  .cs-fav-btn.is-edit { width: 26px; }
+}
+.cs-fav-pop { position: fixed; z-index: 2000; width: 250px; max-width: calc(100vw - 16px); gap: 6px; }
+.cs-fav-pop-path { padding: 0 2px; font: 500 10.5px/1.4 var(--mono); color: var(--text-muted); overflow-wrap: anywhere; }
+.cs-fav-field { display: flex; align-items: center; gap: 5px; }
+.cs-fav-field input {
+  flex: 1; min-width: 0; height: 28px; padding: 0 8px; box-sizing: border-box; outline: none;
+  border: 1px solid var(--accent); border-radius: var(--radius-md);
+  background: var(--bg-inset); color: var(--text-strong); font: 600 12px var(--body);
+}
+.cs-fav-field button {
+  display: grid; place-items: center; flex: none; width: 28px; height: 28px;
+  border-radius: var(--radius-md); color: var(--text-muted);
+}
+.cs-fav-field button svg { width: 13px; height: 13px; }
+.cs-fav-field button:disabled { opacity: .5; cursor: wait; }
+.cs-fav-field .cs-fav-save { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent-strong); }
+.cs-fav-field .cs-fav-save:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 34%, transparent); }
+.cs-fav-field .cs-fav-remove:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
+.cs-fav-error { padding: 0 2px; font-size: 11px; color: var(--danger); overflow-wrap: anywhere; }
+@media (max-width: 820px), (pointer: coarse) {
+  .cs-fav-pop { width: 290px; }
+  .cs-fav-field input { height: 40px; font-size: 16px; }
+  .cs-fav-field button { width: 40px; height: 40px; }
+}
 .cs-path-group.current .cs-path-head { color: var(--text-strong); }
-.cs-path-group.current .cs-path-mark { width: 14px; background: var(--text-strong); }
+.cs-path-group.current .cs-path-ico { color: var(--text-strong); }
+.cs-path-group.is-favorite .cs-path-ico { color: var(--warning); }
+.cs-path-group.current .cs-path-rule { background: color-mix(in srgb, var(--text-strong) 55%, transparent); }
+html[data-density='small'] .cs-path-head { font-size: 10px; }
 /* Sub-sessions (agent-spawned): indented under their parent, never dragged. */
 .cs-card.is-sub {
   --sub-depth: 1; /* inline style sets the real depth */
   margin-left: calc(8px + var(--sub-depth, 1) * 12px); width: calc(100% - 16px - var(--sub-depth, 1) * 12px);
   border-left: 2px solid color-mix(in srgb, var(--accent) 45%, var(--border));
 }
+/* The fold toggle is a TAB hanging from its parent's card (rendered right
+   after it): it overlaps the card's bottom border by 1px, so it paints the
+   OPAQUE equivalent of the card's translucent fill (`--cs-card-floor`, see
+   `.cs-vps`) and follows the card's hover/selected border. */
 .cs-sub-fold {
-  --sub-depth: 1;
-  display: flex; align-items: center; gap: 6px; min-width: 0;
-  margin: 3px 8px 0 calc(8px + var(--sub-depth, 1) * 12px); padding: 1px 4px;
-  border: 0; background: transparent; cursor: pointer; text-align: left;
-  color: var(--text-muted); font-family: var(--mono); font-size: 9px;
+  --sub-depth: 1; /* the parent's depth + 1 */
+  position: relative; display: flex; align-items: center; gap: 5px; width: max-content; max-width: calc(100% - 16px);
+  margin: -1px 0 0 calc(10px + var(--sub-depth, 1) * 12px); padding: 2px 8px 3px 7px;
+  border: 1px solid var(--border); border-top: 0; border-radius: 0 0 var(--radius-md) var(--radius-md);
+  background: var(--cs-card-floor, transparent); cursor: pointer; text-align: left;
+  color: var(--text-muted); font: 500 10px var(--mono);
 }
-.cs-sub-fold:hover { color: var(--accent-strong); }
+.cs-card:hover + .cs-sub-fold, .cs-card.selected + .cs-sub-fold, .cs-sub-fold:hover { border-color: var(--accent); }
+.cs-card:hover + .cs-sub-fold { background: color-mix(in srgb, var(--bg-elevated) 70%, var(--cs-vps-floor, transparent)); }
+.cs-card.selected + .cs-sub-fold { background: color-mix(in srgb, var(--accent) 12%, var(--cs-vps-floor, transparent)); }
+.cs-sub-fold:hover, .cs-sub-fold.is-open { color: var(--accent-strong); }
+.cs-sub-ico { width: 11px; height: 11px; flex: none; }
+.cs-sub-chev { font-size: 8px; opacity: .75; }
 .cs-sub-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .cs-sub-fold.is-blocked .cs-sub-dot, .cs-sub-fold.is-error .cs-sub-dot { background: var(--danger); }
 .cs-sub-fold.is-unread .cs-sub-dot { background: var(--success); }
 .cs-sub-fold.is-thinking .cs-sub-dot { animation: cpulse 1.4s ease-in-out infinite; }
-html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
+html[data-density='small'] .cs-sub-fold { font-size: 9.5px; padding: 1px 7px 2px 6px; }
+html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
 /* The routine runs' heading (§14.120): the folder's last block, its runs
    indented under it. */
 .cs-routines-head {
@@ -1403,7 +1494,7 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
 .cs-routines-head.is-blocked .cs-sub-dot, .cs-routines-head.is-error .cs-sub-dot { background: var(--danger); }
 .cs-routines-head.is-unread .cs-sub-dot { background: var(--success); }
 .cs-routines-head.is-thinking .cs-sub-dot { animation: cpulse 1.4s ease-in-out infinite; }
-@media (max-width: 820px) { .cs-sub-fold { padding: 6px 4px; } }
+@media (max-width: 820px) { .cs-sub-fold, html[data-density='small'] .cs-sub-fold { padding: 5px 12px 6px 10px; } }
 .cs-card-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cs-card .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
 .cs-card-glyph { display: inline-flex; width: 14px; color: var(--accent); flex-shrink: 0; }
@@ -3711,7 +3802,7 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
   border-top: 1px solid var(--border);
   background: color-mix(in srgb, var(--bg-raised) 50%, transparent);
   align-items: stretch;
-  /* Wrap so the upload chips (flex-basis:100%) get their own line above the
+  /* Wrap so the file chips (flex-basis:100%) get their own line above the
      input row. The three real items each carry their own basis/shrink, so
      enabling wrap doesn't move anything as long as they fit — which they do. */
   flex-wrap: wrap;
@@ -3786,6 +3877,20 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
 }
 .app-input-bar textarea:focus { border-color: var(--accent); }
 .app-input-bar textarea:disabled { opacity: 0.4; cursor: not-allowed; }
+/* The next-prompt suggestion (§14.138) is the placeholder, its Tab keycap at
+   the start of the first line (SessionView § ChatInputBar places it), that
+   line indented to make room. A click or tap on it writes the suggestion. */
+.app-input-bar .ci-suggest-key {
+  position: absolute; z-index: 2;
+  display: flex; align-items: center;
+  padding: 0; border: 0; background: none; cursor: pointer;
+}
+.app-input-bar textarea[data-suggestion] { text-indent: 40px; }
+.app-input-bar .ci-suggest-key kbd {
+  font: 10.5px var(--mono); padding: 1px 5px;
+  border: 1px solid var(--border-strong); border-bottom-width: 2px;
+  border-radius: var(--radius-sm); color: var(--text-muted); background: var(--bg);
+}
 
 /* ── Size grip (ComposerGrip.tsx, states in composerSize.ts) ───────────────
    Lives in the bar's top padding, so it costs no height. Drag up: taller;
@@ -3827,7 +3932,7 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
 /* Hidden: the bar keeps its paddings (so density and the phone safe area stay
    right) and shows only the grip, stretched over the whole strip. The overlays
    stay — a drop still lands, and brings the composer back (revealComposer). */
-.app-input-bar.is-collapsed > :not(.ci-grip, .ci-drop-overlay, .ci-upload-overlay) { display: none; }
+.app-input-bar.is-collapsed > :not(.ci-grip, .ci-drop-overlay) { display: none; }
 .app-input-bar.is-collapsed .ci-grip {
   inset: 0; width: auto; height: auto;
   transform: none;
@@ -3879,12 +3984,12 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
 .app-input-bar .aside:disabled { opacity: 0.35; cursor: not-allowed; }
 /* The cache is cold: what the next message costs (§14.119). */
 .cold-resume-note {
-  display: flex; align-items: baseline; gap: 8px; padding: 5px 12px;
+  display: flex; align-items: baseline; gap: 10px; padding: 5px 14px;
   color: var(--info); font: 12px/1.45 var(--body);
   border-top: 1px dashed color-mix(in srgb, var(--info) 35%, transparent);
 }
 .cold-resume-note b { color: var(--text-strong); font-weight: 600; }
-.cold-resume-note .crn-ico { flex: none; }
+.cold-resume-note .crn-ico { flex: none; width: 10px; text-align: center; }
 
 /* What drives usage (Tools › session, app/SessionInsight.tsx, §14.119). */
 .ud-cold { margin: 0 0 8px; font: 12px/1.45 var(--body); color: var(--text-muted); }
@@ -3917,30 +4022,75 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
 .app-input-bar .mode-switch.ci-mode,
 .app-input-bar .send-icon { display: none; }
 
-/* ── In-flight upload chips ─────────────────────────────────────────────── */
-.app-input-bar .ci-pending {
-  flex-basis: 100%;
+/* ── Attached files (app/AttachmentChips.tsx) ───────────────────────────── */
+.app-input-bar .ci-files {
+  flex-basis: 100%; min-width: 0;
   display: flex; flex-wrap: wrap; gap: 6px;
   order: -1;                    /* own line ABOVE the input row */
 }
-.app-input-bar .ci-chip {
-  display: inline-flex; align-items: center; gap: 8px;
-  max-width: 100%;
+.app-input-bar .ci-file {
+  position: relative; overflow: hidden;
+  display: flex; align-items: center; gap: 8px;
+  width: 178px; height: 40px; padding: 0 0 0 4px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
   background: var(--bg-inset);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  font-size: 11px;
-  padding: 4px 8px;
 }
-.app-input-bar .ci-chip.err { border-color: var(--danger-deep); color: var(--danger); }
-.app-input-bar .ci-chip-name {
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px;
+.app-input-bar .ci-file-thumb {
+  flex: none; width: 40px; height: 30px; object-fit: cover;
+  display: grid; place-items: center; overflow: hidden;
+  border-radius: var(--radius-sm); background: var(--bg-high);
+  color: var(--accent-strong); font: 600 9.5px/1 var(--mono); text-transform: uppercase;
 }
-.app-input-bar .ci-chip-spin { color: var(--accent); font-size: 10px; letter-spacing: 0.1em; }
-.app-input-bar .ci-chip-x {
-  background: none; border: 0; color: inherit; cursor: pointer;
-  font-size: 12px; line-height: 1; padding: 2px 4px;
+.app-input-bar .ci-file-text { flex: 1; min-width: 0; line-height: 1.3; }
+.app-input-bar .ci-file-name,
+.app-input-bar .ci-file-state { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-input-bar .ci-file-name { color: var(--text); font-size: 12px; }
+.app-input-bar .ci-file-state { color: var(--text-muted); font: 10px/1.3 var(--mono); font-variant-numeric: tabular-nums; }
+.app-input-bar .ci-file-state button {
+  padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 2px;
 }
+.app-input-bar .ci-file-x {
+  flex: none; align-self: stretch; padding: 0 9px 0 5px;
+  border: 0; background: none; color: var(--text-muted); cursor: pointer; font-size: 12px; line-height: 1;
+}
+.app-input-bar .ci-file-x:hover { color: var(--text-strong); }
+.app-input-bar .ci-file-bar {
+  position: absolute; left: 0; bottom: 0; height: 2px;
+  background: var(--success); transition: width 0.2s linear;
+}
+.app-input-bar .ci-file.is-uploading { border-color: color-mix(in srgb, var(--success) 45%, transparent); }
+.app-input-bar .ci-file.is-uploading .ci-file-state { color: var(--success); }
+/* Every byte sent, the VPS commits the file: nothing to measure, the bar breathes. */
+.app-input-bar .ci-file.is-landing .ci-file-bar { animation: cpulse 1.2s infinite ease-in-out; }
+.app-input-bar .ci-file.is-waiting .ci-file-thumb,
+.app-input-bar .ci-file.is-waiting .ci-file-name { opacity: 0.5; }
+.app-input-bar .ci-file.is-failed {
+  border-color: var(--danger-deep);
+  background: color-mix(in srgb, var(--danger) 9%, var(--bg-inset));
+}
+.app-input-bar .ci-file.is-failed .ci-file-state { color: var(--danger); }
+
+/* Enter before 100%: the message waits, its button is the gauge (a click, Esc
+   or a key takes it back). */
+.app-input-bar.is-armed textarea {
+  border: 1px dashed var(--success);
+  color: color-mix(in srgb, var(--text) 62%, transparent);
+}
+.app-input-bar .send.is-armed {
+  position: relative; overflow: hidden;
+  border-color: color-mix(in srgb, var(--success) 65%, transparent);
+  color: var(--success); letter-spacing: 0;
+}
+.app-input-bar .send.is-armed:hover { background: color-mix(in srgb, var(--success) 10%, transparent); }
+.app-input-bar .send-fill {
+  position: absolute; inset: 0 auto 0 0;
+  background: color-mix(in srgb, var(--success) 32%, transparent); transition: width 0.2s linear;
+}
+.app-input-bar .send-pct { position: relative; font: 12px/1 var(--mono); font-variant-numeric: tabular-nums; }
+/* On the text's bottom edge (never over the text, which scrolls), on the
+   desktop grid only: elsewhere the gauge says it. */
+.app-input-bar .ci-armed { display: none; }
 
 /* ── Drop overlay ───────────────────────────────────────────────────────── */
 /* Covers the viewport while a file is dragged over the page. pointer-events
@@ -3984,31 +4134,7 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
 }
 .app-input-bar .ci-drop-overlay.is-elsewhere .ci-drop-card > * { opacity: 0.45; }
 
-/* ── Upload gate ────────────────────────────────────────────────────────────
-   Same card as the drop overlay, but this one deliberately does NOT set
-   pointer-events:none — it BLOCKS the screen. The hub has to push the bytes
-   over ssh (seconds, not milliseconds) and the path is spliced in at the
-   remembered caret when that returns; typing or sending in the meantime lands
-   the insert somewhere the user no longer expects. */
-.app-input-bar .ci-upload-overlay {
-  position: fixed; inset: 0;
-  z-index: 950;
-  display: flex; align-items: center; justify-content: center;
-  background: color-mix(in srgb, var(--bg) 72%, transparent);
-  backdrop-filter: blur(2px);
-  cursor: progress;
-}
-.app-input-bar .ci-spinner {
-  width: 18px; height: 18px; flex-shrink: 0;
-  border: 2px solid var(--border);
-  border-top-color: var(--accent-strong);
-  border-radius: 50%;
-  animation: ci-spin 0.7s linear infinite;
-}
 @keyframes ci-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) {
-  .app-input-bar .ci-spinner { animation-duration: 2.4s; }
-}
 
 /* Big resume button in place of the input bar when the session is disconnected */
 .app-disconnect-cta {
@@ -4044,13 +4170,11 @@ html[data-density='small'] .cs-sub-fold { font-size: 8.5px; }
 }
 .doze-ring { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 1.5px dashed var(--lavender); box-sizing: border-box; }
 .doze-text { flex: 1; min-width: 0; }
+/* A branch being made (§14.94): the same strip, its ring turning. */
+.doze-strip.is-forking { border-top-color: color-mix(in srgb, var(--accent) 30%, transparent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.doze-strip.is-forking .doze-ring { border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent); border-top-color: var(--accent-strong); animation: ci-spin 0.9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .doze-strip.is-forking .doze-ring { animation-duration: 2.4s; } }
 .doze-text b { color: var(--text); font-weight: 600; }
-.doze-wake {
-  flex: none; border: 1px solid var(--lavender); border-radius: var(--radius-md);
-  color: var(--lavender); background: transparent;
-  padding: 3px 12px; font: inherit; font-weight: 600; cursor: pointer;
-}
-.doze-wake:hover { background: color-mix(in srgb, var(--lavender) 14%, transparent); }
 
 .app-killed-cta {
   padding: 22px 26px;
@@ -6369,7 +6493,8 @@ button.mem-by:hover { color: var(--accent-strong); text-decoration: underline; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-scroll::-webkit-scrollbar { display: none; }
 
   /* Folder → its glyph. VPS → its agent dot over its name, clipped. Path →
-     its mark, which still says which group is the active tab row's. */
+     its folder glyph, bright on the active tab row's group. Sub-session tab →
+     its count. */
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-folder-head { justify-content: center; padding: 5px 0; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-folder-head > :not(.cs-folder-glyph) { display: none; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-folder-body { padding: 4px; gap: 4px; }
@@ -6383,7 +6508,9 @@ button.mem-by:hover { color: var(--accent-strong); text-decoration: underline; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-path-group,
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-path-group + .cs-path-group { margin-top: 7px; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-path-head { justify-content: center; width: auto; margin: 0 4px 2px; padding: 3px 0; }
-  .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-path-head > :not(.cs-path-mark) { display: none; }
+  .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-path-head > :not(.cs-path-ico) { display: none; }
+  .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-sub-fold { margin: -1px auto 0; padding: 1px 5px 2px; }
+  .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-sub-fold > :is(.cs-sub-ico, .cs-sub-chev) { display: none; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-install-row { justify-content: center; width: calc(100% - 8px); margin: 4px 4px 0; padding: 9px 0; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-install-row > :not(.cs-install-dot) { display: none; }
 
@@ -6546,7 +6673,15 @@ button.mem-by:hover { color: var(--accent-strong); text-decoration: underline; }
   .app-input-bar .ci-attach svg,
   .app-input-bar .aside svg,
   .app-input-bar .send-icon { width: 18px; height: 18px; }
-  .app-input-bar .ci-chip-name { max-width: 150px; }
+  /* One scrolling line of files, edge to edge. */
+  .app-input-bar .ci-files {
+    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+    margin: 0 -12px; padding: 0 12px; flex-basis: calc(100% + 24px);
+  }
+  .app-input-bar .ci-files::-webkit-scrollbar { display: none; }
+  .app-input-bar .ci-file { flex: none; width: 170px; gap: 7px; }
+  .app-input-bar .ci-file-thumb { width: 32px; }
+  .app-input-bar .ci-file-x { padding: 0 12px 0 6px; }
   .app-input-bar .ci-drop-card { padding: 20px 22px; font-size: 11px; }
 }
 
@@ -6566,11 +6701,11 @@ button.mem-by:hover { color: var(--accent-strong); text-decoration: underline; }
     grid-template-areas: "mode text send" "attach text aside";
     column-gap: 8px; row-gap: 4px;
   }
-  .app-input-bar:not(.is-compact):not(.is-collapsed):has(> .ci-pending) {
+  .app-input-bar:not(.is-compact):not(.is-collapsed):has(> .ci-files) {
     grid-template-rows: auto 1fr auto;
-    grid-template-areas: "pending pending pending" "mode text send" "attach text aside";
+    grid-template-areas: "files files files" "mode text send" "attach text aside";
   }
-  .app-input-bar:not(.is-compact):not(.is-collapsed) > .ci-pending { grid-area: pending; }
+  .app-input-bar:not(.is-compact):not(.is-collapsed) > .ci-files { grid-area: files; margin-bottom: 4px; }
   .app-input-bar:not(.is-compact):not(.is-collapsed) .mode-switch:not(.ci-mode) { display: none; }
   .app-input-bar:not(.is-compact):not(.is-collapsed) .mode-switch.ci-mode { display: flex; grid-area: mode; align-self: end; min-width: 0; }
   .app-input-bar:not(.is-compact):not(.is-collapsed) .ci-mode .m-btn { flex: 1 1 auto; width: 100%; min-width: 0; height: 30px; padding: 0 9px; gap: 7px; letter-spacing: 0.1em; }
@@ -6585,6 +6720,16 @@ button.mem-by:hover { color: var(--accent-strong); text-decoration: underline; }
     --ci-max-h: min(calc(var(--ci-max-lines, 3) * 1lh + var(--ci-chrome)), 60dvh);
     max-height: var(--ci-max-h);
     min-height: min(64px, var(--ci-max-h));
+  }
+  .app-input-bar:not(.is-compact):not(.is-collapsed) .ci-armed {
+    grid-area: text; align-self: end; justify-self: end; z-index: 1; pointer-events: none;
+    display: flex; align-items: center; gap: 6px; margin: 0 8px -8px 0; padding: 0 6px;
+    background: var(--bg-raised); color: var(--success); font: 11px/16px var(--body);
+  }
+  .app-input-bar .ci-armed kbd {
+    font: 9.5px/12px var(--mono); padding: 0 4px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm); color: var(--text-muted); background: var(--bg);
   }
   .app-input-bar:not(.is-compact):not(.is-collapsed) .ci-send-col { display: contents; }
   .app-input-bar:not(.is-compact):not(.is-collapsed) .ci-attach {
@@ -6878,43 +7023,38 @@ button.mem-by:hover { color: var(--accent-strong); text-decoration: underline; }
 /* Wizard: VPS + backend picker (static row carrying the two kind buttons). */
 .wiz-pick.static { cursor: default; }
 .wiz-pick.static:hover { border-color: var(--border); background: transparent; }
-.wiz-kind-btns { display: inline-flex; gap: 6px; flex-shrink: 0; }
+/* Step-1 machines: ONE line each — name, one fact, then logo-only launchers
+   (the sidebar's, §.cs-add-btn). The fact gives way first, never the name. */
+.wiz-machines { gap: 4px; }
+.wiz-machines .wiz-pick { min-height: 40px; padding: 4px 7px 4px 12px; box-sizing: border-box; }
+.wiz-machines button.wiz-pick { padding-right: 12px; }
+.wiz-pick-line { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
+.wiz-pick-line .wiz-pick-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wiz-pick-line .wiz-pick-sub { flex: 0 1000 auto; min-width: 0; }
+.wiz-pick-why { color: var(--warning); opacity: 1; }
+.wiz-machines .wiz-pick > .wiz-fix-btn { padding: 5px 10px; margin-right: 3px; font-size: 10px; }
+.wiz-kind-btns { display: inline-flex; gap: 3px; flex-shrink: 0; }
 .wiz-kind-btn {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-md);
-  background: var(--bg-inset); color: var(--accent-strong);
-  font-family: var(--body); font-size: 12px; cursor: pointer;
-  transition: background .12s, border-color .12s, color .12s;
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 30px; padding: 0; border: 0; border-radius: var(--radius-md);
+  background: transparent; cursor: pointer; transition: background .12s;
 }
 .wiz-kind-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-/* Ready backends carry the accent. Recoverable signed-out backends remain
-   pressable but muted (`vpsHealth § backendLauncher`). */
-.wiz-kind-btn:not(.needs-fix) {
-  border-color: color-mix(in srgb, var(--accent) 38%, transparent);
-  background: color-mix(in srgb, var(--accent) 7%, transparent);
-}
-.wiz-kind-btn:hover:not(:disabled) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent-strong); }
-.wiz-kind-btn.needs-fix {
-  position: relative; opacity: 1;
-  border-color: var(--border); background: transparent; color: var(--text-muted);
-}
+.wiz-kind-btn:hover:not(:disabled), .wiz-kind-btn[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+/* Signed out stays pressable but muted (`vpsHealth § backendLauncher`). */
 .wiz-kind-btn.needs-fix .agent-logo { opacity: 0.55; }
-.wiz-kind-btn.needs-fix:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--warning) 45%, transparent);
-  background: color-mix(in srgb, var(--warning) 8%, transparent);
-  color: var(--text);
-}
+.wiz-kind-btn.needs-fix:hover:not(:disabled) { background: color-mix(in srgb, var(--warning) 12%, transparent); }
 .wiz-kind-btn.needs-fix:hover .agent-logo { opacity: 1; }
 /* A mark, not a badge: inside the button's own box and unfilled. */
 .wiz-kind-warn {
-  position: absolute; top: 1px; right: 4px;
-  color: var(--warning); font: 700 9px/1 var(--body); pointer-events: none;
+  position: absolute; top: calc(50% - 13px); right: calc(50% - 14px);
+  color: var(--warning); font: 700 10px/1 var(--body); pointer-events: none;
 }
 /* The fixed-backend row IS the button, so its blocker is a quiet line inside
    it — an amber border would make the unusable rows the loudest in the list. */
 .wiz-pick.needs-fix:hover { border-color: color-mix(in srgb, var(--warning) 45%, transparent); }
 .wiz-pick.needs-fix .wiz-pick-name { color: var(--text-muted); }
-.wiz-pick-blocked { color: var(--text-muted); font-size: 10.5px; }
+.wiz-pick-blocked, .wiz-pick.needs-fix .wiz-pick-why { color: var(--text-muted); font-size: 10.5px; }
 .wiz-kind-btn .agent-logo { --al-size: 15px; }
 
 /* Wizard backend step (VPS + path already known): where, then one row per
@@ -6936,10 +7076,9 @@ button.mem-by:hover { color: var(--accent-strong); text-decoration: underline; }
 .wiz-shell-glyph { width: 20px; height: 20px; flex-shrink: 0; color: var(--info); }
 .wiz-shell-row:disabled .wiz-shell-glyph { opacity: 0.5; }
 
-/* Phones. The backend buttons cannot share a line with the VPS name — three of
-   them left it a letter wide, drawn UNDER them — so they take their own row,
-   aligned with the name (dot 8px + gap 10px). Every field is 16px: iOS zooms
-   the page into any focused input below that. */
+/* Phones. A machine's launchers keep a finger's size, so its address leaves and
+   any other fact goes under the name. Every field is 16px: iOS zooms the page
+   into any focused input below that. */
 @media (max-width: 820px) {
   .app-modal.wizard {
     width: calc(100vw - 16px); max-width: none;
@@ -6951,9 +7090,13 @@ button.mem-by:hover { color: var(--accent-strong); text-decoration: underline; }
   .wiz-body { max-height: calc(100dvh - 170px); }
   /* A verdict that fits one desktop line takes two here: reserve both. */
   .wiz-status { min-height: 40px; }
-  .wiz-pick.static { flex-wrap: wrap; row-gap: 9px; }
-  .wiz-kind-btns { flex: 1 1 100%; display: flex; flex-wrap: wrap; padding-left: 18px; }
-  .wiz-kind-btn { flex: 1 1 0; min-width: 88px; min-height: 38px; justify-content: center; }
+  .wiz-machines .wiz-pick { min-height: 48px; padding-right: 4px; }
+  .wiz-pick-line { flex-direction: column; align-items: stretch; gap: 1px; }
+  .wiz-pick-line .wiz-pick-sub { flex: none; }
+  .wiz-pick.static .wiz-pick-addr { display: none; }
+  .wiz-kind-btns { gap: 0; }
+  .wiz-kind-btn { width: 42px; height: 44px; }
+  .wiz-machines .wiz-pick > .wiz-fix-btn { padding: 10px 12px; }
   .wiz-search input, .wiz-custom input, .wiz-name-input,
   .wiz-adv-field > input, .wiz-adv-field > textarea { font-size: 16px; }
 }
@@ -10006,11 +10149,6 @@ html:not([data-file-icons='mono']) .tt-row:not(.ignored) > .tt-ico.fi { opacity:
   .du-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(160px, 44%) minmax(0, 1fr); }
   .du-row { padding: 7px 6px; font-size: 12px; }
 }
-.streaming-plain {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 /* ⚠ `content-visibility: auto` on chat bubbles is REMOVED and must not come
    back — it is what made scrolling back through history crawl and snap
    backwards (CLAUDE.md §14.92). It was here to keep a long transcript cheap;

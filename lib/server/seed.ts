@@ -5,6 +5,7 @@ import { armModelWatch } from './hub/modelWatch';
 import { migrationV2IfNeeded } from './migrationV2';
 import { migrateSessionIdsToHashed, cleanupExpiredSessions } from './auth';
 import { autoConnectAgentsIfNeeded } from './agent/autoConnect';
+import { addFirstMachine } from './agent/firstMachine';
 import { startTelegramBot } from './hub/telegram';
 import { armSdkAutoUpdate } from './hub/sdkWatch';
 import { encryptSecretsAtRest, seedSettingsFromEnv } from './hub/settings';
@@ -86,6 +87,8 @@ const STEPS: Step[] = [
   // step (§14.45).
   { name: 'modelWatch', run: () => armModelWatch() },
   { name: 'autoConnect', run: () => autoConnectAgentsIfNeeded() },
+  // After it: the install starts the agent it would fail to reach.
+  { name: 'firstMachine', run: () => addFirstMachine() },
   // Durable rate-limit recovery jobs. Requeues a job claimed immediately
   // before a crash, then arms one unref'd timer for the earliest UTC instant.
   { name: 'scheduledResumes', run: () => armScheduledResumes() },

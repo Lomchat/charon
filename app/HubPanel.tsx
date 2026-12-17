@@ -52,6 +52,7 @@ import { applyFileIcons } from './fileIconStyle';
 import SessionContextMenu from './SessionContextMenu';
 import ProviderAccountMenu from './ProviderAccountMenu';
 import { useAccountList } from './accountsStore';
+import HubUpdateNotice from './HubUpdateNotice';
 import AccountsBanner, { accountsNeedAttention } from './AccountsBanner';
 const AccountsModal = dynamic(() => import('./AccountsModal'), { ssr: false });
 const AccountLoginModal = dynamic(() => import('./AccountLoginModal'), { ssr: false });
@@ -65,6 +66,7 @@ import HeaderSessionNav from './HeaderSessionNav';
 import AccountNav from './AccountNav';
 import ResetCalendar, { ResetNoticeDot } from './ResetCalendar';
 import { outcome } from './outcome';
+import type { PathFavoriteEdit } from './PathFavorite';
 import ResetsModalHost from './ResetsModalHost';
 import { accountGroupRepresentative, buildAccountGroups, type AccountGroup } from '@/lib/accountGroups';
 import { useShowHidden } from './showPaused';
@@ -1299,6 +1301,16 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
   }, [activeTab, workspaceTabsLoaded, paneResync]);
 
 
+  // `?install=` (a finished install's notification, the installer's first
+  // opening): land on its console once, as soon as its row is known.
+  const installLink = useRef(searchParams?.get('install') ?? null);
+  useEffect(() => {
+    const inst = installLink.current && installs.find((x) => x.id === installLink.current);
+    if (!inst || !workspaceTabsLoaded) return;
+    installLink.current = null;
+    openEntityTab('install', inst.id, inst.vpsId, '', true);
+  }, [installs, workspaceTabsLoaded, openEntityTab]);
+
   // Consume external deep links without feeding Charon's own URL writes back
   // into local active-tab state. The guard also keeps a new arrival in
   // charge until its optimistic/server tab mutation has actually settled.
@@ -1798,6 +1810,22 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
   // route answered AND this tab's bus position reached the `sync` it returned
   // (the summary frame carrying the change is then in the store); a failure
   // reverts.
+  // The sidebar's favorite folders = the VPS's saved paths, the ones the
+  // wizard and the data modal list (PathFavorite.tsx). Pessimistic: its field
+  // stays open, with the message, when the hub refuses.
+  const saveFavorite = useCallback(async ({ vpsId, path, favorite }: PathFavoriteEdit, name: string) => {
+    const label = name || null;
+    const row = favorite
+      ? await api.updateVpsPath(favorite.id, { label })
+      : await api.createVpsPath({ vpsId, path, label });
+    setVpsPaths((prev) => (prev.some((p) => p.id === row.id)
+      ? prev.map((p) => (p.id === row.id ? row : p)) : [...prev, row]));
+  }, []);
+  const removeFavorite = useCallback(async ({ id }: VpsPath) => {
+    await api.deleteVpsPath(id);
+    setVpsPaths((prev) => prev.filter((p) => p.id !== id));
+  }, []);
+
   async function renameSession(id: string, name: string) {
     setEditingId(null);
     const o = addOverlay(id, { name: name || null });
@@ -1968,7 +1996,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
     // Kill failed (agent unreachable). Offer "forget": drop the Charon row
     // anyway — the detached holder may keep running on the VPS (P0.6).
     const msg = r.message;
-    if (!window.confirm(`kill failed (${msg}).\nForget this shell anyway? The remote bash may keep running on the VPS.`)) {
+    if (!window.confirm(`kill failed (${msg}).\nForget this shell anyway? The remote bash may keep running on the machine.`)) {
       setError({ msg: 'kill shell: ' + msg });
       return;
     }
@@ -2076,7 +2104,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
       { id: 'settings', label: 'Settings', keywords: 'preferences config', run: () => setSettingsOpen(true) },
       { id: 'routines', label: 'Routines', keywords: 'schedule cron weekly automation', run: () => setRoutinesOpen(true) },
       { id: 'user-commands', label: 'Your commands', keywords: 'slash prompts snippets templates', run: () => { setSettingsCat('commands'); setSettingsOpen(true); } },
-      { id: 'vps-data', label: 'VPS & paths', keywords: 'servers machines projects data', run: () => setDataOpen(true) },
+      { id: 'vps-data', label: 'Machines & paths', keywords: 'vps servers machines projects data', run: () => setDataOpen(true) },
       { id: 'toggle-tools', label: 'Toggle tools panel', keywords: 'explorer git search side panel', run: toggleShowTools },
     );
     return list;
@@ -2228,12 +2256,12 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
           {/* Every account's weekly refills and banked resets, on a month (§14.126). */}
           <ResetCalendar enabled={backends} onOpenRoutine={openRoutine} />
           <button className="head-btn model-notice-anchor" onClick={() => setAccountsOpen(true)}
-            title={accountsNeedAttention(accountsState.data, backends) ? 'accounts — action needed' : 'accounts — sign in once, for every VPS'}
+            title={accountsNeedAttention(accountsState.data, backends) ? 'accounts — action needed' : 'accounts — sign in once, for every machine'}
             aria-label="accounts" data-label="accounts">
             <IconPeople />
             {accountsNeedAttention(accountsState.data, backends) && <span className="model-notice-dot" aria-hidden="true" />}
           </button>
-          <button className="head-btn" onClick={() => setDataOpen(true)} title="VPS, projects, paths" aria-label="VPS data" data-label="vps, projects & paths">
+          <button className="head-btn" onClick={() => setDataOpen(true)} title="machines, projects, paths" aria-label="machines" data-label="machines, projects & paths">
             <IconServers />
           </button>
           {/* The phone's way to the desk (the header link is hidden there). */}
@@ -2285,10 +2313,11 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
         </div>
       </header>
       <Sidebar
-        noticeSlot={(
+        noticeSlot={(<>
+          <HubUpdateNotice />
           <AccountsBanner data={accountsState.data} loaded={accountsState.loaded} enabled={backends} hasVps={vpsList.length > 0}
             onLogin={(provider, accountId) => setHubLogin({ provider, accountId })} />
-        )}
+        </>)}
         toolbarSlot={(
           <SidebarPathFilter
             groups={knownFilterGroups}
@@ -2306,6 +2335,8 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
         showTools={showTools}
         onToggleShowTools={toggleShowTools}
         holdPeek={!!ctxMenu || !!editingId}
+        onSaveFavorite={saveFavorite}
+        onRemoveFavorite={removeFavorite}
         vpsList={vpsList}
         vpsFolders={vpsFolders}
         vpsPaths={vpsPaths}
@@ -2337,6 +2368,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
         onNewShell={(opts) => setWizard({ kind: 'shell', ...opts })}
         onScan={(vpsId) => setResumeOpen({ vpsId })}
         onOpenData={() => setDataOpen(true)}
+        onUseThisComputer={(v) => { setVpsList((prev) => [...prev, v]); void openInstallSession(v); }}
         onOpenPausedCleanup={(hidden) => setPausedCleanupOpen({ hidden })}
         onContext={(targets, x, y) => {
           const available = targets.filter((session) => !deletingSessionIds.has(session.id));
@@ -2915,7 +2947,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
       {handleEditor && (
         <PromptModal
           title="Change session address"
-          hint={<>Stable on this VPS and independent from the display name. You may type it with or without <code>@</code>; spaces and accents are normalized.</>}
+          hint={<>Stable on this machine and independent from the display name. You may type it with or without <code>@</code>; spaces and accents are normalized.</>}
           initial={handleEditor.handle ?? ''}
           placeholder="api-worker"
           confirmLabel="change address"

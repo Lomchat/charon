@@ -13,6 +13,12 @@ export function fastModeOf(providerConfig: string | null | undefined): boolean {
   return parse(providerConfig)?.fastMode === true;
 }
 
+/** Codex's Persistent reasoning switch beside effort (§14.59): replaces the
+ *  effort on models whose catalog offers it. */
+export function persistentOf(providerConfig: string | null | undefined): boolean {
+  return parse(providerConfig)?.persistent === true;
+}
+
 /** Codex's speed tier (§14.59); null = inherit. */
 export function serviceTierOf(providerConfig: string | null | undefined): string | null {
   const v = parse(providerConfig)?.serviceTier;

@@ -153,7 +153,7 @@ class FakeProcTestCase(unittest.TestCase):
         self.assertEqual(self.state.joinpath(LEDGER_NAME).stat().st_mode & 0o777, 0o600)
 
 
-@unittest.skipUnless(Path("/proc/self/stat").exists(), "needs Linux /proc")
+@unittest.skipUnless(Path("/proc/self/stat").exists() or sys.platform == "darwin", "needs /proc or macOS")
 class RealOrphanTestCase(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -172,7 +172,9 @@ class RealOrphanTestCase(unittest.TestCase):
         """A `sleep` whose parent already exited, like a dead daemon's CLI."""
         cmd = "sleep 60 >/dev/null 2>&1 & echo $!"
         if own_session:
-            cmd = "setsid " + cmd
+            # macOS has no setsid command.
+            cmd = (f"'{sys.executable}' -c 'import os; os.setsid(); os.execvp(\"sleep\", [\"sleep\", \"60\"])'"
+                   " >/dev/null 2>&1 & echo $!")
         out = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, check=True)
         pid = int(out.stdout.split()[-1])
         self.pid = pid
@@ -181,18 +183,15 @@ class RealOrphanTestCase(unittest.TestCase):
         # IS the sleep, else its session is still ours.
         for _ in range(250):
             st = proc_stat(pid)
-            try:
-                comm = Path(f"/proc/{pid}/comm").read_text().strip()
-            except OSError:
-                comm = ""
-            if st is not None and comm == "sleep":
+            if st is not None and child_ledger._comm(pid, child_ledger.PROC) == "sleep":
                 return pid, st
             time.sleep(0.02)
         self.fail("the orphan never became a running sleep")
 
     def _ledger(self, pid, st):
         me = proc_stat(os.getpid())
-        boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        boot = child_ledger._boot_id(child_ledger.PROC)
+        self.assertTrue(boot)
         # The "previous daemon" is a pid that no longer exists, in our session.
         self.state.joinpath(LEDGER_NAME).write_text(json.dumps({
             "boot_id": boot,

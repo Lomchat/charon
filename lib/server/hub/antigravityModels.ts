@@ -71,7 +71,7 @@ export async function getAntigravityModels(vpsId?: string | null): Promise<Codex
 export function refreshAntigravityModels(vpsId?: string | null): Promise<CodexModelsResponse> {
   if (g._agyModelsInflight) return g._agyModelsInflight;
   const target = capableVps(vpsId);
-  if (!target) return Promise.resolve(response(stored(), 'no connected VPS has the Antigravity CLI'));
+  if (!target) return Promise.resolve(response(stored(), 'no connected machine has the Antigravity CLI'));
   const run = fetchModels(target).finally(() => { g._agyModelsInflight = null; });
   g._agyModelsInflight = run;
   return run;

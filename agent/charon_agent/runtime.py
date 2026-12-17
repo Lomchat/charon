@@ -74,7 +74,7 @@ from collections import deque
 from pathlib import Path
 from typing import Any
 
-from . import rss_watch, session_ops
+from . import blocking_pool, rss_watch, session_ops
 from .child_ledger import ChildLedger, proc_stat
 from .protocol import ERR_INTERNAL, ERR_METHOD_NOT_FOUND, ERR_SESSION_NOT_FOUND, RpcError
 
@@ -97,7 +97,7 @@ EXIT_ALREADY_RUNNING = 4
 _NO_STATE_EVENTS = frozenset({
     "assistant_text", "assistant_preview", "thinking", "usage", "generation_progress", "tool_progress",
     "edit_progress", "plan_progress", "bg_task_progress", "codex_signal",
-    "tool_activity", "endpoint_usage", "rate_limit",
+    "tool_activity", "endpoint_usage", "rate_limit", "prompt_suggestion",
 })
 
 # Provider SDK packages imported whole at boot (see module docstring).
@@ -678,6 +678,7 @@ class Runtime:
         return True
 
     async def serve(self) -> int:
+        blocking_pool.install()
         rdir = runtimes_dir(self.state_dir)
         rdir.mkdir(parents=True, exist_ok=True)
         try:

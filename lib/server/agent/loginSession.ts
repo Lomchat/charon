@@ -8,6 +8,7 @@ import { db, vps as vpsTable } from '@/lib/db';
 import type { Vps } from '@/lib/db/schema';
 import { getSetting } from '@/lib/server/hub/settings';
 import { KNOWN_HOSTS_PATH, controlPath } from '@/lib/server/agent/sshShared.js';
+import { isLocalMachine, machineCommand } from '@/lib/server/agent/machineTransport.js';
 import { readClaudeAuthStatus, type ClaudeAccount } from './claudeLoginCheck';
 import { emitGlobalVpsStatus } from './sessionOps';
 
@@ -162,11 +163,13 @@ class ClaudeLoginSession {
       `${v.sshUser}@${v.ip}`,
       // sshd's command is a process-group leader, so setsid forks. Wait for
       // that child: an early parent exit makes SSH close the code-input pipe.
-      `exec setsid --wait sh -c ${shQuote(inner)}`,
+      // Locally `detached` gives the group leader (macOS has no setsid command).
+      `exec ${isLocalMachine(v) ? '' : 'setsid --wait '}sh -c ${shQuote(inner)}`,
     ];
     let child: ChildProcessWithoutNullStreams;
     try {
-      child = spawn('ssh', args, { stdio: ['pipe', 'pipe', 'pipe'] });
+      const run = machineCommand(v, args, { stdio: ['pipe', 'pipe', 'pipe'], detached: isLocalMachine(v) });
+      child = spawn(run.file, run.args, run.options) as ChildProcessWithoutNullStreams;
     } catch (e: any) {
       this._fail(`spawn failed: ${e?.message ?? e}`);
       return;
@@ -232,8 +235,8 @@ class ClaudeLoginSession {
     const v = this.vps;
     if (!v) return;
     try {
-      const child = spawn(
-        'ssh',
+      const run = machineCommand(
+        v,
         [
           ..._sshBaseArgs(v),
           '-o', 'ControlMaster=no',
@@ -245,6 +248,7 @@ class ClaudeLoginSession {
         ],
         { stdio: 'ignore' },
       );
+      const child = spawn(run.file, run.args, run.options);
       child.on('error', () => {});
       child.unref();
       setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, REAP_TIMEOUT_MS).unref();

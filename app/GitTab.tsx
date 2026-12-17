@@ -97,7 +97,7 @@ export default function GitTab({ sessionId = null, kind = 'claude', vpsId, cwd, 
     const hint = gitReasonHint(workspace.reason);
     return (
       <div className="tp-empty">
-        {hint ?? workspace.error ?? 'git is unavailable on this VPS'}
+        {hint ?? workspace.error ?? 'git is unavailable on this machine'}
         <br />
         <button className="gt-retry" onClick={() => refreshGit(vpsId, cwd)}>↻ retry</button>
       </div>

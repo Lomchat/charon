@@ -118,7 +118,7 @@ for key in "$SSH_DIR"/id_rsa "$SSH_DIR"/id_ecdsa "$SSH_DIR"/id_ed25519; do
   fi
 done
 if [ "$key_count" = "0" ]; then
-  log "no SSH key found in $SSH_DIR — add one before connecting a VPS (see README § Run with Docker)."
+  log "no SSH key found in $SSH_DIR — add one before connecting a VPS (see docs/server.md § With Docker)."
 fi
 
 # ----------------------------------------------------------------- migrations

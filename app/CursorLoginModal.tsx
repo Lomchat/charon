@@ -144,7 +144,7 @@ export default function CursorLoginModal({ vps, onClose }: {
               {copied ? 'copied ✓' : 'Copy link'}
             </button>
             <div className="cxl-status">
-              ⟳ waiting… nothing to paste back — the VPS stores its own credential when you finish.
+              ⟳ waiting… nothing to paste back — the machine stores its own credential when you finish.
             </div>
           </div>
         )}
@@ -159,11 +159,11 @@ export default function CursorLoginModal({ vps, onClose }: {
         {vps.cursorLoggedIn === 1 && phase.kind !== 'success' && (
           <div className="cxl-body">
             <button className="wiz-btn ghost" disabled={busy} onClick={() => void signOut()}>
-              {busy ? 'signing out…' : 'Sign out Cursor on this VPS'}
+              {busy ? 'signing out…' : 'Sign out Cursor on this machine'}
             </button>
             {/* Local-only, like the SDK's own logout: the minted key keeps
                 working until it expires or is revoked in the dashboard. */}
-            <div className="cxl-step">Forgets the stored key on this VPS. Revoke it in the Cursor dashboard to kill it everywhere.</div>
+            <div className="cxl-step">Forgets the stored key on this machine. Revoke it in the Cursor dashboard to kill it everywhere.</div>
             {actionError && <div className="cxl-status err">⚠ {actionError}</div>}
           </div>
         )}

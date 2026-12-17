@@ -47,6 +47,16 @@ export function clearDraft(sessionId: string): void {
   syncWithText(sessionId, '');
 }
 
+// A write from OUTSIDE the composer (a message that left, or came back, while
+// its session was not on screen): the box showing that session follows. The
+// composer's own writes never come through here.
+const pushListeners = new Set<(sessionId: string) => void>();
+
+export function pushDraft(sessionId: string, value: string): void {
+  setDraft(sessionId, value);
+  for (const l of pushListeners) l(sessionId);
+}
+
 /** Does any session hold unsent text? (A new-build auto-reload waits while it
  *  does — globalEventStream.ts § maybeReloadForBuild.) */
 export function hasNonEmptyDraft(): boolean {
@@ -125,5 +135,13 @@ export function useInputDraft(sessionId: string): [string, (v: string) => void] 
     },
     [sessionId],
   );
+  // A kept-alive pane shows again with the state it was hidden with: the store
+  // is the truth (its message may have left meanwhile).
+  useEffect(() => {
+    const follow = (id: string) => { if (id === sessionId) setInputState(getDraft(sessionId)); };
+    follow(sessionId);
+    pushListeners.add(follow);
+    return () => { pushListeners.delete(follow); };
+  }, [sessionId]);
   return [input, setInput];
 }

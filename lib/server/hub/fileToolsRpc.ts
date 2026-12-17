@@ -31,7 +31,7 @@ export async function fileToolCall(
     if (e instanceof AgentRpcError && e.code === -32601) {
       return Response.json({
         ok: false, reason: 'unsupported',
-        error: `update this VPS agent to ${FILETOOLS_AGENT_VERSION} or newer to open this file here`,
+        error: `update this machine's agent to ${FILETOOLS_AGENT_VERSION} or newer to open this file here`,
       });
     }
     const msg = e instanceof Error ? e.message : String(e);

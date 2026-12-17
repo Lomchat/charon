@@ -359,7 +359,7 @@ export default function MemoryTab({
             <span className="ct-sub" title={forgetting.description ?? undefined}>{forgetting.description ?? forgetting.file}</span>
           </div>
           <p className="confirm-text">
-            The note is deleted on the VPS{forgetting.inIndex ? ' and its line removed from MEMORY.md' : ''}. {providerText.memoryForgetEffect(kind)}
+            The note is deleted on the machine{forgetting.inIndex ? ' and its line removed from MEMORY.md' : ''}. {providerText.memoryForgetEffect(kind)}
           </p>
         </ConfirmModal>
       )}

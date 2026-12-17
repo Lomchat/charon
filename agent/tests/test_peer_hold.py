@@ -172,7 +172,10 @@ class PeerHoldTestCase(unittest.TestCase):
                     still_held = server.peer_messages[mid]["status"]
                     server._emit({"event": "bg_task", "session_id": "t", "kind": "finished",
                                   "task_id": "srv", "status": "killed"})
-                    await asyncio.sleep(0.2)
+                    for _ in range(500):   # a loaded machine settles late
+                        if server.peer_messages[mid]["status"] != "processing":
+                            break
+                        await asyncio.sleep(0.01)
                     return mid, still_held
 
                 mid, still_held = asyncio.run(run())

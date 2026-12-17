@@ -19,7 +19,7 @@ import { PROVIDERS, type SessionProvider } from '@/lib/sessionCapabilities';
 // alone) and leaves room for a future v2. If the env key is missing we
 // degrade to plaintext-at-rest with a warning — a misconfigured env must
 // never brick the hub. CHANGING MASTER_PASSWORD/MASTER_SALT without
-// re-encrypting loses these values (README § About MASTER_PASSWORD): the
+// re-encrypting loses these values (docs/server.md § The password): the
 // decrypt fails closed → getSetting returns '' and the UI shows the secret
 // as unconfigured (re-enter it to recover).
 const SECRET_SETTING_KEYS: ReadonlySet<string> = new Set([
@@ -103,6 +103,10 @@ const DEFAULTS = {
   // Hours of silence before the hub puts a session to sleep, '0' = off
   // (lib/autoSleep.ts, §14.137). One of AUTO_SLEEP_HOURS.
   'sessions.auto_sleep_hours': '48',
+  // Hours of silence before a finished sub-session sleeps out of sight, then
+  // is deleted; '0' = off (§14.137). SUB_SLEEP_HOURS / SUB_DELETE_HOURS.
+  'sessions.sub_sleep_hours': '1',
+  'sessions.sub_delete_hours': '24',
   // How file icons are drawn hub-wide: 'colored' | 'mono' | 'classic'.
   'app.file_icons': 'colored',
   // The in-app notification sounds, ids from lib/notificationSounds.ts.
@@ -136,6 +140,10 @@ const DEFAULTS = {
   'claude.auto_recap': '',
   // 'false' = no live text preview, each block appears once complete; '' = on.
   'claude.live_text': '',
+  // 'false' = no next-prompt suggestion in the composer (§14.138); '' = on.
+  // Claude applies a change at each session's next start; Codex at once.
+  'claude.prompt_suggestions': '',
+  'codex.prompt_suggestions': '',
   // '400000' = compact before 400K tokens; '' = 1M (default). Fleet-wide,
   // applied at each session's next start (claudeAutoCompactWindow).
   'claude.auto_compact_window': '',

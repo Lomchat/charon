@@ -129,6 +129,8 @@ def build_session(row: dict[str, Any], *, emit: Any, on_state_change: Any,
     s = cls(session_id, **kwargs)
     s.parent_session_id = row_parent(row, "parent_session_id")
     s.parent_handle = row_parent(row, "parent_handle")
+    if row.get("native_empty") is True and hasattr(s, "native_empty"):
+        s.native_empty = True  # Claude: no transcript yet (§14.74)
     # Mirror Charon's stable handle to Claude's native START-time --name.
     # Codex uses the common MCP bus and simply has no cli_name attribute.
     cli_name = row.get("cli_name") or handle
@@ -241,6 +243,7 @@ OPS = frozenset({
     "set_session_name",
     "set_goal",
     "side_question",
+    "prompt_suggestion",
     "sleep_session",
     "stop_background_terminal",
     "stop_bg_task",
@@ -834,6 +837,14 @@ async def run(method: str, params: dict[str, Any], session: Any, host: Any) -> A
             return {"ok": False, "reason": "unavailable"}
         return await fn(question[:20000], history)
 
+    if method == "prompt_suggestion":
+        # The composer's grey next-prompt suggestion, asked by the hub after a
+        # finished turn (Codex; Claude's CLI sends its own, §14.138).
+        fn = getattr(session, "prompt_suggestion", None)
+        if not callable(fn):
+            return {"ok": False, "reason": "unavailable"}
+        return await fn()
+
     if method == "set_goal":
         objective = params.get("objective")
         if objective is not None and (not isinstance(objective, str) or not objective.strip()):
@@ -857,14 +868,19 @@ async def run(method: str, params: dict[str, Any], session: Any, host: Any) -> A
             for key, kw in (("ultracode", "ultracode"), ("fast_mode", "fast_mode")):
                 if isinstance(params.get(key), bool):
                     switches[kw] = params[key]
-        elif kind == "codex" and "service_tier" in params:
-            # Present = change it; null = standard speed.
-            tier = params.get("service_tier")
-            if tier is not None and not isinstance(tier, str):
-                raise RpcError(ERR_INVALID_PARAMS, "service_tier must be a string or null")
-            switches["service_tier"] = tier
-        await s.set_effort(effort, **switches)
-        deferred = (getattr(s, "kind", "claude") != "codex") and s._client is not None
+        elif kind == "codex":
+            if "service_tier" in params:
+                # Present = change it; null = standard speed.
+                tier = params.get("service_tier")
+                if tier is not None and not isinstance(tier, str):
+                    raise RpcError(ERR_INVALID_PARAMS, "service_tier must be a string or null")
+                switches["service_tier"] = tier
+            if isinstance(params.get("persistent"), bool):
+                switches["persistent"] = params["persistent"]
+        res = await s.set_effort(effort, **switches)
+        # The session's own answer when it gives one (Claude: live, §14.35).
+        deferred = res if isinstance(res, bool) else \
+            (getattr(s, "kind", "claude") != "codex") and s._client is not None
         return {
             "ok": True,
             "effort": s.effort,

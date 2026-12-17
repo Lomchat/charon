@@ -79,6 +79,10 @@ export const vpsFolders = sqliteTable('vps_folders', {
 export const vps = sqliteTable('vps', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
+  // 'ssh' (default), or 'local': the computer the hub itself runs on, driven
+  // without SSH (lib/server/agent/machineTransport.js). At most one is local.
+  // ip/ssh_user/ssh_port are then display only, kept so the row can go back.
+  transport: text('transport').notNull().default('ssh'),
   ip: text('ip').notNull(),
   sshUser: text('ssh_user').notNull(),
   sshPort: integer('ssh_port').notNull().default(22),
@@ -361,6 +365,10 @@ export const agentSessions = sqliteTable('agent_sessions', {
   // The recap after the last finished turn (lib/sessionRecap.ts, §14.122):
   // JSON `SessionRecap`. Read as `recap`.
   recapJson: text('recap'),
+  // The user's likely next message after the last finished turn
+  // (lib/promptSuggestion.ts, §14.138): JSON `PromptSuggestion`, shown in
+  // grey in the empty composer. Read as `promptSuggestion`.
+  promptSuggestionJson: text('prompt_suggestion'),
   // The last context-window reading (lib/contextReading.ts): JSON
   // `ContextReading`. What the header gauge shows before the live reading
   // answers, and while the session sleeps. Never sent as a column.
@@ -369,6 +377,9 @@ export const agentSessions = sqliteTable('agent_sessions', {
   // persisted user rows the agent has not received yet, in send order.
   // NULL = none. Never sent as a column (the window GET's `heldInputs`).
   heldInputsJson: text('held_inputs'),
+  // A fork still being made (lib/forkJob.ts, §14.94): the branch exists at once,
+  // its native transcript and copied rows follow. NULL = an ordinary session.
+  forkJobJson: text('fork_job'),
   // Inputs the provider has not read yet (lib/waitingInputs.ts): JSON
   // `WaitingEntry[]`, oldest first. NULL = none. The window GET's
   // `waitingInputs`.
@@ -568,7 +579,8 @@ export const sessionPendingQuestions = sqliteTable('session_pending_questions', 
 //    gamble on both backends.
 //  - `localPath` on the hub (data/uploads/<sessionId>/) is what the USER
 //    re-downloads from the Files tab. It also means the attachment list stays
-//    meaningful after the VPS is wiped or the session is moved.
+//    meaningful after the VPS is wiped or the session is moved. NULL = a file
+//    too big to keep twice (HUB_COPY_MAX_BYTES): streamed from the VPS.
 // Deleting the session cascades this table; the hub blobs are swept by
 // deleteSession, the remote copy is left to the VPS (best-effort unlink only
 // on explicit per-file delete).

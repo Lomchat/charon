@@ -10,7 +10,7 @@ import { safeParseSettingSources } from '@/lib/settingSources';
 // from, and the agent to ask.
 
 /** Thrown -32601: the VPS's agent predates the method asked. */
-const tooOld = (version: string) => `this VPS runs an agent older than ${version} — update it to read the memory`;
+const tooOld = (version: string) => `this machine runs an agent older than ${version} — update it to read the memory`;
 
 /** The session's account home and setting sources, when it is a Claude
  *  session of this VPS. */

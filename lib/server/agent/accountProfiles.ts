@@ -125,7 +125,7 @@ export function requireAccountProfile(vpsId: string, provider: SessionProvider, 
   if (id === DEFAULT_ACCOUNT_PROFILE) return { id, vpsId, provider, number: 1, name: '', loggedIn: null };
   const row = db.select().from(accountProfiles).where(and(eq(accountProfiles.id, id),
     eq(accountProfiles.vpsId, vpsId), eq(accountProfiles.provider, provider), eq(accountProfiles.removed, 0))).get();
-  if (!row) throw new Error('Account profile does not belong to this VPS and provider');
+  if (!row) throw new Error('Account profile does not belong to this machine and provider');
   return { id, vpsId, provider, number: row.number, name: row.name,
     loggedIn: row.loggedIn == null ? null : row.loggedIn === 1, accountKey: row.accountKey };
 }
@@ -282,7 +282,7 @@ export async function removeAccountProfile(vpsId: string, provider: SessionProvi
   if (used) throw new Error('Delete this profile’s sessions before removing it');
   let status: ProfileStatus;
   try { status = await readProfileStatus(vpsId, provider, id, true); }
-  catch { throw new Error('This VPS must be reachable to sign the account out before removing it'); }
+  catch { throw new Error('This machine must be reachable to sign the account out before removing it'); }
   if (status.logged_in) await signOutAccountProfile(vpsId, provider, id);
   db.update(accountProfiles).set({ removed: 1, loggedIn: 0, accountKey: null })
     .where(eq(accountProfiles.id, id)).run();

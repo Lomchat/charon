@@ -152,7 +152,7 @@ export async function viewPage(load: TemplateLoader, req: Request): Promise<Resp
     return refuse('this link does not name a file');
   }
   const [v] = db.select({ id: vpsTable.id }).from(vpsTable).where(eq(vpsTable.id, vpsId)).all();
-  if (!v) return refuse('this VPS is no longer in Charon');
+  if (!v) return refuse('this machine is no longer in Charon');
   if (!code && isLiveHtmlName(path)) {
     const m = mintLivePreview(vpsId, root, path, s.sessionId);
     return m.ok ? redirect(m.url) : refuse(m.error);

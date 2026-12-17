@@ -133,7 +133,7 @@ export default function ForkModal({
                 <span className="fork-choice-copy">
                   <b>{profileLabel(providerName(target), profile)}</b>
                   <small>{unavailable
-                    ? `${av.reason}${vpsName ? ` on ${vpsName}` : ' on this VPS'}`
+                    ? `${av.reason}${vpsName ? ` on ${vpsName}` : ' on this machine'}`
                     : providerText.forkChoice(sourceKind, target)}</small>
                 </span>
                 <span className="fork-choice-go">{busy === target ? '…' : '→'}</span>

@@ -33,7 +33,7 @@ export function historyAgentParams(session: SessionRow): Record<string, unknown>
 export function agentFailure(e: unknown): RewriteFailure {
   const msg = String((e as Error)?.message || e);
   return /-32601|no such method|unknown method/i.test(msg)
-    ? { ok: false, status: 501, error: 'This VPS agent is too old to edit histories. Update the agent first.' }
+    ? { ok: false, status: 501, error: "This machine's agent is too old to edit histories. Update the agent first." }
     : { ok: false, status: 502, error: msg };
 }
 

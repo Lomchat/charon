@@ -6,7 +6,7 @@
 #   journalctl -u charon -f
 
 [Unit]
-Description=Charon — Claude Code session hub
+Description=Charon
 After=network-online.target
 Wants=network-online.target
 
@@ -23,11 +23,7 @@ EnvironmentFile=/opt/charon/.env
 # the full path to a specific Node ; system installs can usually use
 # /usr/bin/node.
 #
-# IMPORTANT: launch server.js, NOT `next start`. server.js is the custom
-# server that also handles the WebSocket upgrade for persistent shells
-# (/api/shells/[id]/ws) — with plain `next start` the app looks fine but
-# every shell terminal shows "reconnecting…" forever. HOST and PORT are
-# read from .env (defaults 127.0.0.1:10556).
+# HOST and PORT are read from .env (defaults 127.0.0.1:10556).
 ExecStart=/usr/bin/node /opt/charon/server.js
 
 # Single-user admin tool. Adjust if you've created a service user.

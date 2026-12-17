@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type { Vps } from '@/lib/db';
 import { buildAgentFileReceiveSshArgs } from '@/lib/server/agent/sshShared.js';
 import { receiveExitReason, type FsUploadReason } from '@/lib/fsUpload';
+import { machineCommand } from '@/lib/server/agent/machineTransport.js';
 import { sshKeyArgs } from './sshExec';
 
 // Explorer drops: one live `charon-agent --receive-file` ssh channel per file,
@@ -31,6 +32,8 @@ type Upload = {
   child: ChildProcessWithoutNullStreams;
   stderr: () => string;
   closed: Promise<number | null>;
+  /** The chunk being written, told that the channel closed. */
+  onClosed: (() => void) | null;
   idle: ReturnType<typeof setTimeout> | null;
   busy: boolean;
 };
@@ -80,7 +83,7 @@ async function finish(u: Upload): Promise<FsUploadResult> {
   if (timer) clearTimeout(timer);
   if (code === 'timeout') {
     u.child.kill('SIGTERM');
-    return { ok: false, reason: 'error', error: 'the VPS did not confirm the file in time' };
+    return { ok: false, reason: 'error', error: 'the machine did not confirm the file in time' };
   }
   if (code === 0) return { ok: true, done: true, received: u.size, root: u.root };
   return failure(code, u.stderr(), `upload failed (exit ${code})`);
@@ -98,7 +101,7 @@ export async function beginUpload(
   let live = 0;
   for (const u of uploads.values()) if (u.vpsId === v.id) live++;
   if (live >= MAX_UPLOADS_PER_VPS) {
-    return { ok: false, reason: 'error', error: 'too many uploads to this VPS at once — wait for one to finish' };
+    return { ok: false, reason: 'error', error: 'too many uploads to this machine at once — wait for one to finish' };
   }
 
   let args: string[];
@@ -110,7 +113,8 @@ export async function beginUpload(
   } catch (e: unknown) {
     return { ok: false, reason: 'bad_path', error: e instanceof Error ? e.message : String(e) };
   }
-  const child = spawn('ssh', args, { stdio: ['pipe', 'pipe', 'pipe'] });
+  const run = machineCommand(v, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(run.file, run.args, run.options) as ChildProcessWithoutNullStreams;
   let stderr = '';
   child.stderr.on('data', (chunk: Buffer) => {
     if (stderr.length < 4096) stderr += chunk.toString('utf8').slice(0, 4096 - stderr.length);
@@ -146,18 +150,29 @@ export async function beginUpload(
     const code = outcome === 'timeout' ? null : await closed;
     return failure(
       code, stderr,
-      outcome === 'timeout' ? 'the VPS did not accept the upload in time' : 'the VPS refused the upload',
+      outcome === 'timeout' ? 'the machine did not accept the upload in time' : 'the machine refused the upload',
     );
   }
 
   const u: Upload = {
     id: randomUUID(), vpsId: v.id, root: spec.root, size: spec.size, received: 0,
-    child, stderr: () => stderr, closed, idle: null, busy: false,
+    child, stderr: () => stderr, closed, onClosed: null, idle: null, busy: false,
   };
+  void closed.then(() => u.onClosed?.());
   if (spec.size === 0) return finish(u);
   uploads.set(u.id, u);
   armIdle(u);
   return { ok: true, uploadId: u.id };
+}
+
+/** True once the bytes are in the pipe, false if the channel closed first.
+ *  Nothing per chunk may hang on `u.closed`: it lives as long as the upload and
+ *  would keep every chunk in memory (a 2 GB file = 2 GB of hub). */
+function pipeChunk(u: Upload, bytes: Buffer): Promise<boolean> {
+  return new Promise((resolve) => {
+    u.onClosed = () => resolve(false);
+    u.child.stdin.write(bytes, (err) => { u.onClosed = null; resolve(!err); });
+  });
 }
 
 /**
@@ -186,10 +201,7 @@ export async function writeUploadChunk(
   try {
     // The write callback fires once the bytes are in the pipe — that is the
     // backpressure the browser waits on before sending the next chunk.
-    const written = await Promise.race([
-      new Promise<boolean>((resolve) => { u.child.stdin.write(bytes, (err) => resolve(!err)); }),
-      u.closed.then(() => false),
-    ]);
+    const written = await pipeChunk(u, bytes);
     if (!written) {
       drop(u);
       const code = await u.closed;
@@ -202,6 +214,13 @@ export async function writeUploadChunk(
     u.busy = false;
     if (uploads.has(u.id)) armIdle(u);
   }
+}
+
+/** How much of a live upload the VPS has, to go on from there after a lost
+ *  answer. null = not running any more (or a chunk is being written). */
+export function uploadReceived(vpsId: string, uploadId: string): number | null {
+  const u = uploads.get(uploadId);
+  return u && u.vpsId === vpsId && !u.busy ? u.received : null;
 }
 
 /** Cancel: the receiver sees a short stdin and deletes its temp file. */

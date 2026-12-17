@@ -28,7 +28,7 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. Add a VPS with `claude login` not yet completed.
+        1. Add a machine, not signed in to Claude.
         2. Click "New session".
         3. Observe ...
     validations:
@@ -37,31 +37,23 @@ body:
   - type: input
     id: version
     attributes:
-      label: Charon version (commit SHA)
-      placeholder: "e.g. df57eb4"
-    validations:
-      required: true
-
-  - type: input
-    id: node
-    attributes:
-      label: Node.js version
-      placeholder: "node --version"
+      label: Charon version
+      placeholder: "`charon version`, or the commit you run"
     validations:
       required: true
 
   - type: input
     id: distro-hub
     attributes:
-      label: Host OS (where Charon runs)
-      placeholder: "e.g. Debian 12 / Ubuntu 24.04 / Docker"
+      label: System Charon runs on
+      placeholder: "e.g. macOS 26 (Apple Silicon), Windows 11 (WSL2), Ubuntu 24.04, Docker"
     validations:
       required: true
 
   - type: input
     id: distro-vps
     attributes:
-      label: VPS OS (where the agent runs), if relevant
+      label: System of the machine concerned, if it is another one
       placeholder: "e.g. Ubuntu 22.04, Python 3.12"
 
   - type: textarea
@@ -69,8 +61,8 @@ body:
     attributes:
       label: Relevant logs
       description: |
-        `journalctl -u charon -n 200` on the hub, or `~/.charon/agent.log`
-        on the VPS. Redact secrets before pasting.
+        `charon logs` (or `journalctl -u charon -n 200`), and
+        `~/.charon/agent.log` on the machine concerned. Redact secrets.
       render: shell
 
   - type: checkboxes

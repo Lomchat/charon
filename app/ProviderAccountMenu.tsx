@@ -37,7 +37,7 @@ export default function ProviderAccountMenu({ vps, provider, profile, x, y, onLo
     : account.status === 'error' ? `Refresh failing: ${account.lastError ?? 'retrying'}` : 'Connected';
 
   return <SessionContextMenu
-    title={account ? providerAccountLabel(name, account) : name} subtitle={`every VPS · opened from ${vps.name}`} x={x} y={y}
+    title={account ? providerAccountLabel(name, account) : name} subtitle={`every machine · opened from ${vps.name}`} x={x} y={y}
     showRename={false} showColor={false} showDelete={false} onClose={onClose}
   >
     <div className="ctx-account" aria-live="polite" aria-busy={busy}>

@@ -29,6 +29,8 @@ import type {
   FsUploadBody, FsUploadResponse,
   CreateVpsFolderBody, UpdateVpsFolderBody, VpsLayoutBody, VpsLayoutResponse,
   LocalAgentStatus,
+  HubRelease,
+  LocalMachineInfo,
   ProviderAccountResponse,
   ShellsListResponse, StartShellBody, UpdateShellBody,
   InstallInfo, InstallsListResponse, VpsInstallResponse,
@@ -55,7 +57,7 @@ import type {
   RevertEditResponse, SessionSearchResponse,
   AppSettingsMap, PushVapidKeyResponse, PushSubscribeBody,
   PushSubscribeResponse,
-  SessionAttachmentsResponse, UploadSessionAttachmentResponse,
+  SessionAttachmentsResponse, ReserveAttachmentsBody, ReserveAttachmentsResponse,
   OkResponse, OkOrErrorResponse,
   SendAgentInputBody, SendAgentInputResponse, ActionSyncStamp, CancelInputResponse, InterruptResponse,
   SessionWindowQuery, SessionProbeResponse, AgentSessionToolCallsResponse, CachedUsageBatchResponse,
@@ -240,6 +242,12 @@ export const api = {
   setSessionEndpoint: (id: string, body: SessionEndpointBody) => send<EndpointState>('POST', `/api/sessions/${encodeURIComponent(id)}/endpoint`, body, { timeoutMs: 90_000 }),
 
   // ── VPS ────────────────────────────────────────────────────────────────────
+  getHubRelease: () =>
+    send<HubRelease | null>('GET', '/api/hub-release'),
+  updateHub: () =>
+    send<OkResponse>('POST', '/api/hub-release'),
+  getLocalMachine: () =>
+    send<LocalMachineInfo>('GET', '/api/local-machine'),
   createVps: (data: CreateVpsBody) =>
     send<Vps>('POST', '/api/vps', data),
   updateVps: (id: string, data: UpdateVpsBody) =>
@@ -812,7 +820,7 @@ export const api = {
   // client's ready — give it a generous timeout.
   restartSession: (id: string) =>
     send<ResumeAgentSessionResponse>('POST', `/api/sessions/${id}/restart`, undefined, { timeoutMs: 60_000 }),
-  sendSessionInput: (id: string, content: string, clientMessageId?: string, codexInputs?: Array<Record<string, unknown>>, sendNow?: boolean) =>
+  sendSessionInput: (id: string, content: string, clientMessageId?: string, codexInputs?: Array<Record<string, unknown>>, sendNow?: boolean, declinePermissions?: boolean) =>
     // A message is the one request that must outlive the agent RPC's 60s
     // bound. Inspector traffic is isolated separately, but a real VPS/network
     // stall should still produce a precise error rather than Chrome's opaque
@@ -824,58 +832,18 @@ export const api = {
       // Codex only: the text plus `skill` items for the `$name`s it holds.
       ...(codexInputs?.length ? { codexInputs } : {}),
       ...(sendNow ? { sendNow: true } : {}),
+      ...(declinePermissions ? { declinePermissions: true } : {}),
     } satisfies SendAgentInputBody, {
       timeoutMs: 90_000,
       timeoutMessage: 'Sending the message timed out after 90s. It may already have been accepted; the transcript will reconcile automatically.',
     }),
   // ── Session attachments (drag & drop / paperclip) ───────────────────────
-  // Upload is the ONE call that can't go through `send()`: that helper always
-  // sets `content-type: application/json`, and a multipart body needs the
-  // browser to generate its own boundary — so it has a bespoke fetch below.
   listSessionAttachments: (id: string, opts?: { signal?: AbortSignal }) =>
     send<SessionAttachmentsResponse>('GET', `/api/sessions/${id}/attachments`, undefined, opts),
-  uploadSessionAttachment: async (
-    id: string,
-    file: File,
-    opts?: { signal?: AbortSignal },
-  ): Promise<UploadSessionAttachmentResponse> => {
-    const fd = new FormData();
-    fd.append('file', file);
-    const ac = new AbortController();
-    const onAbort = () => ac.abort();
-    if (opts?.signal) {
-      if (opts.signal.aborted) ac.abort();
-      else opts.signal.addEventListener('abort', onAbort, { once: true });
-    }
-    // Generous, size-aware timeout: 25 MB over a slow uplink plus the hub's own
-    // ssh push to the VPS can legitimately take minutes. The default 30s of
-    // `send()` would abort a perfectly healthy upload — and unlike a GET, a
-    // retry here is expensive and user-visible.
-    const timeoutMs = 120_000 + Math.ceil(file.size / (1024 * 1024)) * 8_000;
-    const timer = setTimeout(() => ac.abort(), timeoutMs);
-    let res: Response;
-    try {
-      res = await fetch(`/api/sessions/${id}/attachments`, {
-        method: 'POST',
-        // NO content-type header: the browser must set it WITH the multipart
-        // boundary. Setting it by hand yields an unparseable body server-side.
-        body: fd,
-        signal: ac.signal,
-      });
-    } finally {
-      clearTimeout(timer);
-      if (opts?.signal) opts.signal.removeEventListener('abort', onAbort);
-    }
-    if (!res.ok) {
-      let detail = '';
-      try {
-        const txt = await res.text();
-        try { detail = JSON.parse(txt)?.error || txt; } catch { detail = txt; }
-      } catch { /* body already consumed or unreadable */ }
-      throw new Error(detail || `upload failed → ${res.status}`);
-    }
-    return res.json() as Promise<UploadSessionAttachmentResponse>;
-  },
+  /** The final path of each file, before its bytes travel. */
+  reserveSessionAttachments: (id: string, files: ReserveAttachmentsBody['files']) =>
+    send<ReserveAttachmentsResponse>('POST', `/api/sessions/${id}/attachments/reserve`, { files } satisfies ReserveAttachmentsBody),
+  // Its bytes: app/attachmentTransfer.ts.
   deleteSessionAttachment: (id: string, attId: string) =>
     send<OkResponse>('DELETE', `/api/sessions/${id}/attachments/${attId}`),
   // `inline` opens the file in a browser tab (images / PDF / audio / video /

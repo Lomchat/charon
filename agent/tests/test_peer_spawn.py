@@ -124,6 +124,34 @@ class PeerSpawnTestCase(unittest.TestCase):
             asyncio.run(self._spawn())
         self.assertIn("too many", str(cm.exception))
 
+    def test_a_message_to_ones_own_sub_session_asleep_wakes_it(self):
+        child = self.server.sessions["c"] = _Fake("c", "kid", parent="p", status="sleeping")
+        self.server.sessions["o"] = _Fake("o", "other", status="sleeping")
+        send = lambda handle: self.server.dispatch(
+            "peer_send", {"source_session_id": "p", "handle": handle, "message": "again"}, None)
+        with self.assertRaises(RpcError):  # not its own: refused, nobody woken
+            asyncio.run(send("other"))
+        self.assertEqual(self.events, [])
+
+        async def run():
+            task = asyncio.create_task(send("kid"))
+            while not self.events:
+                await asyncio.sleep(0.01)
+            self.assertEqual(self.events[0], {
+                "event": "peer_wake", "session_id": "p", "target_session_id": "c"})
+            self.assertEqual(child.inputs, [])
+            child.status = "active"
+            return await task
+        self.assertEqual(asyncio.run(run())["status"], "accepted")
+        self.assertEqual(len(child.inputs), 1)
+
+    def test_an_owed_answer_keeps_a_session_awake(self):
+        self.server.sessions["c"] = _Fake("c", "kid", parent="p")
+        self.server.peer_target_active["c"] = "m1"
+        res = asyncio.run(self.server.dispatch(
+            "sleep_session", {"session_id": "c", "only_if_idle": True}, None))
+        self.assertEqual(res, {"ok": False, "busy": True})
+
     def test_interrupt_only_own_children(self):
         self.server.sessions["c"] = _Fake("c", "kid", parent="p")
         self.server.sessions["o"] = _Fake("o", "other")

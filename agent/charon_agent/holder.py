@@ -70,6 +70,7 @@ import fcntl
 import json
 import os
 import pty
+import pwd
 import signal
 import struct
 import sys
@@ -91,6 +92,20 @@ def _set_winsize(fd: int, cols: int, rows: int) -> None:
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', rows, cols, 0, 0))
     except OSError:
         pass
+
+
+def _login_shell() -> str:
+    """bash; on macOS the user's own (zsh by default: that is where their
+    PATH, aliases and prompt are set, and the system bash is 3.2)."""
+    if sys.platform == 'darwin':
+        try:
+            own = pwd.getpwuid(os.getuid()).pw_shell
+            if own and os.access(own, os.X_OK):
+                return own
+        except KeyError:
+            pass
+        return '/bin/zsh'
+    return 'bash'
 
 
 def _log(shell_id: str, msg: str) -> None:
@@ -143,8 +158,9 @@ class Holder:
                 pass
             env = dict(os.environ)
             env['TERM'] = 'xterm-256color'
+            shell = _login_shell()
             try:
-                os.execvpe('bash', ['bash', '-l'], env)
+                os.execvpe(shell, [os.path.basename(shell), '-l'], env)
             except OSError as e:
                 try:
                     os.execvpe('sh', ['sh', '-l'], env)

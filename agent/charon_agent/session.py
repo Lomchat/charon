@@ -550,6 +550,125 @@ def _sum_model_usage(mu: Any) -> dict[str, Any] | None:
 # grows to the current pending line's size). Rebuild the pyz to change it.
 _MAX_BUFFER_SIZE = 32 * 1024 * 1024
 
+
+class PromptSuggestion:
+    """The CLI's `prompt_suggestion` (sent after a turn's result with
+    `--prompt-suggestions`): the user's likely next message, which the
+    composer shows in grey (§14.138). The SDK's parser drops the type."""
+
+    __slots__ = ("text",)
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+
+async def _sdk_messages(client: Any, parse_message: Any = None) -> Any:
+    """`client.receive_messages()`, plus the `prompt_suggestion` lines its
+    parser drops, read off the raw stream it parses (same order, same
+    errors). An SDK without that inner reader falls back to the plain one."""
+    receive = getattr(getattr(client, "_query", None), "receive_messages", None)
+    if parse_message is None:
+        try:
+            from claude_agent_sdk._internal.message_parser import parse_message
+        except Exception:
+            parse_message = None
+    if not callable(receive) or parse_message is None:
+        async for ev in client.receive_messages():
+            yield ev
+        return
+    async for data in receive():
+        if isinstance(data, dict) and data.get("type") == "prompt_suggestion":
+            text = data.get("suggestion")
+            if isinstance(text, str) and text.strip():
+                yield PromptSuggestion(text.strip()[:500])
+            continue
+        message = parse_message(data)
+        if message is not None:
+            yield message
+
+
+# What the CLI's `api_retry` names as the cause (SDKAssistantMessageError).
+_RETRY_CAUSES = {
+    "overloaded": "API overloaded",
+    "rate_limit": "Rate limited",
+    "server_error": "API server error",
+    "authentication_failed": "Authentication failed",
+    "billing_error": "Billing error",
+    "invalid_request": "Invalid request",
+    "max_output_tokens": "Output limit reached",
+}
+
+
+def _api_retry_text(d: dict[str, Any]) -> str:
+    """`API overloaded (529) · retry 3/10 · in 20 s` — the retry banner."""
+    if isinstance(d.get("no_response"), dict):
+        cause = "No response from the API"
+    else:
+        cause = _RETRY_CAUSES.get(str(d.get("error") or ""), "API error")
+        if isinstance(d.get("error_status"), int):
+            cause += f" ({d['error_status']})"
+    parts = [cause]
+    attempt, total = d.get("attempt"), d.get("max_retries")
+    if isinstance(attempt, int):
+        parts.append(f"retry {attempt}/{total}" if isinstance(total, int) and total > 0 else f"retry {attempt}")
+    delay = d.get("retry_delay_ms")
+    if isinstance(delay, (int, float)) and delay >= 1000:
+        parts.append(f"in {round(delay / 1000)} s")
+    return " · ".join(parts)
+
+
+def _short_model(model: Any) -> str:
+    return str(model or "the model").removeprefix("claude-")[:80]
+
+
+def _refusal_notice(sub: str, d: dict[str, Any]) -> dict[str, Any]:
+    """A model that declined (`model_refusal_fallback|no_fallback`) ⇒ one
+    `provider_notice` per refusal (`each`: never merged with an earlier one)."""
+    category = d.get("api_refusal_category")
+    why = f" ({category})" if isinstance(category, str) and category.strip() else ""
+    if sub == "model_refusal_fallback":
+        summary = f"{_short_model(d.get('original_model'))} declined{why}; {_short_model(d.get('fallback_model'))} answered"
+        if d.get("scope") == "local":
+            summary += " (sub-agent)"
+    else:
+        summary = f"{_short_model(d.get('original_model'))} declined this request{why}; no fallback model"
+    notice: dict[str, Any] = {"event": "provider_notice", "provider": "claude", "kind": "refusal",
+                              "summary": summary[:300], "each": True}
+    details = d.get("api_refusal_explanation") or d.get("content")
+    if isinstance(details, str) and details.strip():
+        notice["details"] = details.strip()[:2000]
+    return notice
+
+
+# `decision_reason_type` of an automatic denial, in the notice's words.
+_DENIED_BY = {
+    "classifier": "auto mode's classifier",
+    "rule": "a deny rule",
+    "mode": "the permission mode",
+    "safetyCheck": "a safety check",
+    "hook": "a hook",
+    "workingDir": "the working-directory limit",
+    "sandboxOverride": "the sandbox",
+    "asyncAgent": "background-agent rules",
+}
+
+
+def _denied_notice(d: dict[str, Any]) -> dict[str, Any]:
+    """A tool call the CLI refused without asking anyone (`permission_denied`:
+    auto mode's classifier, a deny rule…) ⇒ one `provider_notice` saying who."""
+    tool = str(d.get("tool_name") or "A tool")[:80]
+    kind = d.get("decision_reason_type")
+    by = _DENIED_BY.get(kind, kind) if isinstance(kind, str) and kind else None
+    notice: dict[str, Any] = {"event": "provider_notice", "provider": "claude", "kind": "denied",
+                              "summary": f"{tool} refused by {by}" if by else f"{tool} refused automatically",
+                              "each": True}
+    lines = [str(v).strip() for v in (d.get("decision_reason"), d.get("message"))
+             if isinstance(v, str) and v.strip()]
+    if lines:
+        notice["details"] = "\n\n".join(lines)[:2000]
+    return notice
+
+
 # Keys that we'll drop one-by-one if the installed SDK doesn't know them.
 # Order matters: drop the "newest"/least-important knobs first so we retain the
 # most behavior when downgrading. effort is the newest (added in
@@ -702,6 +821,9 @@ class AgentSession:
             # Nobody watches it (routine, sub-session, §14.119): the hub says
             # so at each start/resume.
             "unattended": raw_cfg.get("unattended") is True,
+            # The CLI's next-prompt suggestions (`claude.prompt_suggestions`,
+            # §14.138), sent at every start like the window above.
+            "promptSuggestions": raw_cfg.get("promptSuggestions") is True,
         }
 
     def __init__(
@@ -781,6 +903,14 @@ class AgentSession:
         self._goal_sent: Any = _UNSENT
         self._goal_poll: asyncio.Task | None = None
         self._session_id_emitted = False
+        # The CLI names a session at init but writes its transcript only with
+        # the first turn: until then `--resume <id>` fails ("No conversation
+        # found"). True from a fresh start till a turn begins; persisted
+        # (`build_session` restores it), absent = False = resume (§14.74).
+        self.native_empty = not claude_session_id
+        # The (ultracode, fastMode) switches the running CLI was built with:
+        # only effort applies live, a changed switch waits for a restart.
+        self._started_switches: tuple[bool, bool] | None = None
         self._current_assistant = ""
         # The model Anthropic actually used on the last AssistantMessage.
         # Differs from self.model when:
@@ -841,6 +971,8 @@ class AgentSession:
         self._uuid_echo = False
         # `provider_notice`s already sent: every init repeats them.
         self._notices_sent: set[str] = set()
+        # This CLI process sends next-prompt suggestions (`_run`, §14.138).
+        self._suggestions = False
         # Hub inputs written while a turn ran, not yet read by the CLI:
         # uuid ⇒ client_message_id. `inputs_taken` tells the hub when they
         # are (their bubbles stop saying "waiting").
@@ -1143,18 +1275,20 @@ class AgentSession:
         await self._save_state()
 
     async def set_effort(self, effort: str | None, ultracode: bool | None = None,
-                         fast_mode: bool | None = None) -> None:
+                         fast_mode: bool | None = None) -> bool | None:
         """Update the effort level (and the ultracode / fast switches).
 
-        Like model, takes effect at the next SDK start. Effort is part of
-        ClaudeAgentOptions and ultracode of its settings, both read at client
-        construction — there is no SDK-side runtime setter.
+        Effort applies LIVE (§14.35): the CLI's `apply_flag_settings` sets the
+        running session's level, as `/effort` does; a custom endpoint's relay
+        reads `self.effort` per request. The ultracode / fast switches stay
+        construction-time: one changed since the start keeps the change
+        pending till the next start. → `applied_at_next_start` (None: invalid).
         """
         if endpoint_of(self.session_config):
             selected_params(endpoint_of(self.session_config), "claude", self.model or "", effort)
         elif effort is not None and effort not in self.VALID_EFFORTS:
             self._emit("error", msg=f"invalid effort {effort!r} (valid: {self.VALID_EFFORTS})")
-            return
+            return None
         if effort == "ultracode":  # legacy pseudo-effort (§14.56)
             effort, ultracode = "xhigh", True
         self.effort = effort or None
@@ -1162,14 +1296,38 @@ class AgentSession:
             self.session_config["ultracode"] = bool(ultracode)
         if fast_mode is not None:
             self.session_config["fastMode"] = bool(fast_mode)
+        deferred = False
+        if self._client is not None:
+            started = self._started_switches
+            live = endpoint_of(self.session_config) is not None or await self._apply_effort_live(started)
+            deferred = not live or started != (bool(self.session_config.get("ultracode")),
+                                               bool(self.session_config.get("fastMode")))
         self._emit(
             "effort_changed",
             effort=self.effort,
             ultracode=bool(self.session_config.get("ultracode")),
             fast_mode=bool(self.session_config.get("fastMode")),
-            applied_at_next_start=self._client is not None,
+            applied_at_next_start=deferred,
         )
         await self._save_state()
+        return deferred
+
+    async def _apply_effort_live(self, started: tuple[bool, bool] | None) -> bool:
+        """`apply_flag_settings {effortLevel}` on the running CLI. ⚠ An
+        `effortLevel` sent WITHOUT `ultracode` turns ultracode off: the key
+        always rides along, at the value this CLI started with. None = the
+        model's default level."""
+        send = getattr(getattr(self._client, "_query", None), "_send_control_request", None)
+        if send is None or started is None:
+            return False
+        try:
+            await asyncio.wait_for(send({"subtype": "apply_flag_settings", "settings": {
+                "effortLevel": self.effort, "ultracode": started[0]}}), timeout=15.0)
+            return True
+        except Exception as e:
+            # Stay deferred rather than lie: the next start applies it.
+            self._emit("error", msg=f"effort live: {e}")
+            return False
 
     async def apply_session_config(self, value: dict[str, Any] | None) -> None:
         """Replace construction-time options; the next SDK start applies them."""
@@ -1668,6 +1826,7 @@ class AgentSession:
             "fallback_model": self.fallback_model,
             "effort": self.effort,
             "provider_config": self.session_config,
+            "native_empty": self.native_empty,
         }
 
     # ── Internals ────────────────────────────────────────────────────────────
@@ -2781,6 +2940,19 @@ class AgentSession:
                         self._set_compacting(True, out)
                     elif st != "requesting":
                         self._set_compacting(False, out)
+                elif sub == "api_retry":
+                    # The CLI retries a failed API call: progress, not the
+                    # turn's error. `retrying` = the hub's retry banner and
+                    # the thinking bar's "Retrying", retired by the next
+                    # streamed frame. Idle (a background agent's call) says
+                    # nothing: no frame would come to retire it.
+                    if self.status == "thinking":
+                        out.append({"event": "error", "msg": _api_retry_text(sdata),
+                                    "fatal": False, "retrying": True})
+                elif sub in ("model_refusal_fallback", "model_refusal_no_fallback"):
+                    out.append(_refusal_notice(sub, sdata))
+                elif sub == "permission_denied":
+                    out.append(_denied_notice(sdata))
                 elif sub == "compact_boundary":
                     self._set_compacting(False, out)
                     # The CLI just replaced the conversation with a summary. Our
@@ -2876,6 +3048,10 @@ class AgentSession:
         with a <task-notification>). Resets the per-turn usage counters
         (§14.50) and flips to 'thinking'. Idempotent while already thinking:
         steering input sent mid-turn must not reset the counters or re-emit."""
+        if self.native_empty:
+            # A turn writes the transcript: from now on a start resumes it.
+            self.native_empty = False
+            asyncio.create_task(self._save_state())
         if self.status == "thinking":
             return
         self._turn_done = asyncio.Event()
@@ -3085,7 +3261,14 @@ class AgentSession:
                 can_use_tool=self._can_use_tool,
             )
             if self.claude_session_id:
-                options_kwargs["resume"] = self.claude_session_id
+                # Never had a turn ⇒ no transcript to resume: start fresh
+                # UNDER THE SAME id (§14.74). The file check stays the backstop:
+                # `--session-id` refuses an id whose transcript exists.
+                if self.native_empty and "session_id" in getattr(ClaudeAgentOptions, "__dataclass_fields__", {}) \
+                        and await asyncio.to_thread(self._goal_transcript) is None:
+                    options_kwargs["session_id"] = self.claude_session_id
+                else:
+                    options_kwargs["resume"] = self.claude_session_id
             # "Don't ask again" rules accepted on earlier cards (the CLI's
             # `--allowedTools` spelling): a resume must not ask again.
             if self.session_config.get("allowedTools"):
@@ -3157,6 +3340,17 @@ class AgentSession:
                     **(options_kwargs.get("extra_args") or {}),
                     "name": self.cli_name,
                 }
+            # The CLI's next-prompt guess after each turn (§14.138): asked by
+            # the hub per start (`promptSuggestions`), never for a session
+            # nobody watches nor on a custom endpoint (a paid extra request).
+            self._suggestions = bool(self.session_config.get("promptSuggestions")) \
+                and not self.session_config.get("unattended") \
+                and not endpoint_of(self.session_config)
+            if self._suggestions:
+                options_kwargs["extra_args"] = {
+                    **(options_kwargs.get("extra_args") or {}),
+                    "prompt-suggestions": "true",
+                }
             if self.peer_mcp:
                 options_kwargs["mcp_servers"] = {
                     "charon_peer": {
@@ -3182,6 +3376,8 @@ class AgentSession:
             self._emit("status", status="error")
             return
 
+        self._started_switches = (bool(self.session_config.get("ultracode")),
+                                  bool(self.session_config.get("fastMode")))
         try:
             async with ClaudeSDKClient(options=options) as client:
                 self._client = client
@@ -3223,7 +3419,12 @@ class AgentSession:
                 #     then _end_turn flips back to 'active'
                 async def _read_stream() -> None:
                     try:
-                        async for ev in client.receive_messages():
+                        stream = _sdk_messages(client) if self._suggestions else client.receive_messages()
+                        async for ev in stream:
+                            if isinstance(ev, PromptSuggestion):
+                                # After the result: no turn, no status.
+                                self._emit("prompt_suggestion", text=ev.text)
+                                continue
                             ev_type = type(ev).__name__
                             taken = _taken_uuids(ev)
                             if taken:

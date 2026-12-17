@@ -532,11 +532,12 @@ class SubscribeBackpressureTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([f["seq"] for f in theirs[3_004:]], list(range(3_001, 3_021)))
             # Fair: its burst, answer AND held events all land inside SID's
             # burst, SID having taken about as much room as it meanwhile (plus
-            # the fill SID already had when it arrived).
+            # the fill SID already had when it arrived — the socket's own
+            # buffer included, larger on macOS).
             last = next(i for i, f in enumerate(frames) if f.get("delta") == f"live-{sid[0]}-19")
             self.assertLess(last, sid_end, f"{sid[0]} waited for SID's whole burst")
             sid_before = sum(1 for f in frames[:last] if f.get("session_id") == SID)
-            self.assertLess(sid_before, server_mod.REPLAY_HIGH_WATER_EVENTS + 1.5 * len(theirs),
+            self.assertLess(sid_before, server_mod.REPLAY_HIGH_WATER_EVENTS + 1.6 * len(theirs),
                             f"{sid[0]} got less than an equal share of the room")
         # Nothing left behind.
         self.assertEqual(a_srv._holds, {})

@@ -1,10 +1,13 @@
 import 'server-only';
-import { and, eq, inArray } from 'drizzle-orm';
-import { db, agentSessions, sessionLogs, sessionScheduledResumes } from '@/lib/db';
-import { AUTO_SLEEP_SETTING, autoSleepBlocker, autoSleepHours, scheduledTaskStillFires } from '@/lib/autoSleep';
+import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { db, agentSessions, sessionLogs, sessionMessages, sessionScheduledResumes } from '@/lib/db';
+import {
+  AUTO_SLEEP_SETTING, SUB_DELETE_SETTING, SUB_SLEEP_SETTING, autoSleepBlocker, autoSleepHours,
+  scheduledTaskStillFires, subDeleteBlocker, subDeleteHours, subSleepHours, type AutoSleepFacts,
+} from '@/lib/autoSleep';
 import { getSetting } from '@/lib/server/hub/settings';
 import { listAgentClients } from '@/lib/server/agent/AgentClientPool';
-import { runningSubSessionIds, setSessionStatusLocal } from '@/lib/server/agent/sessionOps';
+import { deleteSession, runningSubSessionIds, setSessionStatusLocal } from '@/lib/server/agent/sessionOps';
 import { visiblyFocusedSessionIds } from '@/lib/server/agent/eventConnections';
 import { buildSessionSummaries } from '@/lib/server/sync/sessionSummaries';
 import { markSummaryDirty } from '@/lib/server/sync/syncBus';
@@ -28,29 +31,20 @@ function hasEntries(json: string | null): boolean {
   try { const v = JSON.parse(json); return Array.isArray(v) && v.length > 0; } catch { return false; }
 }
 
-/** One pass over the fleet. Sequential: a sleep costs the agent a teardown. */
-export async function sweepAutoSleep(now = Date.now()): Promise<string[]> {
-  const hours = autoSleepHours(getSetting(AUTO_SLEEP_SETTING));
-  if (!hours) return [];
-  const idleMs = hours * 3_600_000;
-  const connected = new Set(listAgentClients().filter((c) => c.status === 'connected').map((c) => c.vps.id));
-  if (!connected.size) return [];
-  const rows = db.select().from(agentSessions).where(and(
-    eq(agentSessions.archived, 0),
-    eq(agentSessions.autoSleepExempt, 0),
-    inArray(agentSessions.status, ['active', 'failed']),
-  )).all().filter((r) => connected.has(r.vpsId));
-  if (!rows.length) return [];
+type Row = typeof agentSessions.$inferSelect;
+
+/** What the hub knows of each row's idleness; a row without a summary is absent. */
+function idleFacts(rows: Row[], now: number): Map<string, AutoSleepFacts> {
   const summaries = new Map(buildSessionSummaries(rows).map((s) => [s.id, s] as const));
   const resumes = new Set(db.select({ id: sessionScheduledResumes.sessionId }).from(sessionScheduledResumes)
     .where(and(inArray(sessionScheduledResumes.sessionId, rows.map((r) => r.id)),
       inArray(sessionScheduledResumes.status, ['scheduled', 'sending']))).all().map((r) => r.id));
   const onScreen = visiblyFocusedSessionIds();
-  const slept: string[] = [];
+  const out = new Map<string, AutoSleepFacts>();
   for (const row of rows) {
     const s = summaries.get(row.id);
     if (!s) continue;
-    const blocker = autoSleepBlocker({
+    out.set(row.id, {
       status: s.liveStatus,
       unreadStop: !!row.unreadStop,
       exempt: !!row.autoSleepExempt,
@@ -62,16 +56,90 @@ export async function sweepAutoSleep(now = Date.now()): Promise<string[]> {
       onScreen: onScreen.has(row.id),
       backgroundWork: () => pruneStaleBgTasks(runningBgTasksFromDb(row.id), Math.floor(now / 1000))
         || runningSubSessionIds(row.id).length > 0,
-    }, now, idleMs);
-    if (blocker) continue;
+    });
+  }
+  return out;
+}
+
+const connectedClients = () => listAgentClients().filter((c) => c.status === 'connected');
+
+function userWroteIn(sessionId: string): boolean {
+  return !!db.select({ id: sessionMessages.id }).from(sessionMessages)
+    .where(and(eq(sessionMessages.sessionId, sessionId), eq(sessionMessages.role, 'user'))).limit(1).get();
+}
+
+/** One pass over the fleet. Sequential: a sleep costs the agent a teardown.
+ *  A sub-session only its parent used sleeps sooner (`sub_sleep_hours`), where
+ *  the agent wakes it on its parent's next message. */
+export async function sweepAutoSleep(now = Date.now()): Promise<string[]> {
+  const idleMs = autoSleepHours(getSetting(AUTO_SLEEP_SETTING)) * 3_600_000;
+  const subIdleMs = subSleepHours(getSetting(SUB_SLEEP_SETTING)) * 3_600_000;
+  if (!idleMs && !subIdleMs) return [];
+  const clients = connectedClients();
+  const connected = new Set(clients.map((c) => c.vps.id));
+  const wakesSubs = new Set(clients.filter((c) => c.hello?.sub_wake).map((c) => c.vps.id));
+  if (!connected.size) return [];
+  const rows = db.select().from(agentSessions).where(and(
+    eq(agentSessions.archived, 0),
+    eq(agentSessions.autoSleepExempt, 0),
+    inArray(agentSessions.status, ['active', 'failed']),
+  )).all().filter((r) => connected.has(r.vpsId));
+  if (!rows.length) return [];
+  const facts = idleFacts(rows, now);
+  const slept: string[] = [];
+  for (const row of rows) {
+    const f = facts.get(row.id);
+    if (!f) continue;
+    const idle = (ms: number) => ms > 0 && autoSleepBlocker(f, now, ms) === null;
+    if (!idle(idleMs) && !(row.parentSessionId && wakesSubs.has(row.vpsId) && idle(subIdleMs)
+      && !userWroteIn(row.id))) continue;
     try {
       if (await autoSleepSession(row.id, row.vpsId)) slept.push(row.id);
     } catch (e) {
       console.warn(`[autoSleep] ${row.id}: not put to sleep`, (e as Error)?.message ?? e);
     }
   }
-  if (slept.length) console.log(`[autoSleep] ${slept.length} idle session(s) dozing (${hours} h without activity)`);
+  if (slept.length) console.log(`[autoSleep] ${slept.length} idle session(s) dozing`);
   return slept;
+}
+
+/** Deletes the sub-sessions that answered and were left alone since: the
+ *  parent has the answer, like a native sub-agent's (§14.137). The provider's
+ *  own transcript stays on the machine. */
+export async function sweepFinishedSubSessions(now = Date.now()): Promise<string[]> {
+  const hours = subDeleteHours(getSetting(SUB_DELETE_SETTING));
+  if (!hours) return [];
+  const connected = new Set(connectedClients().map((c) => c.vps.id));
+  if (!connected.size) return [];
+  // Newest first: a child is younger than its parent, which may then follow.
+  const rows = db.select().from(agentSessions).where(and(
+    isNotNull(agentSessions.parentSessionId),
+    eq(agentSessions.archived, 0),
+    inArray(agentSessions.status, ['active', 'failed', 'sleeping']),
+  )).orderBy(desc(agentSessions.createdAt)).all().filter((r) => connected.has(r.vpsId));
+  if (!rows.length) return [];
+  const facts = idleFacts(rows, now);
+  const deleted: string[] = [];
+  for (const row of rows) {
+    const f = facts.get(row.id);
+    if (!f || subDeleteBlocker({
+      ...f,
+      dozing: f.status === 'sleeping' && row.autoSleptAt != null,
+      hasChildren: !!db.select({ id: agentSessions.id }).from(agentSessions)
+        .where(eq(agentSessions.parentSessionId, row.id)).limit(1).get(),
+      userWrote: () => userWroteIn(row.id),
+    }, now, hours * 3_600_000)) continue;
+    try {
+      // Asleep first, atomically: a message its parent just sent wins.
+      if (f.status !== 'sleeping' && !(await autoSleepSession(row.id, row.vpsId))) continue;
+      if (visiblyFocusedSessionIds().has(row.id)) continue;
+      if ((await deleteSession(row.id)).deleted) deleted.push(row.handle ?? row.id);
+    } catch (e) {
+      console.warn(`[sub-sessions] ${row.id}: not deleted`, (e as Error)?.message ?? e);
+    }
+  }
+  if (deleted.length) console.log(`[sub-sessions] deleted after ${hours} h idle: ${deleted.join(', ')}`);
+  return deleted;
 }
 
 /** Put ONE idle session to sleep. False when the agent found it busy. */
@@ -121,7 +189,8 @@ export function armAutoSleep(): void {
     state.timer.unref?.();
     if (state.running) return;
     state.running = true;
-    sweepAutoSleep().catch((e) => console.warn('[autoSleep] sweep failed:', e))
+    sweepFinishedSubSessions().catch((e) => console.warn('[sub-sessions] sweep failed:', e))
+      .then(() => sweepAutoSleep()).catch((e) => console.warn('[autoSleep] sweep failed:', e))
       .finally(() => { state.running = false; });
   };
   state.timer = setTimeout(tick, FIRST_SWEEP_MS);

@@ -25,11 +25,41 @@ export function autoSleepLabel(hours: number): string {
   return hours === 0 ? 'off' : hours % 24 === 0 && hours > 24 ? `${hours / 24} d` : `${hours} h`;
 }
 
-type DozingLike = { status: string; liveStatus?: string | null; autoSleptAt?: number | null };
+/** Same for a finished sub-session the user never wrote in: hours before it
+ *  sleeps out of sight (its parent's next message wakes it), then hours before
+ *  it is DELETED. '0' = off. */
+export const SUB_SLEEP_SETTING = 'sessions.sub_sleep_hours';
+export const SUB_SLEEP_DEFAULT_HOURS = 1;
+export const SUB_SLEEP_HOURS = [0, 1, 3, 12] as const;
+export const SUB_DELETE_SETTING = 'sessions.sub_delete_hours';
+export const SUB_DELETE_DEFAULT_HOURS = 24;
+export const SUB_DELETE_HOURS = [0, 12, 24, 72] as const;
+
+const isChoice = (choices: readonly number[], raw: string) => /^\d+$/.test(raw) && choices.includes(Number(raw));
+export const isSubSleepHours = (raw: string): boolean => isChoice(SUB_SLEEP_HOURS, raw);
+export const isSubDeleteHours = (raw: string): boolean => isChoice(SUB_DELETE_HOURS, raw);
+
+export function subSleepHours(raw: string | null | undefined): number {
+  return raw != null && isSubSleepHours(raw) ? Number(raw) : SUB_SLEEP_DEFAULT_HOURS;
+}
+export function subDeleteHours(raw: string | null | undefined): number {
+  return raw != null && isSubDeleteHours(raw) ? Number(raw) : SUB_DELETE_DEFAULT_HOURS;
+}
+
+type DozingLike = {
+  status: string; liveStatus?: string | null; autoSleptAt?: number | null;
+  parentSessionId?: string | null; firstUserMessage?: string | null;
+};
 
 /** Asleep because the hub put it to sleep, not by hand. */
 export function isDozing(s: DozingLike): boolean {
   return (s.liveStatus ?? s.status) === 'sleeping' && s.autoSleptAt != null;
+}
+
+/** A finished sub-session the hub put to sleep: out of the normal view, with
+ *  the paused ones. One the user wrote in stays in sight, dozing. */
+export function isRetiredSubSession(s: DozingLike): boolean {
+  return isDozing(s) && s.parentSessionId != null && !s.firstUserMessage;
 }
 
 export type AutoSleepFacts = {
@@ -68,6 +98,24 @@ export function autoSleepBlocker(f: AutoSleepFacts, now: number, idleMs: number)
   if (f.scheduledResume) return 'scheduled-resume';
   if (f.backgroundWork()) return 'background';
   return null;
+}
+
+export type SubDeleteFacts = AutoSleepFacts & {
+  /** Asleep by auto-sleep: idle all the same. A pause by hand is not. */
+  dozing: boolean;
+  /** It still has sub-sessions of its own: they go first. */
+  hasChildren: boolean;
+  /** The user typed in it: theirs now, no longer its parent's errand. */
+  userWrote: () => boolean;
+};
+
+/** Why this sub-session must be kept, or null: its answer is with its parent,
+ *  nobody uses it, it may be deleted (§14.137). */
+export function subDeleteBlocker(f: SubDeleteFacts, now: number, idleMs: number): string | null {
+  if (f.hasChildren) return 'children';
+  const blocker = autoSleepBlocker(f.dozing ? { ...f, status: 'active' } : f, now, idleMs);
+  if (blocker) return blocker;
+  return f.userWrote() ? 'user' : null;
 }
 
 /** A CLI task that would still fire if the CLI kept running. */
