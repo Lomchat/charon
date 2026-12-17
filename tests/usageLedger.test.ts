@@ -152,6 +152,9 @@ describe('the ledger', () => {
     expect(last.cost).toBeCloseTo(6, 5);
     const range = resolveRange(d, { ...INITIAL, period: 'current', filters: { account: 'X' } });
     expect(totalsOf(d, { account: 'X' }, range.from, range.to).cost).toBeCloseTo(6, 5);
+    // …and one that ends at the reset, what the window before it does.
+    const before = windowsOf(d, 'X')!.at(-2)!;
+    expect(totalsOf(d, { account: 'X' }, before.start * 1000, before.end * 1000).cost).toBeCloseTo(before.cost, 5);
   });
 
   it('a deleted session keeps its use and its name; a price learnt later applies to the past', async () => {

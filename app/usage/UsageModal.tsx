@@ -195,7 +195,14 @@ export default function UsageModal({ target, onClose, onOpenSession }: { target:
                 onMetric={(metric) => { if (metric !== st.metric) go({ metric: metricOf(metric).id }); }} onBy={(by) => go({ by })} onPick={(key) => drill(st.by, key)}
                 onZoom={(from, to) => go({ period: null, from, to: to >= nowOf(d) ? null : to })}
                 onGrab={() => go({})}
-                onSlide={(from, to) => go({ period: null, from, to: to >= nowOf(d) ? null : to }, true)}
+                onSlide={(from, to) => {
+                  // From the account's last reset up to now: that IS its current window.
+                  const cycle = range.cycle && currentWindow(windowsOf(d, range.cycle)!);
+                  const open = to >= nowOf(d);
+                  go(cycle && open && Math.abs(cycle.start * 1000 - from) < 1000
+                    ? { period: 'current', last: range.period && range.period !== 'current' ? range.period : st.last }
+                    : { period: null, from, to: open ? null : to }, true);
+                }}
                 onWindow={(id, win) => go({ view: 'limits', filters: { ...st.filters, account: id }, win })} onOpenSession={open} />
             )}
             {st.view === 'habits' && (

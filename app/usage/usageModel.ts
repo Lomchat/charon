@@ -34,7 +34,7 @@ export const OUTSIDE = ' outside';
 
 // ── Indexes, once per dataset ────────────────────────────────────────────────
 
-type Index = { roots: Int32Array; fineActivity: UsageStats['activity'] };
+type Index = { roots: Int32Array; fineActivity: UsageStats['activity']; resets: Set<number> };
 const indexes = new WeakMap<UsageStats, Index>();
 function indexOf(d: UsageStats): Index {
   let x = indexes.get(d);
@@ -51,7 +51,8 @@ function indexOf(d: UsageStats): Index {
     const b = best.get(k);
     if (!b || r[9] > b[9]) best.set(k, r);
   }
-  x = { roots, fineActivity: [...best.values()].map((r) => [r[0], r[1], r[2], r[3], 1]) };
+  const resets = new Set(Object.values(d.windows).flatMap((list) => list.flatMap((w) => [Math.round(w.start), Math.round(w.end)])));
+  x = { roots, resets, fineActivity: [...best.values()].map((r) => [r[0], r[1], r[2], r[3], 1]) };
   indexes.set(d, x);
   return x;
 }
@@ -116,7 +117,10 @@ function eachRow(d: UsageStats, f: Filters, from: number, to: number,
   row: (t: number, r: UsageRow) => void, active?: (t: number, a: UsageStats['activity'][number]) => void): void {
   const fine = isFine(d, from, to);
   const unit = fine ? FINE_MS : HOUR_MS;
-  const a = Math.floor(from / unit); const b = Math.ceil(to / unit);
+  const a = Math.floor(from / unit);
+  // The bucket a reset falls in holds what came AFTER it (dataset.ts): a range
+  // that ends at the reset stops before.
+  const b = indexOf(d).resets.has(Math.round(to / 1000)) ? Math.floor(to / unit) : Math.ceil(to / unit);
   for (const r of fine ? d.fine : d.hours) {
     if (r[0] < a) continue;
     if (r[0] >= b) break;
@@ -236,25 +240,82 @@ export function seriesOf(d: UsageStats, f: Filters, from: number, to: number, by
   };
 }
 
-/** The whole history by day, for the strip under the chart. */
-export function dailyTotals(d: UsageStats, f: Filters, metric: Metric): { start: number; days: Float64Array } {
-  const now = nowOf(d); const z = tzOffset(now);
-  const d0 = Math.floor((startOf(d) + z) / DAY_MS);
-  const n = Math.max(1, Math.ceil((now + z) / DAY_MS) - d0);
-  const days = new Float64Array(n);
-  const at = (hour: number) => Math.min(n - 1, Math.max(0, Math.floor((hour * HOUR_MS + z) / DAY_MS) - d0));
-  if (metric === 'time') { for (const r of d.activity) if (passes(d, f, r[1], r[2], r[3])) days[at(r[0])]! += r[4]; }
-  else {
-    const sets = new Map<number, Set<number>>();
-    for (const r of d.hours) {
-      if (!passes(d, f, r[1], r[2], r[3])) continue;
-      const i = at(r[0]);
-      if (metric === 'sessions') { const s = sets.get(i) ?? new Set(); s.add(rootOf(d, r[1])); sets.set(i, s); }
-      else days[i]! += metric === 'cost' ? rowCost(r) : rowTokens(r);
+// ── The strip under the chart ────────────────────────────────────────────────
+
+export type Extent = { from: number; to: number };
+/** The strip shows this many times the period: the zone keeps its size on
+ *  screen, five hours or a month. */
+const STRIP_RATIO = 5;
+/** The stretch of history the strip shows around a period. */
+export function stripExtent(d: UsageStats, r: Extent): Extent {
+  const first = startOf(d); const now = nowOf(d);
+  const length = Math.min(now - first, (r.to - r.from) * STRIP_RATIO);
+  const from = Math.max(first, Math.min(now - length, (r.from + r.to - length) / 2));
+  return { from, to: from + length };
+}
+/** Does a stretch still frame the period well (after a drag)? */
+export function stripFits(d: UsageStats, view: Extent, r: Extent): boolean {
+  const length = view.to - view.from;
+  const share = (r.to - r.from) / length;
+  const margin = length * 0.02;
+  return share > 0.1 && share < 0.5 && (r.from > view.from + margin || view.from <= startOf(d)) && (r.to < view.to - margin || view.to >= nowOf(d) - margin);
+}
+
+/** What was used over a stretch, in up to 200 bars. */
+export function stripBars(d: UsageStats, f: Filters, metric: Metric, view: Extent): { t0: number; step: number; bars: Float64Array } {
+  const length = view.to - view.from;
+  const fine = isFine(d, view.from, view.to);
+  const step = STEPS.find((s) => (fine || s >= HOUR_MS) && length / s <= 200) ?? STEPS[STEPS.length - 1]!;
+  const z = step >= 2 * HOUR_MS ? tzOffset(view.to) : 0;
+  const t0 = Math.floor((view.from + z) / step) * step - z;
+  const bars = new Float64Array(Math.max(1, Math.ceil((view.to - t0) / step)));
+  const at = (t: number) => Math.min(bars.length - 1, Math.max(0, Math.floor((t - t0) / step)));
+  const sets = new Map<number, Set<number>>();
+  eachRow(d, f, view.from, view.to, (t, r) => {
+    if (metric === 'cost') bars[at(t)]! += rowCost(r);
+    else if (metric === 'tokens') bars[at(t)]! += rowTokens(r);
+    else if (metric === 'sessions') { const s = sets.get(at(t)) ?? new Set(); s.add(rootOf(d, r[1])); sets.set(at(t), s); }
+  }, (t, r) => { if (metric === 'time') bars[at(t)]! += r[4]; });
+  for (const [i, s] of sets) bars[i] = s.size;
+  return { t0, step, bars };
+}
+
+export type ResetMoment = { t: number; account: string; kind: Exclude<ResetKind, null> };
+/** When the limits in view were reset, oldest first: what the zone's edges hold on to. */
+export function resetMoments(d: UsageStats, f: Filters, view: Extent): ResetMoment[] {
+  return laneAccounts(d, f, view.from, view.to).flatMap((account) => windowsOf(d, account)!.flatMap((w) => {
+    const kind = resetKind(w);
+    return kind && w.end * 1000 >= view.from && w.end * 1000 <= view.to ? [{ t: w.end * 1000, account, kind }] : [];
+  })).sort((a, b) => a.t - b.t);
+}
+export function nearestReset(resets: ResetMoment[], t: number, reach: number): ResetMoment | null {
+  let best: ResetMoment | null = null;
+  for (const r of resets) if (Math.abs(r.t - t) <= reach && (!best || Math.abs(r.t - t) < Math.abs(best.t - t))) best = r;
+  return best;
+}
+
+/** The shortest period that still shows something: buckets are an hour wide
+ *  past the last days. */
+export const leastSpan = (d: UsageStats, from: number) => (from >= d.fineFrom * FINE_MS ? HOUR_MS / 2 : 6 * HOUR_MS);
+
+const LABEL_STEPS = [1, 3, 6, 12, 24, 48, 168, 336].map((h) => h * HOUR_MS);
+/** Dates along a stretch, at least `room` apart (ms). */
+export function stripLabels(view: Extent, room: number): Array<[t: number, text: string]> {
+  const out: Array<[number, string]> = [];
+  const step = LABEL_STEPS.find((s) => s >= room);
+  if (!step) {
+    const every = [1, 2, 3, 6].find((n) => n * 30 * DAY_MS >= room) ?? 12;
+    const c = new Date(view.from); c.setDate(1); c.setHours(0, 0, 0, 0);
+    for (c.setMonth(c.getMonth() + 1); +c < view.to; c.setMonth(c.getMonth() + 1)) {
+      if (c.getMonth() % every === 0) out.push([+c, `${month(+c)}${c.getMonth() === 0 ? ` ${c.getFullYear()}` : ''}`]);
     }
-    for (const [i, s] of sets) days[i] = s.size;
+    return out;
   }
-  return { start: d0 * DAY_MS - z, days };
+  const z = tzOffset(view.to);
+  for (let t = Math.ceil((view.from + z) / step) * step - z; t < view.to; t += step) {
+    out.push([t, step >= DAY_MS ? day(t) : (t + z) % DAY_MS === 0 ? weekday(t) : time(t)]);
+  }
+  return out;
 }
 
 /** Hours of the day by day (up to two weeks), else by weekday. */
