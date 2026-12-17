@@ -121,6 +121,7 @@ export const FRAME_CLASS: Record<KnownFrameType, FrameClass> = {
 
   // ── FOCUSED: the transcript of the session a connection is watching ──────
   assistant_text: FOCUSED,
+  assistant_preview: FOCUSED,
   thinking: FOCUSED,
   thinking_flushed: FOCUSED,
   thinking_reopened: FOCUSED,

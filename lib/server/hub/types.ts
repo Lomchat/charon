@@ -26,6 +26,10 @@ export type BridgeEvent =
   | { type: 'ready' }
   | { type: 'session_id'; id: string }
   | { type: 'assistant_text'; delta: string; replay?: boolean }
+  // Live, never persisted: the text block a Claude session is generating
+  // (`clear`: drop it). Any `assistant_text` replaces it.
+  | { type: 'assistant_preview'; delta: string; offset: number }
+  | { type: 'assistant_preview'; clear: true }
   // `rowId` (sync refonte I15): the DB row the hub persisted for this frame —
   // never `messageId`, which already means a PEER message id on
   // `external_message`/`peer_message_status`.

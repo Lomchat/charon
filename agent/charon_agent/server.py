@@ -249,7 +249,7 @@ def _peer_read_entries(events: list[dict[str, Any]]) -> list[str]:
 
 # Streamed or periodic: they say nothing new about a held target's state.
 _PEER_HOLD_QUIET_EVENTS = frozenset({
-    "assistant_text", "thinking", "usage", "generation_progress", "tool_progress",
+    "assistant_text", "assistant_preview", "thinking", "usage", "generation_progress", "tool_progress",
     "edit_progress", "plan_progress", "bg_task_progress", "codex_signal",
     "rate_limit", "endpoint_usage", "tool_activity", "prompt_suggestion",
 })
@@ -1331,6 +1331,9 @@ class Server:
         # shell_exit STAYS durable (a reconnect must learn the shell is dead).
         transient = event_name in (
             "shell_idle", "shell_status", "usage", "bg_task_progress", "generation_progress",
+            # The live text of a Claude block: its AssistantMessage's
+            # `assistant_text` is the durable copy.
+            "assistant_preview",
             "tool_progress", "edit_progress", "plan_progress",
             "codex_signal", "peer_spawn_request", "peer_kill_request", "peer_schedule_request", "compacting",
             # Which runtime a session runs in: hello re-states it on connect.

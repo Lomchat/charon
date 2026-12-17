@@ -55,6 +55,9 @@ export const SETTINGS_WRITE_ALLOWLIST = [
   'codex.default_service_tier',
   // 'false' = no recap under each finished turn (§14.122); default on.
   'claude.auto_recap',
+  // 'false' = Claude's answer is not previewed as it is written (the hub
+  // drops `assistant_preview`); each block appears once complete. Default on.
+  'claude.live_text',
   // 'false' = no grey next-prompt suggestion in the composer (§14.138).
   'claude.prompt_suggestions',
   'codex.prompt_suggestions',

@@ -918,7 +918,8 @@ export function useSessionStream(
   return useMemo(() => ({
     sessionMeta: state.session,
     messages: state.messages,
-    currentAssistant: state.buf.assistant,
+    // The open buffer, then the block a Claude session is previewing.
+    currentAssistant: state.buf.assistant + (state.buf.preview ?? ''),
     streamingInto: state.buf.streamingInto,
     status, compacting: state.compacting && status === 'thinking', held: state.held, waiting: state.waiting, pending, runtimeOutdated: state.runtimeOutdated, runtimeVersions: state.runtimeVersions, permissionMode,
     liveActivity: status === 'thinking' ? state.activity : null,

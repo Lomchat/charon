@@ -141,6 +141,8 @@ const DEFAULTS = {
   'claude.default_fast_mode': '',
   // 'false' = no recap under each finished turn (§14.122); '' = on.
   'claude.auto_recap': '',
+  // 'false' = no live text preview, each block appears once complete; '' = on.
+  'claude.live_text': '',
   // 'false' = no next-prompt suggestion in the composer (§14.138); '' = on.
   // Claude applies a change at each session's next start; Codex at once.
   'claude.prompt_suggestions': '',

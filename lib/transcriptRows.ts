@@ -139,6 +139,7 @@ export const FRAME_SNAPSHOT_CLASS: Record<KnownFrameType, SnapshotClass> = {
   bg_task_progress: 'live',
   usage: 'live',
   generation_progress: 'live',
+  assistant_preview: 'live',
   rate_limit: 'live',
   tool_activity: 'live',
   session_token_usage: 'live',

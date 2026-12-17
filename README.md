@@ -49,6 +49,8 @@ Works on macOS 13.5+, Windows 10 2004+, and Linux with glibc 2.33+ (Ubuntu
 
 - **They keep going.** Close the tab, lose the network, restart Charon: the
   session runs on, and the page replays what it missed.
+- **Read as it writes.** Claude's answer appears word by word, like Codex's;
+  **Settings → Claude → Live text** shows each paragraph whole instead.
 - **Sign in once.** An account works on every machine. Keep several per
   provider, watch their quotas, move a session from one to another.
 - **Approve from anywhere.** Commands, edits and questions arrive as cards, with

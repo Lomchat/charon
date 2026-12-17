@@ -2216,6 +2216,18 @@ export class SessionStream {
         // (§14.117). Hub memory, re-stated by every hello.
         if (!this.isReplaying) noteSessionRuntime(this.vpsId, this.id, ev.outdated === true, ev.versions);
         break;
+      case 'assistant_preview':
+        // Display only: no row, no buffer — the AssistantMessage's
+        // `assistant_text` carries the text (a broadcast flushes the pending
+        // one first, so frames keep their order).
+        if (this.isReplaying) break;
+        if (ev.clear === true) this._broadcast({ type: 'assistant_preview', clear: true });
+        // Settings → Claude → Live text off: each block appears once complete.
+        else if (getSetting('claude.live_text') === 'false') break;
+        else if (typeof ev.delta === 'string' && ev.delta && Number.isInteger(ev.offset) && (ev.offset as number) >= 0) {
+          this._broadcast({ type: 'assistant_preview', delta: ev.delta, offset: ev.offset as number });
+        }
+        break;
       case 'generation_progress':
         if (!this.isReplaying && Number.isFinite(ev.characters) && ev.characters >= 0) {
           this._broadcast({ type: 'generation_progress', characters: ev.characters });

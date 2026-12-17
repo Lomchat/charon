@@ -12,7 +12,7 @@ import {
 // `_Missing` non-never and the assignment fails tsc); the runtime check then
 // pins FRAME_CLASS to exactly this list (no stray key).
 const ALL_TYPES = [
-  'ready', 'session_id', 'assistant_text', 'structured_output', 'thinking', 'generation_progress',
+  'ready', 'session_id', 'assistant_text', 'assistant_preview', 'structured_output', 'thinking', 'generation_progress',
   'tool_use', 'tool_result', 'tool_progress', 'edit_progress', 'plan_progress', 'plan_update',
   'tool_activity', 'permission_request', 'user_question', 'exit_plan_request', 'interaction_resolved',
   'prefill_input', 'reconnecting', 'edit_snapshot', 'mode_changed', 'model_changed', 'effort_changed',
