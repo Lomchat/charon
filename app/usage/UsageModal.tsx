@@ -9,6 +9,7 @@ import {
 import { AccountMark, Icon, Mark, nameOf, Seg } from './usageParts';
 import UsageOverview, { rangeLabel } from './UsageOverview';
 import UsageHabits from './UsageHabits';
+import UsageRangePicker from './UsageRangePicker';
 import { LimitDetail, LimitsAll, windowTitle } from './UsageLimits';
 import UsageTip, { hideTip } from './UsageTip';
 import type { UsageTarget } from './usageModalStore';
@@ -106,6 +107,16 @@ export default function UsageModal({ target, onClose, onOpenSession }: { target:
   const index = windows ? Math.min(st.win ?? windows.length - 1, windows.length - 1) : 0;
   const range = d ? resolveRange(d, st) : null;
 
+  /** A period chosen by hand: dragged, or on the calendar. */
+  const setRange = (from: number, to: number, sliding = false) => {
+    if (!d || !range) return;
+    // From the account's last reset up to now: that IS its current window.
+    const cycle = range.cycle && currentWindow(windowsOf(d, range.cycle)!);
+    const untilNow = to >= nowOf(d);
+    go(cycle && untilNow && Math.abs(cycle.start * 1000 - from) < 1000
+      ? { period: 'current', last: range.period && range.period !== 'current' ? range.period : st.last }
+      : { period: null, from, to: untilNow ? null : to }, sliding);
+  };
   const pickAccount = (id: string | null) => {
     const filters = limits ? {} : { ...st.filters };
     if (!id || filters.account === id) delete filters.account; else filters.account = id;
@@ -184,7 +195,7 @@ export default function UsageModal({ target, onClose, onOpenSession }: { target:
               <span className="us-sp" />
               {!!d.reading && <span className="us-reading"><IconArrowCounterclockwise />Reading the history…</span>}
               {!limits && <>
-                <span className="us-span">{rangeLabel(d, range)}</span>
+                <UsageRangePicker d={d} range={range} label={rangeLabel(d, range)} filters={st.filters} metric={st.metric} onRange={(from, to) => setRange(from, to)} />
                 <Seg label="Period" value={range.period} options={range.cycle ? [{ id: 'current' as Period, label: 'Current' }, ...PERIODS] : PERIODS}
                   onPick={(id) => go(id === 'current' ? { period: id, last: range.period && range.period !== 'current' ? range.period : st.last } : { period: id })} />
               </>}
@@ -195,14 +206,7 @@ export default function UsageModal({ target, onClose, onOpenSession }: { target:
                 onMetric={(metric) => { if (metric !== st.metric) go({ metric: metricOf(metric).id }); }} onBy={(by) => go({ by })} onPick={(key) => drill(st.by, key)}
                 onZoom={(from, to) => go({ period: null, from, to: to >= nowOf(d) ? null : to })}
                 onGrab={() => go({})}
-                onSlide={(from, to) => {
-                  // From the account's last reset up to now: that IS its current window.
-                  const cycle = range.cycle && currentWindow(windowsOf(d, range.cycle)!);
-                  const open = to >= nowOf(d);
-                  go(cycle && open && Math.abs(cycle.start * 1000 - from) < 1000
-                    ? { period: 'current', last: range.period && range.period !== 'current' ? range.period : st.last }
-                    : { period: null, from, to: open ? null : to }, true);
-                }}
+                onSlide={(from, to) => setRange(from, to, true)}
                 onWindow={(id, win) => go({ view: 'limits', filters: { ...st.filters, account: id }, win })} onOpenSession={open} />
             )}
             {st.view === 'habits' && (

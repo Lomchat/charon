@@ -280,6 +280,21 @@ export function stripBars(d: UsageStats, f: Filters, metric: Metric, view: Exten
   return { t0, step, bars };
 }
 
+/** What was used each day of a stretch, by the day's local midnight. */
+export function dayUse(d: UsageStats, f: Filters, metric: Metric, view: Extent): Map<number, number> {
+  const out = new Map<number, number>();
+  const sets = new Map<number, Set<number>>();
+  const dayOf = (t: number) => { const z = tzOffset(t); return Math.floor((t + z) / DAY_MS) * DAY_MS - z; };
+  const add = (t: number, v: number) => { const k = dayOf(t); out.set(k, (out.get(k) ?? 0) + v); };
+  eachRow(d, f, view.from, view.to, (t, r) => {
+    if (metric === 'cost') add(t, rowCost(r));
+    else if (metric === 'tokens') add(t, rowTokens(r));
+    else if (metric === 'sessions') { const k = dayOf(t); const s = sets.get(k) ?? new Set(); s.add(rootOf(d, r[1])); sets.set(k, s); }
+  }, (t, r) => { if (metric === 'time') add(t, r[4] * 5); });
+  for (const [k, s] of sets) out.set(k, s.size);
+  return out;
+}
+
 export type ResetMoment = { t: number; account: string; kind: Exclude<ResetKind, null> };
 /** When the limits in view were reset, oldest first: what the zone's edges hold on to. */
 export function resetMoments(d: UsageStats, f: Filters, view: Extent): ResetMoment[] {
@@ -462,6 +477,7 @@ export const weekdayTime = fmt({ weekday: 'short', hour: '2-digit', minute: '2-d
 export const weekdayName = fmt({ weekday: 'short' });
 export const month = fmt({ month: 'short' });
 export const dayNumber = fmt({ day: 'numeric' });
+export const monthYear = fmt({ month: 'long', year: 'numeric' });
 
 export function windowLabel(w: UsageWindow): string {
   const s = w.start * 1000; const e = w.end * 1000;

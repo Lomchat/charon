@@ -544,8 +544,14 @@ export default function UsageOverview({ d, range, filters, metric, by, live, chi
 }
 
 export const rangeLabel = (d: UsageStats, r: Range): string => {
+  const atMidnight = (t: number) => { const c = new Date(t); return !c.getHours() && !c.getMinutes(); };
+  const open = r.to >= nowOf(d);
+  // Midnight ends the day before: the 3rd to the 9th, not to the 10th.
+  const last = !open && atMidnight(r.to) ? r.to - 1 : r.to;
   const length = r.to - r.from;
-  const f = length <= 2 * DAY_MS ? (t: number) => `${day(t)} ${time(t)}` : length > 300 * DAY_MS ? dayYear : day;
-  return `${f(r.from)} – ${r.to >= nowOf(d) ? 'now' : f(r.to)}`;
+  const f = length > 300 * DAY_MS ? dayYear : day;
+  if (length > 2 * DAY_MS || (atMidnight(r.from) && last < r.to)) {
+    return open || f(r.from) !== f(last) ? `${f(r.from)} – ${open ? 'now' : f(last)}` : f(r.from);
+  }
+  return `${day(r.from)} ${time(r.from)} – ${open ? 'now' : `${day(last)} ${last < r.to ? '24:00' : time(r.to)}`}`;
 };
-
