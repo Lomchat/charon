@@ -33,6 +33,10 @@ const PRICES_NEW_MS = 60_000;
 const PRICES_MAX_BYTES = 48 * 1024 * 1024;
 /** The worker holds the ledger in memory: let go after a while unused. */
 const WORKER_IDLE_MS = 15 * 60_000;
+/** The view opens on an answer up to this old, then asks for what changed. */
+const READY_MS = 10 * 60_000;
+/** An answer is kept ready for a view opened in the last two weeks. */
+const OPENED_MS = 14 * 24 * 3_600_000;
 
 type Answer = { id: number; rev?: string; body?: Uint8Array; prices?: Array<[string, ModelPrice | null]>; error?: string };
 type Job = UsageJob extends infer J ? J extends { id: number } ? Omit<J, 'id'> : never : never;
@@ -41,13 +45,15 @@ type State = {
   worker: Worker | null; next: number; pending: Map<number, { resolve: (a: Answer) => void; reject: (e: Error) => void }>;
   idle: ReturnType<typeof setTimeout> | null;
   timer: ReturnType<typeof setInterval> | null;
+  /** The last answer, as sent. */
+  ready: { rev: string; body: Uint8Array; at: number } | null;
   /** Per connected client: an update replaces it, so "unsupported" is forgotten. */
   scans: WeakMap<AgentClient, MachineScan>; unsupported: WeakSet<AgentClient>;
   pass: Promise<void> | null; passAt: number; pricesRunning: Promise<void> | null; pricesTriedAt: number; pricesAsked: Set<string>;
 };
 const g = globalThis as typeof globalThis & { __charonUsage?: State };
 const state = (): State => g.__charonUsage ??= {
-  worker: null, next: 1, pending: new Map(), idle: null, timer: null, scans: new WeakMap(), unsupported: new WeakSet(),
+  worker: null, next: 1, pending: new Map(), idle: null, timer: null, ready: null, scans: new WeakMap(), unsupported: new WeakSet(),
   pass: null, passAt: 0, pricesRunning: null, pricesTriedAt: 0, pricesAsked: new Set(),
 };
 
@@ -104,15 +110,32 @@ function datasetAccounts(): DatasetAccount[] {
   });
 }
 
-/** The dataset, gzipped JSON (`UsageStats`); `body` null = the browser's own
- *  (`have`) is still right. Also asks the machines for what is new. */
-export async function usageStats(have: string | null): Promise<{ rev: string; body: Uint8Array | null }> {
-  requestUsageScan();
+async function build(have: string | null): Promise<Uint8Array | null> {
   syncUsageSessions();
   const st = state();
   const reading = listAgentClients().filter((c) => c.status === 'connected' && st.scans.get(c)?.first).length;
-  const a = await ask({ kind: 'stats', accounts: datasetAccounts(), now: Date.now(), have: reading ? null : have, reading });
-  return { rev: a.rev!, body: a.body ?? null };
+  const now = Date.now();
+  const a = await ask({ kind: 'stats', accounts: datasetAccounts(), now, have: reading ? null : have, reading });
+  if (a.body) st.ready = { rev: a.rev!, body: a.body, at: now };
+  else if (st.ready?.rev === a.rev) st.ready!.at = now;
+  return a.body ?? null;
+}
+
+/** The dataset, gzipped JSON (`UsageStats`); null = the browser's own (`have`)
+ *  is still right. With none, the answer that is ready goes at once: the
+ *  browser asks again with its `rev`. Also asks the machines for what is new. */
+export async function usageStats(have: string | null): Promise<Uint8Array | null> {
+  requestUsageScan();
+  if (Date.now() - Number(getSetting('usage.opened_at') || 0) > 24 * 3_600_000) setSetting('usage.opened_at', String(Date.now()));
+  const { ready } = state();
+  if (!have && ready && Date.now() - ready.at < READY_MS) return ready.body;
+  return build(have);
+}
+
+/** Keeps the next opening instant, on a hub where the view is used. */
+async function prepareView(): Promise<void> {
+  if (Date.now() - Number(getSetting('usage.opened_at') || 0) > OPENED_MS) return;
+  await build(state().ready?.rev ?? null).catch((e) => console.warn(`[usage] view not ready: ${(e as Error)?.message ?? e}`));
 }
 
 // ── The machines ─────────────────────────────────────────────────────────────
@@ -165,8 +188,9 @@ export function requestUsageScan(): void {
 export function armUsageLedger(): void {
   const st = state();
   if (st.timer || process.env.CHARON_DISABLE_AUTOCONNECT === '1') return;
-  st.timer = setInterval(requestUsageScan, SCAN_EVERY_MS);
+  st.timer = setInterval(() => { requestUsageScan(); void Promise.resolve(state().pass).then(prepareView); }, SCAN_EVERY_MS);
   st.timer.unref();
+  setTimeout(() => { void prepareView(); }, 2000).unref();
   const t = setTimeout(() => {
     if (!getSetting('usage.hub_turns_done')) { backfillHubTurns(); setSetting('usage.hub_turns_done', '1'); }
     requestUsageScan();

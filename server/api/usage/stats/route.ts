@@ -7,7 +7,7 @@ export async function GET(req: Request) {
   const s = await requireApiSession();
   if (s instanceof Response) return s;
   try {
-    const { body } = await usageStats(new URL(req.url).searchParams.get('have'));
+    const body = await usageStats(new URL(req.url).searchParams.get('have'));
     if (!body) return new Response(null, { status: 204 });
     return new Response(new Uint8Array(body), { headers: { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip', 'Cache-Control': 'no-store' } });
   } catch (e) {

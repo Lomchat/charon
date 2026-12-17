@@ -296,6 +296,8 @@ const DEFAULTS = {
   'usage.snapshots': '',
   // The public price list behind the Usage view (usage/service.ts): last read, ms.
   'usage.prices_at': '',
+  // When the Usage view was last opened (ms, to the day): its answer is kept ready.
+  'usage.opened_at': '',
   'usage.hub_turns_done': '',
   // Account ids (comma-separated) that own the requests whose transcript names
   // no login; without one they show as "Other login".

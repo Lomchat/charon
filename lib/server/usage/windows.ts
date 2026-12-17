@@ -135,9 +135,11 @@ export function shareWindow(w: Window, requests: Request[], rate: number, comple
     estimated = Math.min(100, top.pct + tail / k) - top.pct;
     if (estimated > 0.4) steps.push({ ts: w.end, pct: top.pct + estimated }); else estimated = 0;
   }
-  const shares = new Map<string, Share>();
+  const shares = new Map<number, Share>();
+  const h0 = Math.floor(w.start / H);
   const add = (hour: number, session: number, model: number, pct: number, cost: number) => {
-    const key = `${hour}|${session}|${model}`;
+    // One number: a window is a week of hours, -1 = elsewhere.
+    const key = ((hour - h0) * 2 ** 24 + session + 1) * 2 ** 20 + model + 1;
     const s = shares.get(key);
     if (s) { s.pct += pct; s.cost += cost; } else shares.set(key, { hour, session, model, pct, cost });
   };

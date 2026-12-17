@@ -1,5 +1,6 @@
 'use client';
 import { useSyncExternalStore } from 'react';
+import { preloadUsage } from './usageData';
 import type { View } from './usageModel';
 
 // Where the Usage modal opens (§14.141). Any surface opens it (the header, an
@@ -13,7 +14,7 @@ function publish(next: UsageTarget | null): void {
   target = next;
   for (const l of listeners) l();
 }
-export function openUsage(view: View = 'overview', accountId: string | null = null): void { publish({ view, accountId }); }
+export function openUsage(view: View = 'overview', accountId: string | null = null): void { preloadUsage(); publish({ view, accountId }); }
 export function closeUsage(): void { publish(null); }
 
 function subscribe(listener: () => void): () => void {

@@ -24,6 +24,8 @@ type LedgerRow = {
   seq: number; ts: number; session: number; model: number; owner: number | null; sub: number; fast: number;
   input: number; output: number; cache_read: number; cache_write_5m: number; cache_write_1h: number; miss: number; usd: number | null;
 };
+/** Rows read per statement: far fewer crossings than one at a time. */
+const PAGE = 5000;
 const COLUMNS = 'seq, ts, session, model, owner, sub, fast, input, output, cache_read, cache_write_5m, cache_write_1h, miss, usd';
 
 /** A custom endpoint's models do not eat a login's limit. */
@@ -51,6 +53,14 @@ export function readTitle(raw: string): { title: string; from: string | null } {
   return { title: text.replace(/[*#`_]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 80), from: peer?.[1] ?? null };
 }
 
+/** What a request is counted under: ledger ids, `owner` 0 = none named. */
+type Who = { session: number; model: number; owner: number; sub: number };
+/** Buckets by time index and `Who` (its index): one number, so a request costs no string. */
+const WHO_MAX = 2 ** 24;
+const keyOf = (t: number, who: number) => t * WHO_MAX + who;
+const timeOfKey = (key: number) => Math.floor(key / WHO_MAX);
+const whoOfKey = (key: number) => key % WHO_MAX;
+
 /** Growable typed column. */
 class Column<T extends Float64Array | Int32Array> {
   data: T;
@@ -66,14 +76,15 @@ export class UsageLedger {
   private n = 0;
   private ts = new Column((n) => new Float64Array(n));
   private cost = new Column((n) => new Float64Array(n));
-  private session = new Column((n) => new Int32Array(n));
-  private model = new Column((n) => new Int32Array(n));
+  private who = new Column((n) => new Int32Array(n));
+  private whos: Who[] = [];
+  private whoAt = new Map<string, number>();
   /** Request indexes of each owner (0 = none), by time. */
   private byOwner = new Map<number, { idx: number[]; sorted: boolean }>();
-  private hours = new Map<string, Bucket>();
-  private fine = new Map<string, Bucket>();
+  private hours = new Map<number, Bucket>();
+  private fine = new Map<number, Bucket>();
   private slices = new Set<number>();
-  private activity = new Map<string, number>();
+  private activity = new Map<number, number>();
   private prices = new Map<number, Array<{ since: number; price: ModelPrice }>>();
   private priceRev = '';
   private names = new Map<number, string>();
@@ -91,6 +102,7 @@ export class UsageLedger {
 
   private reset(): void {
     this.lastSeq = 0; this.n = 0;
+    this.whos = []; this.whoAt.clear();
     this.byOwner.clear(); this.hours.clear(); this.fine.clear(); this.slices.clear(); this.activity.clear();
   }
 
@@ -126,50 +138,67 @@ export class UsageLedger {
   private static tail(r: LedgerRow, c: RequestCost): Bucket {
     return [r.input, r.output, r.cache_read, r.cache_write_5m + r.cache_write_1h, 1, c.input, c.output, c.read, c.write, c.noCache, c.miss, r.miss > 0 ? 1 : 0];
   }
-  private static add(map: Map<string, Bucket>, key: string, v: Bucket, sign = 1): void {
+  private static add<K>(map: Map<K, Bucket>, key: K, v: Bucket): void {
     const b = map.get(key);
-    if (!b) { map.set(key, sign === 1 ? [...v] : v.map((x) => -x)); return; }
-    for (let i = 0; i < v.length; i++) b[i]! += sign * v[i]!;
+    if (!b) { map.set(key, v.slice()); return; }
+    for (let i = 0; i < v.length; i++) b[i]! += v[i]!;
   }
-  private static key = (t: number, r: LedgerRow) => `${t}|${r.session}|${r.model}|${r.owner ?? 0}|${r.sub}`;
+  private whoIs(session: number, model: number, owner: number, sub: number): number {
+    const key = `${session}|${model}|${owner}|${sub}`;
+    let i = this.whoAt.get(key);
+    if (i == null) this.whoAt.set(key, i = this.whos.push({ session, model, owner, sub }) - 1);
+    return i;
+  }
 
   /** Reads what the ledger gained. */
   private load(fineFrom: number): void {
     this.loadPrices();
-    for (const raw of this.db.prepare(`SELECT ${COLUMNS} FROM usage_requests WHERE seq > ? ORDER BY seq`).iterate(this.lastSeq)) {
-      const r = raw as LedgerRow;
+    let who = -1; let opener = -1; let last: Who | undefined;
+    const page = this.db.prepare(`SELECT ${COLUMNS} FROM usage_requests WHERE seq > ? ORDER BY seq LIMIT ${PAGE}`);
+    for (let rows = page.all(this.lastSeq) as LedgerRow[]; rows.length; rows = page.all(this.lastSeq) as LedgerRow[]) for (const r of rows) {
       const c = this.costOf(r);
       const i = this.n++;
       this.lastSeq = r.seq;
-      this.ts.set(i, r.ts); this.cost.set(i, c.input + c.output + c.read + c.write);
-      this.session.set(i, r.session); this.model.set(i, r.model);
-      const own = this.byOwner.get(r.owner ?? 0) ?? { idx: [], sorted: true };
+      const owner = r.owner ?? 0;
+      // A transcript's requests follow one another: mostly the same as the last.
+      if (!last || last.session !== r.session || last.model !== r.model || last.owner !== owner || last.sub !== r.sub) {
+        who = this.whoIs(r.session, r.model, owner, r.sub);
+        opener = r.sub ? this.whoIs(r.session, r.model, owner, 0) : who;
+        last = this.whos[who];
+      }
+      this.ts.set(i, r.ts); this.cost.set(i, c.input + c.output + c.read + c.write); this.who.set(i, who);
+      let own = this.byOwner.get(owner);
+      if (!own) this.byOwner.set(owner, own = { idx: [], sorted: true });
       if (own.idx.length && this.ts.data[own.idx[own.idx.length - 1]!]! > r.ts) own.sorted = false;
       own.idx.push(i);
-      this.byOwner.set(r.owner ?? 0, own);
       const tail = UsageLedger.tail(r, c);
-      UsageLedger.add(this.hours, UsageLedger.key(Math.floor(r.ts / HOUR_MS), r), tail);
+      UsageLedger.add(this.hours, keyOf(Math.floor(r.ts / HOUR_MS), who), tail);
       const slice = Math.floor(r.ts / FINE_MS);
-      if (slice >= fineFrom) UsageLedger.add(this.fine, UsageLedger.key(slice, r), tail);
+      if (slice >= fineFrom) UsageLedger.add(this.fine, keyOf(slice, who), tail);
       // A 5-minute slice of a session counts once, for whoever opened it.
       const at = slice * 1e6 + r.session;
       if (!this.slices.has(at)) {
         this.slices.add(at);
-        const k = `${Math.floor(slice / 12)}|${r.session}|${r.model}|${r.owner ?? 0}`;
+        const k = keyOf(Math.floor(slice / 12), opener);
         this.activity.set(k, (this.activity.get(k) ?? 0) + 1);
       }
     }
-    for (const k of this.fine.keys()) if (Number(k.slice(0, k.indexOf('|'))) < fineFrom) this.fine.delete(k);
+    for (const k of this.fine.keys()) if (timeOfKey(k) < fineFrom) this.fine.delete(k);
   }
 
-  private ownersIndex(owners: number[]): Int32Array {
+  /** The owners' requests, by time. */
+  private ownersIndex(owners: number[]): ArrayLike<number> {
+    const ts = this.ts.data;
     for (const o of owners) {
       const own = this.byOwner.get(o);
-      if (own && !own.sorted) { own.idx.sort((a, b) => this.ts.data[a]! - this.ts.data[b]!); own.sorted = true; }
+      if (own && !own.sorted) { own.idx.sort((a, b) => ts[a]! - ts[b]!); own.sorted = true; }
     }
     const lists = owners.map((o) => this.byOwner.get(o)?.idx ?? []).filter((l) => l.length);
-    const all = Int32Array.from(lists.length === 1 ? lists[0]! : lists.flat());
-    return lists.length > 1 ? all.sort((a, b) => this.ts.data[a]! - this.ts.data[b]!) : all;
+    return lists.reduce((a, b) => {
+      const out = new Array<number>(a.length + b.length);
+      for (let i = 0, j = 0, n = 0; n < out.length; n++) out[n] = j >= b.length || (i < a.length && ts[a[i]!]! <= ts[b[j]!]!) ? a[i++]! : b[j++]!;
+      return out;
+    }, [] as number[]);
   }
 
   build(accounts: DatasetAccount[], now: number): UsageStats {
@@ -200,7 +229,7 @@ export class UsageLedger {
       || accounts.some((a) => a.provider === u.provider && !a.tag)).map((u) => u.id));
     const foreign = (owner: number, session: number) => owner > 0 && !ours.has(session) && !tagAt.has(this.names.get(owner) ?? '') && this.names.get(owner) !== 'endpoint';
     const used = new Set<number>();
-    for (const k of this.hours.keys()) { const [, s, , o] = k.split('|').map(Number) as [number, number, number, number, number]; if (!foreign(o, s)) used.add(s); }
+    for (const k of this.hours.keys()) { const w = this.whos[whoOfKey(k)]!; if (!foreign(w.owner, w.session)) used.add(w.session); }
     const push = (key: string | null, s: UsageStatsSession, parent: string | null): number => {
       const i = sessions.push(s) - 1;
       parents.push(parent);
@@ -273,14 +302,15 @@ export class UsageLedger {
       if (!readings.length) return;
       const resets = (db.prepare('SELECT ts FROM usage_resets WHERE owner = ?').all(owner) as Array<{ ts: number }>).map((r) => r.ts / 1000);
       const owners = unnamedOf(a.provider) === ai ? [owner, 0] : [owner];
-      const idx = this.ownersIndex(owners).filter((i) => {
-        const s = this.session.data[i]!;
-        return account(owner, s, this.model.data[i]!) === ai && providerOf(s) === a.provider;
-      });
+      const listed = this.ownersIndex(owners);
+      const mine = this.whos.map((w) => owners.includes(w.owner) && account(owner, w.session, w.model) === ai && providerOf(w.session) === a.provider);
+      const who = this.who.data;
+      const idx: number[] = [];
+      for (let n = 0; n < listed.length; n++) if (mine[who[listed[n]!]!]) idx.push(listed[n]!);
       const times = new Float64Array(idx.length);
       const total = new Float64Array(idx.length);
       let sum = 0;
-      idx.forEach((i, n) => { times[n] = this.ts.data[i]! / 1000; total[n] = sum += this.cost.data[i]!; });
+      for (let n = 0; n < idx.length; n++) { times[n] = this.ts.data[idx[n]!]! / 1000; total[n] = sum += this.cost.data[idx[n]!]!; }
       const after = (t: number) => { let lo = 0; let hi = times.length; while (lo < hi) { const m = (lo + hi) >> 1; if (times[m]! <= t) lo = m + 1; else hi = m; } return lo; };
       const spending: Spending = {
         upTo: (t) => { const n = after(t); return n ? total[n - 1]! : 0; },
@@ -291,7 +321,8 @@ export class UsageLedger {
       windows[ai] = built.map((w, wi) => {
         const requests: Request[] = [];
         for (let n = after(w.start); n < idx.length && times[n]! <= w.end; n++) {
-          requests.push({ ts: times[n]!, session: at.get(this.session.data[idx[n]!]!)!, model: this.model.data[idx[n]!]!, cost: this.cost.data[idx[n]!]! });
+          const w = this.whos[who[idx[n]!]!]!;
+          requests.push({ ts: times[n]!, session: at.get(w.session)!, model: w.model, cost: this.cost.data[idx[n]!]! });
         }
         const r = shareWindow(w, requests, rate, wi < built.length - 1);
         if ((w.start * 1000) % HOUR_MS) moved.push({ from: Math.floor(w.start / 3600) * HOUR_MS, until: w.start * 1000, account: ai });
@@ -313,30 +344,31 @@ export class UsageLedger {
       for (const raw of db.prepare(`SELECT ${COLUMNS} FROM usage_requests WHERE ts >= ? AND ts < ?`).all(m.from, m.until) as LedgerRow[]) {
         if (raw.seq > this.lastSeq || foreign(raw.owner ?? 0, raw.session) || account(raw.owner ?? 0, raw.session, raw.model) !== m.account) continue;
         const tail = UsageLedger.tail(raw, this.costOf(raw));
+        const w = this.whoIs(raw.session, raw.model, raw.owner ?? 0, raw.sub);
         const h = Math.floor(raw.ts / HOUR_MS);
-        shift(hours, UsageLedger.key(h, raw), UsageLedger.key(h - 1, raw), tail);
+        shift(hours, keyOf(h, w), keyOf(h - 1, w), tail);
         const f = Math.floor(raw.ts / FINE_MS);
-        if (f === Math.floor(m.until / FINE_MS) && f > fineFrom) shift(fine, UsageLedger.key(f, raw), UsageLedger.key(f - 1, raw), tail);
+        if (f === Math.floor(m.until / FINE_MS) && f > fineFrom) shift(fine, keyOf(f, w), keyOf(f - 1, w), tail);
       }
     }
-    const models = [...new Set([...this.hours.keys()].map((k) => Number(k.split('|')[2])))];
+    const models = [...new Set([...this.hours.keys()].map((k) => this.whos[whoOfKey(k)]!.model))];
     const modelAt = new Map(models.map((id, i) => [id, i]));
-    const pack = (map: Map<string, Bucket>): UsageRow[] => {
+    const pack = (map: Map<number, Bucket>): UsageRow[] => {
       const merged = new Map<string, Bucket>();
       for (const [k, v] of map) {
         if (v[4]! < 1) continue;
-        const [t, s, m, o, sub] = k.split('|').map(Number) as [number, number, number, number, number];
+        const { session: s, model: m, owner: o, sub } = this.whos[whoOfKey(k)]!;
         if (foreign(o, s)) continue;
-        UsageLedger.add(merged, `${t}|${at.get(s)}|${modelAt.get(m)}|${account(o, s, m)}|${sub}`, v);
+        UsageLedger.add(merged, `${timeOfKey(k)}|${at.get(s)}|${modelAt.get(m)}|${account(o, s, m)}|${sub}`, v);
       }
       return [...merged].map(([k, v]) => [...k.split('|').map(Number), ...v.slice(0, 5).map(Math.round), ...v.slice(5, 11).map((x) => Math.round(x * 1e4)), Math.round(v[11]!)] as unknown as UsageRow)
         .sort((a, b) => a[0] - b[0]);
     };
     const activity = new Map<string, number>();
     for (const [k, n] of this.activity) {
-      const [t, s, m, o] = k.split('|').map(Number) as [number, number, number, number];
+      const { session: s, model: m, owner: o } = this.whos[whoOfKey(k)]!;
       if (foreign(o, s)) continue;
-      const key = `${t}|${at.get(s)}|${modelAt.get(m)}|${account(o, s, m)}`;
+      const key = `${timeOfKey(k)}|${at.get(s)}|${modelAt.get(m)}|${account(o, s, m)}`;
       activity.set(key, (activity.get(key) ?? 0) + n);
     }
     for (const list of Object.values(windows)) for (const w of list) for (const r of w.rows) if (r[2] >= 0) r[2] = modelAt.get(r[2])!;
@@ -351,7 +383,7 @@ export class UsageLedger {
 
 const round = (v: number, d: number) => { const k = 10 ** d; return Math.round(v * k) / k; };
 
-function shift(map: Map<string, Bucket>, from: string, to: string, v: Bucket): void {
+function shift(map: Map<number, Bucket>, from: number, to: number, v: Bucket): void {
   const a = map.get(from);
   if (a) map.set(from, a.map((x, i) => x - v[i]!));
   const b = map.get(to);

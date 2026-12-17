@@ -12,6 +12,7 @@ import UsageHabits from './UsageHabits';
 import UsageRangePicker from './UsageRangePicker';
 import { LimitDetail, LimitsAll, windowTitle } from './UsageLimits';
 import UsageTip, { hideTip } from './UsageTip';
+import { askUsage, keptUsage } from './usageData';
 import type { UsageTarget } from './usageModalStore';
 import './usage.css';
 
@@ -32,27 +33,25 @@ const NEXT: Record<Dim, Dim> = { account: 'project', project: 'session', model: 
 const REFRESH_MS = 60_000;
 const LIMITS_KEY = 'hub.usage.limits.v1';
 
-// The last dataset, kept while the page lives: the modal reopens on it.
-let kept: UsageStats | null = null;
-
 function useUsageStats(): { stats: UsageStats | null; error: string | null } {
-  const [stats, setStats] = useState(kept);
+  const [stats, setStats] = useState(keptUsage);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let dead = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let first = true;
     const load = async () => {
+      const had = !!keptUsage();
       if (!document.hidden) {
-        const res = await fetch(`/api/usage/stats${kept ? `?have=${encodeURIComponent(kept.rev)}` : ''}`).catch(() => null);
-        const body = res?.status === 200 ? await res.json().catch(() => null) as UsageStats | null : null;
+        const why = await askUsage();
         if (dead) return;
-        if (body?.hours) { kept = body; setStats(body); setError(null); }
-        else if (res?.status !== 204 && !kept) setError(res ? `HTTP ${res.status}` : 'The hub does not answer');
+        setStats(keptUsage()); setError(why);
       }
-      // The request itself asks the machines what is new: look again soon.
-      timer = setTimeout(() => { void load(); }, first || kept?.reading ? 8000 : REFRESH_MS);
-      first = false;
+      // A first answer was ready beforehand: ask for the last minutes now. That
+      // request asks the machines what is new in turn: look again soon.
+      const now = keptUsage();
+      timer = setTimeout(() => { void load(); }, !had && now ? 0 : first || now?.reading ? 8000 : REFRESH_MS);
+      if (had) first = false;
     };
     void load();
     return () => { dead = true; if (timer) clearTimeout(timer); };

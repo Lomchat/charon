@@ -70,6 +70,7 @@ import { outcome } from './outcome';
 import type { PathFavoriteEdit } from './PathFavorite';
 import ResetsModalHost from './ResetsModalHost';
 import UsageModalHost from './usage/UsageModalHost';
+import { preloadUsage } from './usage/usageData';
 import { openUsage } from './usage/usageModalStore';
 import { accountGroupRepresentative, buildAccountGroups, type AccountGroup } from '@/lib/accountGroups';
 import { useShowHidden } from './showPaused';
@@ -2247,7 +2248,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
           </button>
           {/* Every account's weekly refills and banked resets, on a month (§14.126). */}
           <ResetCalendar enabled={backends} onOpenRoutine={openRoutine} />
-          <button className="head-btn" onClick={() => openUsage()} title="usage — who used what, and the limits" aria-label="usage" data-label="usage">
+          <button className="head-btn" onClick={() => openUsage()} onPointerEnter={preloadUsage} title="usage — who used what, and the limits" aria-label="usage" data-label="usage">
             <IconBarChart />
           </button>
           <button className="head-btn model-notice-anchor" onClick={() => setAccountsOpen(true)}
