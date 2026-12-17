@@ -26,7 +26,10 @@ const SCAN_EVERY_MS = 5 * 60_000;
 const SCAN_FLOOR_MS = 25_000;
 const SCAN_LANES = 4;
 const PRICES_EVERY_MS = 24 * 3_600_000;
+/** A model the list does not know yet, or a failed read: again in an hour. */
 const PRICES_RETRY_MS = 3_600_000;
+/** A model seen for the first time: at once, or nearly (a first import brings many). */
+const PRICES_NEW_MS = 60_000;
 const PRICES_MAX_BYTES = 48 * 1024 * 1024;
 /** The worker holds the ledger in memory: let go after a while unused. */
 const WORKER_IDLE_MS = 15 * 60_000;
@@ -40,12 +43,12 @@ type State = {
   timer: ReturnType<typeof setInterval> | null;
   /** Per connected client: an update replaces it, so "unsupported" is forgotten. */
   scans: WeakMap<AgentClient, MachineScan>; unsupported: WeakSet<AgentClient>;
-  pass: Promise<void> | null; passAt: number; pricesRunning: Promise<void> | null; pricesTriedAt: number;
+  pass: Promise<void> | null; passAt: number; pricesRunning: Promise<void> | null; pricesTriedAt: number; pricesAsked: Set<string>;
 };
 const g = globalThis as typeof globalThis & { __charonUsage?: State };
 const state = (): State => g.__charonUsage ??= {
   worker: null, next: 1, pending: new Map(), idle: null, timer: null, scans: new WeakMap(), unsupported: new WeakSet(),
-  pass: null, passAt: 0, pricesRunning: null, pricesTriedAt: 0,
+  pass: null, passAt: 0, pricesRunning: null, pricesTriedAt: 0, pricesAsked: new Set(),
 };
 
 // ── The worker ───────────────────────────────────────────────────────────────
@@ -173,16 +176,19 @@ export function armUsageLedger(): void {
 
 // ── The price list ───────────────────────────────────────────────────────────
 
-/** models.dev, once a day, and within the hour when a model has no price yet:
- *  a model released tomorrow is priced without a Charon release. */
+/** models.dev, once a day, at once for a model never asked about, and hourly
+ *  while one has no price: a model released tomorrow is priced without a
+ *  Charon release. */
 export function refreshPrices(): Promise<void> {
   const st = state();
   if (st.pricesRunning) return st.pricesRunning;
   const sql = rawSqlite();
   const last = Number(getSetting('usage.prices_at') || 0);
-  const missing = sql.prepare(`SELECT 1 FROM usage_names n WHERE kind = 'model' AND NOT EXISTS (SELECT 1 FROM usage_prices p WHERE p.model = n.name) LIMIT 1`).get();
-  const due = Date.now() - last > PRICES_EVERY_MS || (missing && Date.now() - last > PRICES_RETRY_MS);
-  if (!due || Date.now() - st.pricesTriedAt < PRICES_RETRY_MS) return Promise.resolve();
+  const missing = (sql.prepare(`SELECT name FROM usage_names n WHERE kind = 'model' AND NOT EXISTS (SELECT 1 FROM usage_prices p WHERE p.model = n.name)`)
+    .all() as Array<{ name: string }>).map((r) => r.name);
+  const fresh = missing.some((name) => !st.pricesAsked.has(name));
+  const due = fresh || Date.now() - last > (missing.length ? PRICES_RETRY_MS : PRICES_EVERY_MS);
+  if (!due || Date.now() - st.pricesTriedAt < (fresh ? PRICES_NEW_MS : PRICES_RETRY_MS)) return Promise.resolve();
   st.pricesTriedAt = Date.now();
   st.pricesRunning = readPrices().catch((e) => console.warn(`[usage] price list: ${(e as Error)?.message ?? e}`)).finally(() => { st.pricesRunning = null; });
   return st.pricesRunning;
@@ -190,6 +196,7 @@ export function refreshPrices(): Promise<void> {
 
 async function readPrices(): Promise<void> {
   const sql = rawSqlite();
+  const st = state();
   const models = (sql.prepare(`SELECT name FROM usage_names WHERE kind = 'model'`).all() as Array<{ name: string }>).map((r) => r.name);
   if (!models.length) return;
   const res = await fetch('https://models.dev/api.json', { signal: AbortSignal.timeout(60_000), redirect: 'error', headers: { 'User-Agent': 'Charon', Accept: 'application/json' } });
@@ -203,6 +210,7 @@ async function readPrices(): Promise<void> {
   }
   const { prices } = await ask({ kind: 'prices', catalog: Buffer.concat(chunks), models });
   storePrices(prices ?? [], Date.now());
+  for (const name of models) st.pricesAsked.add(name);
   setSetting('usage.prices_at', String(Date.now()));
 }
 
