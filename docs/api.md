@@ -11,6 +11,11 @@ token only opens the routes below; treat it like an SSH key to every machine.
 | `POST /api/sessions/<id>/input` | send a message (`{content}`), or `{type: "interrupt"}` |
 | `POST /api/sessions/<id>/ask` | send a message **and stream its answer** |
 | `POST /api/sessions/<id>/sleep` · `effort` · `endpoint` · `archive` · `hidden` · `force-stop` | |
+| `GET /api/sessions/<id>/endpoint` | the session's custom connection |
+| `GET /api/accounts` · `GET /api/custom-endpoints` | accounts, custom connections |
+| `GET /api/<claude\|codex\|antigravity\|cursor>/models` | a provider's models |
+
+Any other route, a missing or a wrong token answers `401`.
 
 ## Streaming an answer: `POST /api/sessions/<id>/ask`
 
@@ -46,12 +51,22 @@ or message by message when **Settings → Claude → Live text** is off); Codex,
 Cursor and Antigravity stream as they always do. Thinking and tool calls are
 not sent.
 
-Errors before the stream starts are plain HTTP: `400` (empty message, bad
-`clientMessageId`), `404` (no such session), `409 {"error":"busy"}` — the
-session is working, compacting or has messages waiting, so this message would
-not get a turn of its own; retry later. Leaving the stream early does not stop
-the session: its answer stays in `GET /api/sessions/<id>`. Do not re-send a
-message after a lost connection unless you reuse its `clientMessageId`.
+Errors before the stream starts are plain HTTP:
+
+- `400` — invalid JSON, `content` missing or not a string, bad `clientMessageId`;
+- `401` — missing or wrong token;
+- `404` — no such session;
+- `409 {"error":"busy"}` — the session is working, compacting, has messages
+  waiting or another `ask` open: this message would not get a turn of its own.
+  Retry later;
+- `409 {"error":"already sent"}` — this `clientMessageId` was just sent;
+- `500 {"error":"…"}` — the message could not be delivered (machine
+  unreachable…).
+
+Leaving the stream early does not stop the session. A stream that ends
+without `done` lost its connection (a restart, the network): read the answer
+in `GET /api/sessions/<id>` rather than asking again, which would send the
+message twice.
 
 ```bash
 curl -N -H "Authorization: Bearer $CHARON_API_TOKEN" -H 'content-type: application/json' \
@@ -77,4 +92,6 @@ for line in r.iter_lines(decode_unicode=True):
             text = data["text"]; print("\n[revised]\n" + text, end="", flush=True)
         elif event == "done":
             print(); break
+else:   # no `done`: the connection was lost — the answer is in GET /api/sessions/<id>
+    print("\n[connection lost]", file=sys.stderr)
 ```

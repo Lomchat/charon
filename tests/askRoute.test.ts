@@ -120,12 +120,49 @@ describe('POST /api/sessions/[id]/ask', () => {
     expect(got.at(-1)).toEqual({ event: 'done', data: { status: 'completed', text: 'TCP is reliable.', final: 'TCP is reliable.' } });
   });
 
+  it('a stop naming other inputs is another turn: skipped, the stream waits for its own', async () => {
+    const s = getOrCreateStream(SID);
+    s.status = 'active';
+    const res = await ask({ content: 'mine', clientMessageId: 'ask-mine' });
+    const events = readEvents(res);
+    s._onAgentEvent(ev('status', { status: 'thinking' }));
+    s._onAgentEvent(ev('assistant_text', { delta: 'Scheduled task output.' }));
+    s._onAgentEvent(ev('stop', { subtype: 'success', inputs: ['someone-else'] }));
+    s._onAgentEvent(ev('assistant_text', { delta: 'My answer.' }));
+    s._onAgentEvent(ev('stop', { subtype: 'success', inputs: ['ask-mine'] }));
+    const got = await events;
+    let held = '';
+    for (const e of got) {
+      if (e.event === 'text') held += e.data.delta;
+      if (e.event === 'reset') held = e.data.text;
+    }
+    expect(got.at(-1)!.data).toMatchObject({ status: 'completed', text: 'My answer.', final: 'My answer.' });
+    expect(held).toBe('My answer.');
+  });
+
+  it('two asks at once: the second is refused while the first holds the session; a reused id is refused', async () => {
+    const s = getOrCreateStream(SID);
+    s.status = 'active';
+    const first = await ask({ content: 'one', clientMessageId: 'ask-one' });
+    expect(first.status).toBe(200);
+    expect((await ask({ content: 'two' })).status).toBe(409);
+    const events = readEvents(first);
+    s._onAgentEvent(ev('stop', { subtype: 'success', inputs: ['ask-one'] }));
+    await events;
+    const again = await ask({ content: 'one', clientMessageId: 'ask-one' });
+    expect(again.status).toBe(409);
+    expect(await again.json()).toEqual({ error: 'already sent' });
+    // The session is free again once the stream ended.
+    expect(s.busyForAsk()).toBe(false);
+  });
+
   it('refuses a busy session (409), an unknown one (404) and an empty message (400)', async () => {
     const s = getOrCreateStream(SID);
     s.status = 'thinking';
     expect((await ask({ content: 'hi' })).status).toBe(409);
     s.status = 'active';
     expect((await ask({ content: '   ' })).status).toBe(400);
+    expect((await ask({ content: { text: 'hi' } })).status).toBe(400);
     expect((await ask({ content: 'hi', clientMessageId: 'bad id!' })).status).toBe(400);
     expect((await ask({ content: 'hi' }, 'e'.repeat(32))).status).toBe(404);
   });

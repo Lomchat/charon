@@ -85,6 +85,32 @@ describe('AnswerFold', () => {
     expect(end).toMatchObject({ final: 'Answer', text: 'Step.\n\nAnswer' });
   });
 
+  it('a whitespace-only bubble counts for nothing: what the script holds is exactly done.text', () => {
+    const { fold, c } = run([txt('A'), flushed, txt('\n\n'), flushed, txt('B'), flushed]);
+    const end = fold.finish('B');
+    c.take(end.outs);
+    expect(end.text).toBe('A\n\nB');
+    expect(c.text).toBe(end.text);
+    const tail = run([txt('A'), flushed, txt('\n'), flushed]);
+    const e2 = tail.fold.finish();
+    tail.c.take(e2.outs);
+    expect(tail.c.text).toBe(e2.text);
+    expect(e2.text).toBe('A');
+  });
+
+  it('frames missed during an agent reconnect: the stored rows rebuild the answer', () => {
+    const { fold, c } = run([txt('Part1')]);           // then the link dropped
+    const end = fold.finish('Final', ['Part1', 'Final']);
+    c.take(end.outs);
+    expect(end).toMatchObject({ text: 'Part1\n\nFinal', final: 'Final' });
+    expect(c.text).toBe(end.text);
+  });
+
+  it('a final row with no streamed bubble still makes the answer', () => {
+    const end = new AnswerFold().finish('Only the stored text');
+    expect(end).toMatchObject({ text: 'Only the stored text', final: 'Only the stored text' });
+  });
+
   it('frames it does not read change nothing', () => {
     expect(run([{ type: 'tool_use' }, { type: 'thinking' }]).outs).toEqual([]);
   });

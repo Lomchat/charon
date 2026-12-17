@@ -3297,9 +3297,12 @@ export class SessionStream {
         } catch {}
         this._broadcast({
           type: 'stop', subtype: ev.subtype, finalAssistantId, ...(turnUsage ? { turnUsage } : {}),
-          // How it ended, as the hub judged it (the subtype alone says `success`
-          // for some Claude failures and interrupts): read by `POST …/ask`.
-          ...(interrupted ? { interrupted: true } : {}), ...(typedFailure ? { failed: true } : {}),
+          // Read by `POST …/ask`: how it ended, as the hub judged it (the
+          // subtype alone says `success` for some Claude failures and
+          // interrupts), the inputs the turn took (whose answer it is), and
+          // whether this stop finishes the turn now (a replayed one may not).
+          ...(interruptedStop ? { interrupted: true } : {}), ...(terminalError || typedFailure ? { failed: true } : {}),
+          ...(took ? { inputs: [...took] } : {}), ...(!alreadyFinished ? { newFinish: true } : {}),
         });
         if (writtenStatus) {
           this._broadcast({ type: 'status', status: writtenStatus });
@@ -3847,7 +3850,23 @@ export class SessionStream {
   /** A message sent now would not open its own turn: it would join the
    *  running one or wait behind others (`POST …/ask` refuses it, 409). */
   busyForAsk(): boolean {
-    return this.status === 'thinking' || this.holdsInputs() || this.held.length > 0 || this.waiting.length > 0;
+    return this.askReserved || this.status === 'thinking' || this.holdsInputs()
+      || this.held.length > 0 || this.waiting.length > 0;
+  }
+
+  /** An ask holds the session from its check to its end (the status only
+   *  turns `thinking` after a wake-up: two asks must not both pass). */
+  private askReserved = false;
+  reserveAsk(): boolean {
+    if (this.busyForAsk()) return false;
+    this.askReserved = true;
+    return true;
+  }
+  releaseAsk(): void { this.askReserved = false; }
+
+  /** This input id was sent recently (a retry would be deduplicated, no turn). */
+  knowsClientMessage(clientMessageId: string): boolean {
+    return this.recentClientMessages.has(clientMessageId);
   }
 
   /** The branch can talk (§14.94): what waited leaves, behind `first` (a

@@ -153,6 +153,10 @@ export type BridgeEvent =
       turnUsage?: import('@/lib/promptCache').TurnLedger;
       /** Interrupted on purpose (§14.127) / a typed failure, as the hub judged it. */
       interrupted?: boolean; failed?: boolean;
+      /** The input ids (`clientMessageId`) the turn took, when the agent says. */
+      inputs?: string[];
+      /** This stop finishes the turn now (false: a replay of one already seen). */
+      newFinish?: boolean;
     }
   // compaction (agent >= 0.36.0) = the CLI replaced the conversation with a
   // summary. Charon's own rows are untouched, so this marks a boundary rather

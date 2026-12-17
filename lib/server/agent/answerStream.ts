@@ -30,6 +30,8 @@ export type AnswerFrame =
   | { type: 'assistant_flushed'; replay?: boolean }
   | { type: string; replay?: boolean };
 
+const nonBlank = (b: string) => b.trim() !== '';
+
 export class AnswerFold {
   /** The turn's durable text, one entry per bubble. */
   private blocks: string[] = [];
@@ -64,32 +66,35 @@ export class AnswerFold {
     return this.emit();
   }
 
-  /** The turn is over: an unresolved preview (an interrupt) goes, and
-   *  `finalRowText` — the stored final bubble, when the hub named one —
-   *  corrects the last bubble if the frames disagreed with it. */
-  finish(finalRowText?: string | null): { outs: AnswerOut[]; text: string; final: string } {
+  /** The turn is over: an unresolved preview (an interrupt) goes. The stored
+   *  text corrects the frames when they disagree: `storedRows` (the turn's
+   *  assistant rows, when frames were missed — an agent reconnect) replaces
+   *  every bubble; otherwise `finalRowText` (the stored final bubble)
+   *  replaces the last one. `text` is then exactly what the script holds. */
+  finish(finalRowText?: string | null, storedRows?: string[] | null): { outs: AnswerOut[]; text: string; final: string } {
     this.preview = '';
-    const blocks = this.blocks.filter((b) => b.trim() !== '');
-    if (typeof finalRowText === 'string' && finalRowText.trim() !== '' && blocks.length
-        && blocks[blocks.length - 1] !== finalRowText) {
-      const last = this.blocks.lastIndexOf(blocks[blocks.length - 1]);
-      this.blocks[last] = finalRowText;
+    if (storedRows) {
+      this.blocks = storedRows.slice();
+      this.open = false;
+    } else if (typeof finalRowText === 'string' && finalRowText.trim() !== '') {
+      const kept = this.blocks.filter(nonBlank);
+      if (!kept.length) this.blocks.push(finalRowText);
+      else if (kept[kept.length - 1] !== finalRowText) {
+        this.blocks[this.blocks.lastIndexOf(kept[kept.length - 1])] = finalRowText;
+      }
     }
     const outs = this.emit();
-    const kept = this.blocks.filter((b) => b.trim() !== '');
-    return {
-      outs,
-      text: kept.join(ANSWER_BLOCK_SEPARATOR),
-      final: kept.length ? kept[kept.length - 1] : (finalRowText ?? ''),
-    };
+    const kept = this.blocks.filter(nonBlank);
+    return { outs, text: this.view(), final: kept.length ? kept[kept.length - 1] : '' };
   }
 
-  /** What the script should hold now. */
+  /** What the script should hold now. A whitespace-only bubble (Claude writes
+   *  "\n\n" before a tool call) counts for nothing, here and in `done`. */
   view(): string {
-    const durable = this.blocks.filter((b) => b !== '').join(ANSWER_BLOCK_SEPARATOR);
+    const durable = this.blocks.filter(nonBlank).join(ANSWER_BLOCK_SEPARATOR);
     if (!this.preview) return durable;
     // The preview continues the open bubble, or starts the next one.
-    const continues = this.open && this.blocks[this.blocks.length - 1] !== '';
+    const continues = this.open && nonBlank(this.blocks[this.blocks.length - 1] ?? '');
     return durable + (durable && !continues ? ANSWER_BLOCK_SEPARATOR : '') + this.preview;
   }
 
