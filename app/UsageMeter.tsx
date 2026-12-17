@@ -20,6 +20,7 @@ import {
 import UsageAccountSwitch, { type AccountSwitchTarget } from './UsageAccountSwitch';
 import { IconArrowCounterclockwise } from './icons';
 import { openAccountResets } from './resetsStore';
+import { openUsage } from './usage/usageModalStore';
 
 function fmtAgo(fetchedAt: number): string {
   const s = Math.max(0, Math.round((Date.now() - fetchedAt) / 1000));
@@ -166,6 +167,9 @@ function UsageHead({ provider, vpsName, plan, onRefresh, usage }: {
           title="banked limit resets" aria-label={`${resets} limit reset${resets > 1 ? 's' : ''} available`}>
           <IconArrowCounterclockwise />{resets} reset{resets > 1 ? 's' : ''}
         </button>
+      ) : null}
+      {usage?.scope === 'account' && account ? (
+        <button type="button" className="pop-action" onClick={() => openUsage('limits', account)} title="who used it">Details</button>
       ) : null}
       {onRefresh ? <button type="button" className="pop-icon-btn" onClick={onRefresh} title="Refresh" aria-label="Refresh usage">↻</button> : null}
     </div>

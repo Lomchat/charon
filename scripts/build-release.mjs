@@ -40,7 +40,7 @@ const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
 function runtimePackages() {
   const builtin = new Set(createRequire(import.meta.url)('node:module').builtinModules);
   const found = new Set(['drizzle-orm']);
-  const files = ['dist/server/index.cjs', 'server.js', 'scripts/migrate.mjs', 'scripts/rotate-master-password.mjs', 'scripts/compact-thinking.mjs'];
+  const files = ['dist/server/index.cjs', 'dist/server/usageWorker.cjs', 'server.js', 'scripts/migrate.mjs', 'scripts/rotate-master-password.mjs', 'scripts/compact-thinking.mjs'];
   for (const f of files) {
     const text = fs.readFileSync(path.join(ROOT, f), 'utf8');
     for (const m of text.matchAll(/(?:\brequire\(|^import [^'"\n]*?from |^import |\bimport\()\s*["']([^"'./][^"']*)["']/gm)) {
@@ -111,7 +111,7 @@ for (const target of targets) {
   fs.mkdirSync(path.join(root, 'bin'), { recursive: true });
   fs.mkdirSync(app, { recursive: true });
 
-  for (const p of ['server.js', 'LICENSE', 'bin', 'drizzle', 'packaging', 'dist/client', 'dist/server/index.cjs', 'agent/dist',
+  for (const p of ['server.js', 'LICENSE', 'bin', 'drizzle', 'packaging', 'dist/client', 'dist/server/index.cjs', 'dist/server/usageWorker.cjs', 'agent/dist',
     'scripts/migrate.mjs', 'scripts/rotate-master-password.mjs', 'scripts/compact-thinking.mjs', 'scripts/lib']) {
     fs.cpSync(path.join(ROOT, p), path.join(app, p), { recursive: true });
   }

@@ -13,6 +13,7 @@ import { dropTabsForRef } from '@/lib/server/hub/tabs';
 import { PROVIDERS, asSessionProvider } from '@/lib/sessionCapabilities';
 import { pushPeerHidden } from '@/lib/server/hub/hiddenSessions';
 import { subtreeDeepestFirst } from '@/lib/server/hub/subSessions';
+import { rearmUnarchived } from '@/lib/server/hub/reminderStore';
 
 /** A session's sub-sessions, any depth, deepest first, itself last (§14.93). */
 function subtreeOf(id: string, archived: 0 | 1): string[] {
@@ -60,6 +61,8 @@ async function unarchiveOne(id: string): Promise<void> {
     );
     if (!result?.ok) throw new Error(result?.error || `${PROVIDERS[kind].label} unarchive failed`);
   }
+  // Before the row is live again: its reminders resume from now (§14.142).
+  rearmUnarchived(id);
   db.update(agentSessions).set({ archived: 0, status: 'sleeping', sleepRequested: 1, resumePending: 0, autoSleptAt: null })
     .where(eq(agentSessions.id, id)).run();
   setSessionStatusLocal(id, 'sleeping', { persist: false });

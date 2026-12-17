@@ -24,7 +24,7 @@ const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
 // Comments stripped before any block lookup: the header names the selectors
 // it tells you to copy, and indexOf would find those first.
 const THEME_CSS = read('app/themes.css').replace(/\/\*[\s\S]*?\*\//g, '');
-const SHEETS = ['app/app.css', 'app/globals.css', 'app/agent-ui.css'];
+const SHEETS = ['app/app.css', 'app/globals.css', 'app/agent-ui.css', 'app/usage/usage.css'];
 
 /** The declarations of one `<selector> { … }` block, by first selector match. */
 function blockOf(css: string, selector: string): string {
@@ -99,8 +99,9 @@ describe('theme tokens', () => {
     }
     // --c: the sidebar card stripe; --acct-pop-x/-gap: AccountNav places its
     // popovers and sizes their hover bridge; --ci-max-lines: the composer's
-    // lines before scrolling (Settings, this browser).
-    const runtime = new Set(['--c', '--acct-pop-x', '--acct-pop-gap', '--ci-max-lines']);
+    // lines before scrolling (Settings, this browser); --k, --w: a Usage row's
+    // series colour and bar width.
+    const runtime = new Set(['--c', '--acct-pop-x', '--acct-pop-gap', '--ci-max-lines', '--k', '--w']);
     const missing = new Set<string>();
     for (const sheet of SHEETS) {
       for (const m of read(sheet).matchAll(/var\((--[a-z0-9-]+)/g)) {

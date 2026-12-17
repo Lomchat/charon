@@ -23,6 +23,7 @@ import type { PermissionMode } from '@/lib/server/hub/types';
 import type { WorkerEvent, WorkerStatus, AccountUsage, WaitingInput } from '@/lib/server/hub/types';
 import { getAgentClientForVpsId } from './AgentClientPool';
 import { deleteSubtree, handlePeerKillRequest, handlePeerSpawnRequest, wakeForParentMessage, wakeForPeerAnswer } from '@/lib/server/hub/subSessions';
+import { handlePeerScheduleRequest, settleReminderTurn } from '@/lib/server/hub/reminderStore';
 import { peerPendingFromWire } from '@/lib/peerPending';
 import type { AgentSessionInfo } from './types';
 import { sendPushToAll } from '@/lib/server/hub/webPush';
@@ -53,6 +54,7 @@ import { pickVpsRuntimeFields } from '@/lib/vpsRuntimeFields';
 import { normalizeResetAtMs, resolveResetAtMs } from '@/lib/rateLimitReset';
 import { purgeSessionBlobs } from '@/lib/server/hub/attachments';
 import { deleteSessionDetached } from '@/lib/server/hub/messagePurge';
+import { recordHubTurn, rememberUsageSession } from '@/lib/server/usage/store';
 import { noteSessionRuntime } from '@/lib/server/hub/sessionRuntimes';
 import { dropTabsForRef } from '@/lib/server/hub/tabs';
 import {
@@ -2013,6 +2015,8 @@ export class SessionStream {
           // The worker is gone: its blocking gates can never be answered.
           // Published, not silent (G7); async questions survive (C07).
           this._cancelBlockingGates();
+          // So is the turn a reminder opened (§14.142).
+          this._settleReminder('stopped');
         }
         this.status = ev.status as WorkerStatus;
         this.statusEpoch++;
@@ -2778,7 +2782,17 @@ export class SessionStream {
             ...(ev.turn_cache ? { cache: ev.turn_cache } : {}),
           });
           // turn_usage rows count in the session totals too (legacy turns).
-          if (turnUsageRow !== false) this._scheduleTokenUsageBroadcast();
+          if (turnUsageRow !== false) {
+            this._scheduleTokenUsageBroadcast();
+            // The usage ledger (§14.141): the providers no transcript scan reads.
+            try {
+              recordHubTurn({ id: this.id, kind: this.kind, accountProfile: this.accountProfile, model: this.effectiveModel ?? this.model, cwd: this.cwd ?? '' },
+                turnUsageRow, this.currentEventTs ?? Date.now(), {
+                  inputTokens: ev.input_tokens, outputTokens: ev.output_tokens, cacheReadTokens: ev.cache_read_tokens,
+                  cacheWriteTokens: ev.cache_write_tokens, costUsd: ev.cost_usd,
+                });
+            } catch (e) { console.warn('[usage] turn not recorded:', e); }
+          }
           this._recordPromptCache(ev);
         }
         // Fan every frame to the focused SSE connection so ThinkingBar can
@@ -2949,6 +2963,13 @@ export class SessionStream {
         // Hub-internal and transient, like peer_spawn_request.
         void handlePeerKillRequest(this.id, ev).catch((e) => {
           console.warn(`[sub-sessions] delete request failed: ${(e as Error)?.message ?? e}`);
+        });
+        break;
+      }
+      case 'peer_schedule_request': {
+        // Hub-internal and transient, like peer_spawn_request (§14.142).
+        void handlePeerScheduleRequest(this.id, ev).catch((e) => {
+          console.warn(`[reminders] request failed: ${(e as Error)?.message ?? e}`);
         });
         break;
       }
@@ -3304,6 +3325,9 @@ export class SessionStream {
           ...(interruptedStop ? { interrupted: true } : {}), ...(terminalError || typedFailure ? { failed: true } : {}),
           ...(took ? { inputs: [...took] } : {}), ...(!alreadyFinished ? { newFinish: true } : {}),
         });
+        // The reminder this turn answered (§14.142); a turn stopped by hand is
+        // over for it too.
+        if (isNewFinish) this._settleReminder(terminalError ? 'failed' : 'done', { inputs: ev.inputs, error: terminalError?.text });
         if (writtenStatus) {
           this._broadcast({ type: 'status', status: writtenStatus });
         }
@@ -3515,6 +3539,52 @@ export class SessionStream {
     }
     if (waits) this._answerWaiting(clientMessageId, answer);
     return { rowId };
+  }
+
+  // ── Reminders (§14.142, hub/reminders.ts) ─────────────────────────────────
+  /** A reminder opens a turn of its own: not now if one runs or starts, if
+   *  inputs still wait for theirs, or while a compaction or a branch holds sends. */
+  reminderMustWait(): boolean {
+    return this.status === 'thinking' || this.status === 'starting'
+      || this.holdsInputs() || this.held.length > 0 || this.waiting.length > 0;
+  }
+
+  /** Open the reminder's turn: its card in the user's place (`scheduled_fire`,
+   *  once per occurrence: `rowId` = written by an earlier try), then the text as
+   *  written, not typed (`composed`). False = busy after all, nothing sent.
+   *  Unlike a user's message it reads nothing: the user may be away. */
+  async sendReminder(r: {
+    id: string; title: string; prompt: string; schedule: string | null; recurring: boolean;
+    text: string; clientMessageId: string; rowId: number | null; onRow: (rowId: number) => void;
+  }): Promise<boolean> {
+    await (await loadEndpointOps()).applyPendingEndpoint(this.id);
+    if (this.reminderMustWait()) return false;
+    this.strictViolation = null;
+    if (r.rowId == null) {
+      const payload = {
+        type: 'scheduled_fire' as const, source: 'reminder', prompt: r.prompt, taskId: r.id, title: r.title,
+        ...(r.schedule ? { schedule: r.schedule } : {}), recurring: r.recurring,
+      };
+      const row = this._flushAssistant() && this._persist('event', payload, { seq: null, tsMs: Date.now() });
+      if (row === false) throw new Error('its message could not be recorded');
+      r.onRow(row);
+      this._broadcast(withRowId(payload, row));
+    }
+    await this._deliverInput(r.text, undefined, r.clientMessageId, true, false, true);
+    return true;
+  }
+
+  private _settleReminder(...a: Parameters<typeof settleReminderTurn> extends [string, ...infer R] ? R : never): void {
+    try { settleReminderTurn(this.id, ...a); } catch (e) {
+      console.warn(`[reminders] ${this.id} not settled:`, e);
+    }
+  }
+
+  /** A word about a reminder that waits on the user, or will not be sent. */
+  noticeReminder(body: string, event: NotificationEvent): void {
+    const title = `⏰ ${this.vpsName} · ${this._label()}`;
+    this._maybePush({ event, title, body, tag: `reminder-${this.id}` });
+    this._telegramPlain(`${title}\n${body}`, `/?session=${this.id}`, event).catch(() => {});
   }
 
   /** The user rows the provider has not read yet (window GET `waitingInputs`). */
@@ -3757,6 +3827,8 @@ export class SessionStream {
     clientMessageId: string,
     fresh: boolean,
     sendNow = false,
+    /** Nobody typed it: taken as written, no `/command`, no `@file`. */
+    composed = false,
   ): Promise<InputAnswer> {
     const client = getAgentClientForVpsId(this.vpsId);
     // A dozing session (§14.137) is woken by the message itself: the agent
@@ -3790,6 +3862,7 @@ export class SessionStream {
       client_message_id: clientMessageId,
       ...(codexInputs?.length ? { codex_inputs: codexInputs } : {}),
       ...(sendNow ? { send_now: true } : {}),
+      ...(composed ? { composed: true } : {}),
     };
     try {
       return await client.call('send_input', params) as InputAnswer;
@@ -5780,8 +5853,9 @@ export class SessionStream {
     try {
       const rawContent = typeof content === 'string' ? content : JSON.stringify(content);
       const storage = deriveMessageStorage(role, rawContent);
-      const turnDriver = role === 'user' || (role === 'event' && content?.type === 'external_message');
-      if (role === 'user') this.peerDrivenFinish = false;
+      const reminder = role === 'event' && content?.type === 'scheduled_fire' && content.source === 'reminder';
+      const turnDriver = role === 'user' || reminder || (role === 'event' && content?.type === 'external_message');
+      if (role === 'user' || reminder) this.peerDrivenFinish = false;
       const values = {
         sessionId: this.id, role,
         content: rawContent,
@@ -7025,6 +7099,8 @@ async function deleteOneSession(
   const announce = opts.announce ?? true;
   const [row] = db.select().from(agentSessions).where(eq(agentSessions.id, sessionId)).all();
   if (!row) return { deleted: false, tabsDropped: false };
+  // What it used outlives it, under its name (§14.141).
+  try { rememberUsageSession(sessionId); } catch (e) { console.warn('[usage] name not kept:', e); }
   emitGlobalSession({ type: 'status', sessionId, status: 'killed' } as GlobalSessionEvent);
   const stream = streams.get(sessionId);
   if (stream) {

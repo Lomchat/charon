@@ -482,6 +482,10 @@ export type AgentEvent = (
   // TRANSIENT (agent >= 0.139.0): the parent asks the hub to DELETE one of its
   // sub-sessions (charon_peer `kill_sub_session`); answered by `peer_kill_resolve`.
   | { event: 'peer_kill_request'; session_id: string; request_id: string; handle: string }
+  // TRANSIENT (agent >= 0.184.0): the session's agent sets, lists, changes or
+  // deletes its own reminders (charon_peer `schedule_*`, §14.142); answered by
+  // `peer_schedule_resolve`.
+  | { event: 'peer_schedule_request'; session_id: string; request_id: string; op: string; args?: Record<string, unknown> }
   // turn_error (agent >= 0.36.0): typed failure off AssistantMessage.error
   // (authentication_failed, billing_error, …) — the same fact §14.65 infers by
   // regexing prose, stated.
@@ -525,6 +529,8 @@ export type AgentMethodName =
   | 'peer_interrupt'
   | 'peer_kill'
   | 'peer_kill_resolve'
+  | 'peer_schedule'
+  | 'peer_schedule_resolve'
   | 'ping'
   | 'list_sessions'
   | 'get_usage'
@@ -627,6 +633,9 @@ export type AgentMethodName =
   // Disk usage of one folder (agent >= 0.165.0, fsusage.py): total, largest
   // branches, files and extensions, one bounded walk. cf. CLAUDE.md §14.136.
   | 'fs_usage'
+  // Token usage read from the CLIs own transcripts (agent >= 0.183.0,
+  // usage_scan.py): counters only, in bounded acknowledged steps. §14.141
+  | 'usage_scan'
   // Source control for the hub's git panel (agent >= 0.24.0, git.py). Scoped
   // to the repo containing a cwd, NOT to a session. No ssh fallback exists on
   // purpose - duplicating the porcelain-v2 parser hub-side is the real cost,

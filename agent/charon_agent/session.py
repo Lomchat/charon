@@ -125,6 +125,10 @@ AUTO_ALLOW_TOOLS = {
     "mcp__charon_peer__list_sessions", "mcp__charon_peer__send_message",
     "mcp__charon_peer__get_message_status", "mcp__charon_peer__get_conversation",
     "mcp__charon_peer__list_inbox",
+    # The session's own reminders, kept by the hub: they bring back its own
+    # words, under the same permissions as any turn (§14.142).
+    "mcp__charon_peer__schedule_create", "mcp__charon_peer__schedule_list",
+    "mcp__charon_peer__schedule_update", "mcp__charon_peer__schedule_delete",
 }
 
 # Charon's Claude permission modes. The first three ARE the CLI's own modes —

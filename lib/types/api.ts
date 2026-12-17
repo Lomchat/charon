@@ -1418,6 +1418,9 @@ export type SessionListItem = AgentSession & {
   /** The CLI's scheduled tasks as of their last change (lib/scheduledTasks.ts);
    *  null = never reported. Dormant while the session sleeps. */
   scheduledTasks?: ScheduledTasksState | null;
+  /** Its reminders still to come or needing a look (lib/reminders.ts, §14.142);
+   *  absent = none. They fire asleep too. */
+  reminders?: import('@/lib/reminders').ReminderView[];
   /** The prompt cache the last turn left (lib/promptCache.ts); null = none
    *  reported. The countdown runs on the browser's clock. */
   promptCache?: import('@/lib/promptCache').PromptCacheState | null;

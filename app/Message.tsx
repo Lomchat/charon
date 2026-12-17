@@ -819,9 +819,11 @@ function ScheduledFireBubble({ m }: { m: Msg }) {
   if (!fire) return null;
   // An active goal re-opened the session (§14.119): its objective, not a task.
   const goal = fire.source === 'goal';
-  const title = goal ? fire.prompt : scheduledTaskTitle({ prompt: fire.prompt, id: fire.taskId ?? '' });
-  const body = goal ? '' : scheduledTaskBody(fire);
-  const when = goal ? 'checking back on its goal' : fire.schedule ? describeSchedule(fire.schedule, fire.recurring ?? true)
+  // Charon's own (§14.142): named, its schedule already in words.
+  const reminder = fire.source === 'reminder';
+  const title = goal ? fire.prompt : reminder && fire.title ? fire.title : scheduledTaskTitle({ prompt: fire.prompt, id: fire.taskId ?? '' });
+  const body = goal ? '' : reminder ? fire.prompt : scheduledTaskBody(fire);
+  const when = goal ? 'checking back on its goal' : reminder ? fire.schedule : fire.schedule ? describeSchedule(fire.schedule, fire.recurring ?? true)
     : fire.source === 'loop_wakeup' ? 'loop wake-up' : null;
   return (
     <div className={`bubble role-scheduled_fire${isFolded ? ' is-folded' : ''}`} data-msg-role="scheduled_fire"
@@ -829,9 +831,9 @@ function ScheduledFireBubble({ m }: { m: Msg }) {
       <FoldEdge isFolded={isFolded} />
       <header className="bubble-h">
         <span className="sf-ico" aria-hidden>{goal ? <IconBullseye /> : <IconAlarm />}</span>
-        <span className="tag">{goal ? 'goal check-in' : 'scheduled task'}</span>
+        <span className="tag">{goal ? 'goal check-in' : reminder ? 'reminder' : 'scheduled task'}</span>
         {when && <span className="sf-when">{when}</span>}
-        {fire.taskId && <span className="sf-id">{fire.taskId}</span>}
+        {fire.taskId && !reminder && <span className="sf-id">{fire.taskId}</span>}
         {isFolded && <FoldLine foldKey={m.id} text={title} />}
         {m.createdAt > 0 && <MessageTime ts={m.createdAt} />}
       </header>

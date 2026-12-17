@@ -165,10 +165,11 @@ export type BridgeEvent =
   | { type: 'compaction'; trigger?: string; preTokens?: number; postTokens?: number; rowId?: number }
   // scheduled_fire = a scheduled task's fire opens this turn: the hub's
   // reading of the agent's `unprompted_turn` (lib/scheduledTasks.ts).
-  // Persisted as a role='event' row.
+  // Persisted as a role='event' row. Source 'reminder' = the hub's own
+  // (§14.142): `schedule` is already in words, `title` its name.
   | {
       type: 'scheduled_fire'; source: string; prompt: string;
-      taskId?: string; schedule?: string; recurring?: boolean; rowId?: number;
+      taskId?: string; title?: string; schedule?: string; recurring?: boolean; rowId?: number;
     }
   // provider_notice = a non-blocking warning the provider addressed to the
   // user (Codex deprecation/config/warning notifications). Persisted as a

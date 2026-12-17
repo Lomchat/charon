@@ -2757,6 +2757,9 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
 .bgtasks-bar.sched .bgtasks-headline { color: var(--info); }
 .bgtasks-bar.sched.paused { opacity: 0.7; }
 .bgtasks-bar.sched.paused .bgtasks-headline { color: var(--text-muted); }
+/* A reminder missed or not sent: the strip says so until it is dismissed. */
+.bgtasks-bar.sched.stuck { border-color: color-mix(in srgb, var(--danger-strong) 45%, transparent); }
+.bgtasks-bar.sched.stuck .bgtasks-headline, .bgtasks-bar.sched.stuck .bgtasks-ico { color: var(--danger-strong); }
 /* The session's goal (§14.119): green while worked on / reached, red when
    judged impossible, amber when paused by a limit. */
 .bgtasks-bar.goal { border-color: color-mix(in srgb, var(--success) 22%, transparent); }
@@ -2962,6 +2965,17 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
   font-family: var(--mono); font-size: 10.5px; color: var(--info);
 }
 .tm-more:hover { text-decoration: underline; }
+
+/* A reminder's actions, under its prompt. */
+.tm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
+.tm-act {
+  flex: none; padding: 3px 11px; border-radius: var(--radius-md); cursor: pointer;
+  font-family: var(--body); font-size: 11.5px; font-weight: 500;
+  background: transparent; color: var(--text); border: 1px solid var(--border-strong);
+  transition: background 0.12s, border-color 0.12s;
+}
+.tm-act:hover:not(:disabled) { border-color: var(--info); background: color-mix(in srgb, var(--info) 12%, transparent); }
+.tm-act:disabled { cursor: default; opacity: 0.5; }
 
 /* "Stop this task, not the session" (§14.91). Quiet until hovered: it sits on
    every running card, and the common case is honest work. */
