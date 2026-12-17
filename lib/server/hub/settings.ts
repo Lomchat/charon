@@ -107,6 +107,9 @@ const DEFAULTS = {
   // is deleted; '0' = off (§14.137). SUB_SLEEP_HOURS / SUB_DELETE_HOURS.
   'sessions.sub_sleep_hours': '1',
   'sessions.sub_delete_hours': '24',
+  // The zone of the last browser a human used: what "9 o'clock" means to a
+  // reminder (§14.142). '' = the hub's own. Written by POST /api/focus.
+  'user.timezone': '',
   // How file icons are drawn hub-wide: 'colored' | 'mono' | 'classic'.
   'app.file_icons': 'colored',
   // The in-app notification sounds, ids from lib/notificationSounds.ts.
@@ -291,6 +294,12 @@ const DEFAULTS = {
   // "these numbers are N minutes old" instead. Never authoritative — the next
   // successful poll overwrites it.
   'usage.snapshots': '',
+  // The public price list behind the Usage view (usage/service.ts): last read, ms.
+  'usage.prices_at': '',
+  'usage.hub_turns_done': '',
+  // Account ids (comma-separated) that own the requests whose transcript names
+  // no login; without one they show as "Other login".
+  'usage.unnamed_login': '',
   // Internal, written by accountProfiles only (stripped from the settings
   // GET): JSON `{ "<vps>:<provider>:default": accountKey }` — the last probed
   // login identity of each VPS's DEFAULT profile (extra profiles keep theirs

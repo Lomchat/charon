@@ -24,6 +24,7 @@ import type { SessionProvider } from '@/lib/sessionCapabilities';
 import { accountGroupUsage, type AccountGroup } from '@/lib/accountGroups';
 import { providerText } from '@/lib/providerText';
 import AgentLogo from './AgentLogo';
+import { openUsage } from './usage/usageModalStore';
 import { UsageRings } from './UsageMeter';
 import { readUsage, useUsageMap } from './usageStore';
 import {
@@ -72,6 +73,7 @@ export const AccountNavItem = memo(function AccountNavItem({ group, usage, onRef
   }, [setOpenPanel]);
 
   const onRefresh = useCallback(() => onRefreshUsage(group), [onRefreshUsage, group]);
+  const limitAccount = usage?.ok && usage.scope === 'account' ? usage.accountProfile ?? null : null;
 
   // The strip scrolls sideways, so its popovers hang off the HEADER (they
   // would be clipped inside the strip): place them under this item, and size
@@ -104,7 +106,11 @@ export const AccountNavItem = memo(function AccountNavItem({ group, usage, onRef
         title={group.title}
         open={usageOpen}
         onOpenChange={onUsageOpen}
-        onTriggerClick={() => { menu.onTriggerClick('usage'); }}
+        onTriggerClick={() => {
+          // With a mouse the gauges are already open (hover): the click goes to
+          // who filled them (§14.141). A finger opens the gauges first.
+          if (menu.hoverOpens() && limitAccount) { setOpenPanel(null); openUsage('limits', limitAccount); } else menu.onTriggerClick('usage');
+        }}
         onTriggerEnter={() => menu.onPointerEnter('usage')}
         onTriggerLeave={menu.onTriggerLeave}
         vpsName={group.vpsNames.join(', ')}

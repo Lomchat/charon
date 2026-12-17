@@ -7,6 +7,7 @@ import { IconFolder, IconFolderOpen } from './fileIcons';
 import { getDraft, useHasDraft } from './inputDraftStore';
 import { fmtMoment } from './taskTime';
 import { describeSchedule, scheduledTaskTitle, type ScheduledTask } from '@/lib/scheduledTasks';
+import { reminderIsOver, type ReminderView } from '@/lib/reminders';
 import AgentLogo, { agentLogoLabel } from './AgentLogo';
 import { useAccountProfiles } from './accountProfileStore';
 import { accountProfileNumber, type AccountProfile } from '@/lib/accountProfiles';
@@ -191,13 +192,14 @@ function scheduledTaskList(s: SessionListItem): ScheduledTask[] {
     : [...tasks].sort((a, b) => (a.nextFireAt ?? Infinity) - (b.nextFireAt ?? Infinity));
 }
 
-/** The alarm mark's tooltip: one task per row, when it runs next. */
-function scheduledTip(tasks: ScheduledTask[]): string[] {
+/** The alarm mark's tooltip: one reminder or task per row, when it runs next. */
+function scheduledTip(reminders: ReminderView[], tasks: ScheduledTask[]): string[] {
   const now = Date.now();
-  return tasks.slice(0, 4).map((t) => {
-    const when = t.nextFireAt != null ? fmtMoment(t.nextFireAt, now) : describeSchedule(t.schedule, t.recurring);
-    return `${when} · ${scheduledTaskTitle(t)}`;
-  }).concat(tasks.length > 4 ? [`+${tasks.length - 4} more`] : []);
+  const rows = [
+    ...reminders.map((r) => `${r.nextRunAt != null ? fmtMoment(r.nextRunAt, now) : 'due'} · ${r.title}`),
+    ...tasks.map((t) => `${t.nextFireAt != null ? fmtMoment(t.nextFireAt, now) : describeSchedule(t.schedule, t.recurring)} · ${scheduledTaskTitle(t)}`),
+  ];
+  return rows.slice(0, 4).concat(rows.length > 4 ? [`+${rows.length - 4} more`] : []);
 }
 
 // Per-VPS backend availability (multi-agent) — thin aliases over the shared
@@ -1988,6 +1990,8 @@ const SessionRow = memo(function SessionRow({
   // ScheduleWakeup, lib/scheduledTasks.ts). Marked on a READY card only: a
   // working one is busy anyway, a paused one cannot fire them.
   const scheduled = !deleting && baseStatus === 'active' ? scheduledTaskList(s) : [];
+  // Charon's reminders wake it whatever its state (§14.142).
+  const reminders = deleting ? [] : (s.reminders ?? []).filter((r) => !r.paused && !reminderIsOver(r));
   const colorToken = (s as any).color as string | null | undefined;
   return (
     <button
@@ -2049,9 +2053,9 @@ const SessionRow = memo(function SessionRow({
             <IconPencil />
           </span>
         )}
-        {scheduled.length > 0 && (
-          <span className="cs-sched" title={plural(scheduled.length, 'scheduled task')}
-            {...tipAttrs({ detail: scheduledTip(scheduled) })}>
+        {scheduled.length + reminders.length > 0 && (
+          <span className="cs-sched" title={scheduled.length === 0 ? plural(reminders.length, 'reminder') : `${scheduled.length + reminders.length} scheduled`}
+            {...tipAttrs({ detail: scheduledTip(reminders, scheduled) })}>
             <IconAlarm />
           </span>
         )}

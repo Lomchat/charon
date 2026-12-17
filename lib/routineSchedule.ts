@@ -27,7 +27,7 @@ export function isValidSchedule(s: Partial<RoutineSchedule> | null | undefined):
 
 type Parts = { y: number; m: number; d: number; h: number; min: number; s: number };
 
-function partsIn(ms: number, tz: string): Parts {
+export function partsIn(ms: number, tz: string): Parts {
   const out: Record<string, number> = {};
   for (const p of new Intl.DateTimeFormat('en-US', {
     timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric',
@@ -46,7 +46,7 @@ function offsetAt(ms: number, tz: string): number {
 
 /** The instant a local wall-clock time names in `tz` (a time skipped by a
  *  spring-forward lands just after the gap). */
-function zonedToUtc(y: number, m: number, d: number, h: number, min: number, tz: string): number {
+export function zonedToUtc(y: number, m: number, d: number, h: number, min: number, tz: string): number {
   const guess = Date.UTC(y, m - 1, d, h, min);
   const first = offsetAt(guess, tz);
   const t = guess - first;

@@ -4,11 +4,12 @@ import { noteConnectionAttention, setConnectionFocus } from '@/lib/server/agent/
 import { markLeftRead } from '@/lib/server/agent/shellNotify';
 import { currentRev } from '@/lib/server/sync/syncBus';
 import { noteSessionViewed } from '@/lib/server/hub/autoSleepState';
+import { noteUserTimezone } from '@/lib/server/hub/reminderStore';
 
 // POST /api/focus
 // Body: { conn: string; sessionId: string | null; focusSeq: number;
 //         visible?: boolean; attentive?: boolean; attentiveAgeMs?: number;
-//         kind?: 'focus' | 'attention' }
+//         kind?: 'focus' | 'attention'; tz?: string }
 // → { ok, applied, focus, focusSeq, sync } (kind 'focus'); { ok } (attention).
 //
 // Changes the focus of a multiplexed SSE connection (cf. /api/events).
@@ -43,6 +44,8 @@ export async function POST(req: Request) {
   if (kind === 'attention') {
     // Focus itself is untouched, and nothing is read.
     const att = noteConnectionAttention(conn);
+    // A human's browser says what time it is for them (§14.142).
+    if (att.ok) noteUserTimezone(body?.tz);
     return Response.json({ ok: att.ok });
   }
   const sessionId = body?.sessionId;
@@ -63,6 +66,8 @@ export async function POST(req: Request) {
   const ageRaw = Number(body?.attentiveAgeMs);
   const attentiveAgeMs = body?.attentiveAgeMs != null && Number.isFinite(ageRaw) && ageRaw >= 0 ? ageRaw : undefined;
   const { read, ...result } = setConnectionFocus(conn, sessionId ?? null, focusSeq, visible, { attentive, attentiveAgeMs });
+
+  if (attentive && result.ok) noteUserTimezone(body?.tz);
 
   // Leaving is reading (§14.47): what an attended view just moved off is
   // read. Showing a finish acknowledges nothing — it stays lit until left.

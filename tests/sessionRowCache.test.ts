@@ -57,6 +57,7 @@ function refTokens(sessionId: string) {
     requests: 0, legacyTurns: 0, missingInput: 0, missingOutput: 0, missingTotal: 0, partial: false,
   };
   const requests = new Set<string>();
+  const last = { tree: null as any };
   for (const row of rows) {
     let e;
     try { e = JSON.parse(row.content); } catch { continue; }
@@ -70,10 +71,10 @@ function refTokens(sessionId: string) {
       input = count(e.inputTokens); output = count(e.outputTokens); total = count(e.totalTokens);
       if (e.partial) result.partial = true;
     } else {
+      const u = refTurnTree(last, e.tree);
       if (e.endpointAccounted) continue;
       result.legacyTurns++;
       result.partial = true;
-      const u = e.tree;
       input = count(u?.input_tokens ?? e.inputTokens);
       output = count(u?.output_tokens ?? e.outputTokens);
       if (e.provider === 'claude' && input !== null) {
@@ -90,6 +91,17 @@ function refTokens(sessionId: string) {
   return result;
 }
 
+/** A `tree` counts the session so far: a turn = what it added (a counter that
+ *  fell = a CLI that started over). */
+function refTurnTree(last: { tree: any }, tree: any) {
+  if (!tree || typeof tree !== 'object') return null;
+  const prev = last.tree;
+  last.tree = tree;
+  const keys = ['input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'cost_usd'];
+  if (!prev || keys.some((k) => (tree[k] ?? 0) < (prev[k] ?? 0))) return tree;
+  return { ...tree, ...Object.fromEntries(keys.map((k) => [k, typeof tree[k] === 'number' ? tree[k] - (prev[k] ?? 0) : tree[k]])) };
+}
+
 function refRecorded(sessionId: string) {
   const m = schema.sessionMessages;
   const rows = db.select({ content: m.content }).from(m).where(and(
@@ -101,11 +113,12 @@ function refRecorded(sessionId: string) {
   };
   const models = new Set<string>();
   const num = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : 0;
+  const last = { tree: null as any };
   for (const row of rows) {
     try {
       const event = JSON.parse(row.content);
       if (event?.type !== 'turn_usage') continue;
-      const inclusive = event.tree && typeof event.tree === 'object' ? event.tree : null;
+      const inclusive = refTurnTree(last, event.tree);
       total.turns += 1;
       total.input_tokens += num(inclusive?.input_tokens ?? event.inputTokens);
       total.output_tokens += num(inclusive?.output_tokens ?? event.outputTokens);

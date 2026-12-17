@@ -60,7 +60,12 @@ Works on macOS 13.5+, Windows 10 2004+, and Linux with glibc 2.33+ (Ubuntu
 - **Work together.** Every session has an `@handle`. _"Ask `@api-review` to check
   this migration"_: the message is delivered and the answer comes back. A
   session can also open its own sub-sessions.
-- **Routines** run a prompt on a schedule.
+- **See what you use.** Per account, project, model and session: tokens, what they
+  would cost at API prices, and which session filled your weekly limit.
+- **Ask for later.** _"Tomorrow at 9, tell me how the tests went"_, _"every
+  Monday"_: the session gets its reminder in the same conversation, asleep or
+  not, with no browser open.
+- **Routines** run a prompt on a schedule, each time in a new session.
 - **Find anything** with `Ctrl/⌘+K`: sessions, messages, files, projects.
 
 | | Claude | Codex | Antigravity | Cursor |

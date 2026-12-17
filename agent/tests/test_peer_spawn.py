@@ -184,6 +184,26 @@ class PeerSpawnTestCase(unittest.TestCase):
             return await task
         self.assertEqual(asyncio.run(run()), {"ok": True, "handle": "kid", "deleted": ["kid"]})
 
+    def test_reminders_are_the_callers_own_and_answered_by_the_hub(self):
+        """The calling session comes from the transport: an id in the model's
+        arguments changes nothing. A refusal reaches the model as an error."""
+        async def ask(answer):
+            self.events.clear()
+            task = asyncio.create_task(self.server.dispatch("peer_schedule", {
+                "source_session_id": "p", "op": "create",
+                "args": {"prompt": "x", "in_minutes": 5, "session_id": "o"}}, None))
+            while not self.events:
+                await asyncio.sleep(0.01)
+            ev = self.events[0]
+            self.assertEqual((ev["event"], ev["session_id"], ev["op"]), ("peer_schedule_request", "p", "create"))
+            await self.server.dispatch("peer_schedule_resolve", {"request_id": ev["request_id"], **answer}, None)
+            return await task
+        self.assertEqual(asyncio.run(ask({"ok": True, "result": {"reminder": {"id": "r1"}}})),
+                         {"ok": True, "reminder": {"id": "r1"}})
+        with self.assertRaises(RpcError) as cm:
+            asyncio.run(ask({"ok": False, "error": "that time is already past"}))
+        self.assertIn("already past", str(cm.exception))
+
     def test_peer_list_marks_children(self):
         self.server.sessions["c"] = _Fake("c", "kid", parent="p")
         self.server.sessions["c"].parent_handle = "parent"

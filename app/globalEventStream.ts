@@ -198,10 +198,15 @@ function docVisible(): boolean {
   return typeof document === 'undefined' || document.visibilityState === 'visible';
 }
 
+/** What "9 o'clock" means here: the zone reminders are read in (§14.142). */
+function browserZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
 // The focus POST's attention report: `attentive` plus the age of the proof.
-function focusAttention(): { attentive: boolean; attentiveAgeMs?: number } {
+function focusAttention(): { attentive: boolean; attentiveAgeMs?: number; tz?: string } {
   const age = attentionAgeMs();
-  return age == null ? { attentive: false } : { attentive: true, attentiveAgeMs: Math.round(age) };
+  return age == null ? { attentive: false } : { attentive: true, attentiveAgeMs: Math.round(age), tz: browserZone() };
 }
 
 // POST /focus with self-healing retry. Stops early if the focus changed under
@@ -262,7 +267,7 @@ function postAttention(): void {
   void fetch('/api/focus', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ conn: connId, kind: 'attention' }),
+    body: JSON.stringify({ conn: connId, kind: 'attention', tz: browserZone() }),
   }).then(async (r) => {
     const j = await r.json().catch(() => null);
     if (j && j.ok === false) noteAttentionProofLost();

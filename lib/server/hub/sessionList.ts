@@ -13,6 +13,7 @@ import { bgWorkCount, pruneStaleBgTasks, runningBgTasksIfWarm } from '@/lib/serv
 import { listVpsRuntimeSnapshots } from '@/lib/server/agent/vpsRuntimeSnapshot';
 import { compareVersions } from '@/lib/version';
 import { parseScheduledTasks } from '@/lib/scheduledTasks';
+import { shownReminders } from '@/lib/server/hub/reminderStore';
 import { parseSessionGoal } from '@/lib/sessionGoal';
 import { ultracodeOf } from '@/lib/providerConfigFlags';
 import { SESSION_PEER_AGENT_VERSION } from '@/lib/sessionHandle';
@@ -124,6 +125,7 @@ export function annotateSessionRows(
     return [r.id, hit?.ts ?? null] as const;
   }));
 
+  const reminders = shownReminders(rows.map((r) => r.id));
   const vpsRuntime = opts.vpsRuntime ?? listVpsRuntimeSnapshots();
   const agentVersions = new Map(vpsRuntime.map((v) => [v.id, v.agentVersion] as const));
 
@@ -144,6 +146,7 @@ export function annotateSessionRows(
       providerConfig: undefined as unknown as AgentSession['providerConfig'],
       scheduledTasksJson: undefined as unknown as AgentSession['scheduledTasksJson'],
       scheduledTasks: parseScheduledTasks(r.scheduledTasksJson),
+      ...(reminders.has(r.id) ? { reminders: reminders.get(r.id)! } : {}),
       promptCacheJson: undefined as unknown as AgentSession['promptCacheJson'],
       promptCache: parsePromptCache(r.promptCacheJson),
       goalJson: undefined as unknown as AgentSession['goalJson'],

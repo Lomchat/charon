@@ -1,10 +1,11 @@
 import 'server-only';
 import type { SessionTokenUsage } from '@/lib/sessionTokenUsage';
+import { treeTurn, type TreeUsage } from './treeUsage';
 import { FOLD_SLICE_EVENT_ROWS, foldSessionEventRows, warmSessionEventRows, type FoldOptions, type FoldRow } from './sessionRowCache';
 
 const count = (value: unknown): number | null => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 
-type TokenFold = { usage: SessionTokenUsage; requests: Set<string> };
+type TokenFold = { usage: SessionTokenUsage; requests: Set<string>; tree: TreeUsage | null };
 
 const TOKEN_LIKES = ['%"type":"endpoint_usage"%', '%"type":"turn_usage"%'];
 /** Event rows per synchronous slice of a cold fold (G1). */
@@ -27,12 +28,14 @@ function stepTokens(s: TokenFold, row: FoldRow): boolean {
     input = count(e.inputTokens); output = count(e.outputTokens); total = count(e.totalTokens);
     if (e.partial) result.partial = true;
   } else {
+    const tree: TreeUsage | null = e.tree && typeof e.tree === 'object' ? e.tree : null;
+    const u = tree && treeTurn(s.tree, tree);
+    if (tree) s.tree = tree;
     if (e.endpointAccounted) return true;
     result.legacyTurns++;
     // Older Codex records hold the last round trip, not every request in a
     // tool loop. Keep useful historical counts but explicitly mark coverage.
     result.partial = true;
-    const u = e.tree;
     input = count(u?.input_tokens ?? e.inputTokens);
     output = count(u?.output_tokens ?? e.outputTokens);
     if (e.provider === 'claude' && input !== null) {
@@ -67,11 +70,12 @@ function tokenFold(sessionId: string): FoldOptions<TokenFold> {
         requests: 0, legacyTurns: 0, missingInput: 0, missingOutput: 0, missingTotal: 0, partial: false,
       },
       requests: new Set(),
+      tree: null,
     }),
     // `usage` is copied (it is what callers publish). The request-id Set is
     // this module's private dedup index, never handed out, so it is shared
     // rather than copied on every read (one entry per request).
-    clone: (s) => ({ usage: { ...s.usage }, requests: s.requests }),
+    clone: (s) => ({ usage: { ...s.usage }, requests: s.requests, tree: s.tree }),
     step: stepTokens,
     sliceRows: TOKEN_FOLD_SLICE_ROWS,
     onComplete: (s) => publishWarmed(sessionId, s.usage),

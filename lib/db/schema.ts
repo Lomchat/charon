@@ -1,4 +1,4 @@
-import { sqliteTable, integer, text, index, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, integer, primaryKey, real, text, index, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { sql } from 'drizzle-orm';
 
 export const accountProfiles = sqliteTable('account_profiles', {
@@ -519,6 +519,42 @@ export const sessionScheduledResumes = sqliteTable('session_scheduled_resumes', 
   index('idx_session_scheduled_resumes_session').on(t.sessionId, t.status),
 ]);
 
+// Reminders (CLAUDE.md §14.142): a prompt the HUB sends to this session at a
+// date, once or on weekdays. One row per reminder; the occurrence being served
+// lives on it (`dueAt` … `sentAt`). Times are epoch ms but `createdAt` /
+// `updatedAt` (seconds). States and rules: lib/reminders.ts.
+export const sessionReminders = sqliteTable('session_reminders', {
+  id: text('id').primaryKey(),
+  sessionId: text('session_id').notNull().references(() => agentSessions.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  prompt: text('prompt').notNull(),
+  // Recurring: JSON weekdays (0 = Sunday) + 'HH:MM' in `timezone`; NULL = once.
+  days: text('days'),
+  time: text('time'),
+  timezone: text('timezone').notNull(),
+  nextRunAt: integer('next_run_at'),
+  state: text('state').notNull().default('scheduled'),
+  paused: integer('paused').notNull().default(0),
+  // The occurrence being served: its slot, its idempotency key, its transcript
+  // row, why it waits, its failed attempts and when the next one may go.
+  dueAt: integer('due_at'),
+  clientMessageId: text('client_message_id'),
+  rowId: integer('row_id'),
+  wait: text('wait'),
+  attempts: integer('attempts').notNull().default(0),
+  retryAt: integer('retry_at'),
+  noticed: integer('noticed').notNull().default(0),
+  sentAt: integer('sent_at'),
+  // How the last occurrence ended: 'done' | 'failed' | 'missed'.
+  lastResult: text('last_result'),
+  lastError: text('last_error'),
+  createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at').notNull().default(sql`(unixepoch())`),
+}, (t) => [
+  index('idx_session_reminders_session').on(t.sessionId),
+  index('idx_session_reminders_due').on(t.state, t.nextRunAt),
+]);
+
 export const sessionPendingPermissions = sqliteTable('session_pending_permissions', {
   id: text('id').primaryKey(),
   sessionId: text('session_id').notNull().references(() => agentSessions.id, { onDelete: 'cascade' }),
@@ -798,6 +834,7 @@ export const userCommands = sqliteTable('user_commands', {
 export type UserCommandRow = typeof userCommands.$inferSelect;
 export type AgentSessionMessageRow = typeof sessionMessages.$inferSelect;
 export type SessionScheduledResume = typeof sessionScheduledResumes.$inferSelect;
+export type SessionReminder = typeof sessionReminders.$inferSelect;
 // Internal compact-storage fields are deliberately not part of the API type:
 // route projections expose `wireContent ?? content` under the original
 // `content` key and never leak a second copy or implementation metadata.
@@ -818,3 +855,80 @@ export const customEndpoints = sqliteTable('custom_endpoints', {
   id: text('id').primaryKey(),
   config: text('config').notNull(),
 });
+
+// ── Usage ledger (§14.141) ───────────────────────────────────────────────────
+// What every model request cost in tokens, read by the agents from the CLIs'
+// own transcripts (usage_scan.py) or recorded by the hub for the providers
+// that keep none. It outlives sessions, machines and accounts: NO foreign key,
+// nothing here is ever deleted with them.
+
+/** Models and login tags by number: a request row stays small. `kind` =
+ *  'model' | 'owner' (`usage/owners.ts` says which account a tag is). */
+export const usageNames = sqliteTable('usage_names', {
+  id: integer('id').primaryKey(),
+  kind: text('kind').notNull(),
+  name: text('name').notNull(),
+}, (t) => [uniqueIndex('uq_usage_names_kind_name').on(t.kind, t.name)]);
+
+export const usageSessions = sqliteTable('usage_sessions', {
+  id: integer('id').primaryKey(),
+  provider: text('provider').notNull(),
+  nativeId: text('native_id').notNull(),
+  cwd: text('cwd').notNull().default(''),
+  /** The transcript's own title; `name` = Charon's, kept once it is deleted. */
+  title: text('title').notNull().default(''),
+  name: text('name'),
+  charonId: text('charon_id'),
+  parentCharonId: text('parent_charon_id'),
+}, (t) => [
+  uniqueIndex('uq_usage_sessions_provider_native').on(t.provider, t.nativeId),
+]);
+
+export const usageRequests = sqliteTable('usage_requests', {
+  /** Ingest order: what a reader has not folded yet (`seq > last`). */
+  seq: integer('seq').primaryKey({ autoIncrement: true }),
+  /** 52-bit hash of the request's own id: the same request never counts twice
+   *  (a re-read, a fork's copied history). */
+  key: integer('key').notNull(),
+  ts: integer('ts').notNull(), // ms
+  session: integer('session').notNull(),
+  model: integer('model').notNull(),
+  owner: integer('owner'),
+  sub: integer('sub').notNull().default(0),
+  fast: integer('fast').notNull().default(0),
+  input: integer('input').notNull(), // uncached
+  output: integer('output').notNull(),
+  cacheRead: integer('cache_read').notNull(),
+  cacheWrite5m: integer('cache_write_5m').notNull(),
+  cacheWrite1h: integer('cache_write_1h').notNull(),
+  /** Tokens written again because the cache was gone. */
+  miss: integer('miss').notNull().default(0),
+  /** A price the provider itself reported (Cursor); NULL = priced by token. */
+  usd: real('usd'),
+}, (t) => [
+  uniqueIndex('uq_usage_requests_key').on(t.key),
+  index('idx_usage_requests_ts').on(t.ts),
+]);
+
+/** A limit gauge's readings, on change. `win` = its length in minutes. */
+export const usageGauges = sqliteTable('usage_gauges', {
+  owner: integer('owner').notNull(),
+  win: integer('win').notNull(),
+  ts: integer('ts').notNull(), // ms
+  pct: real('pct').notNull(),
+  resetsAt: integer('resets_at').notNull(), // s
+}, (t) => [primaryKey({ columns: [t.owner, t.win, t.ts] })]);
+
+/** Limit resets the user spent from Charon. */
+export const usageResets = sqliteTable('usage_resets', {
+  owner: integer('owner').notNull(),
+  ts: integer('ts').notNull(), // ms
+}, (t) => [primaryKey({ columns: [t.owner, t.ts] })]);
+
+/** Public list price per model ($ per million tokens), one row per change:
+ *  a request keeps the price of its day. The first row covers everything before. */
+export const usagePrices = sqliteTable('usage_prices', {
+  model: text('model').notNull(),
+  since: integer('since').notNull(), // ms, 0 = first known
+  price: text('price').notNull(),
+}, (t) => [primaryKey({ columns: [t.model, t.since] })]);

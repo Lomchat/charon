@@ -1,4 +1,5 @@
 import 'server-only';
+import { treeTurn, type TreeUsage } from './treeUsage';
 import { FOLD_SLICE_EVENT_ROWS, foldSessionEventRows, warmSessionEventRows, type FoldOptions, type FoldRow } from './sessionRowCache';
 
 export type RecordedSessionUsage = {
@@ -12,7 +13,7 @@ export type RecordedSessionUsage = {
   models: string[];
 };
 
-type RecordedFold = { total: Omit<RecordedSessionUsage, 'models'>; models: Set<string> };
+type RecordedFold = { total: Omit<RecordedSessionUsage, 'models'>; models: Set<string>; tree: TreeUsage | null };
 
 /** Event rows per synchronous slice of a cold fold (G1). */
 export const RECORDED_FOLD_SLICE_ROWS = FOLD_SLICE_EVENT_ROWS;
@@ -23,7 +24,9 @@ function stepRecorded(s: RecordedFold, row: FoldRow): boolean {
   try {
     const event = JSON.parse(row.content);
     if (event?.type !== 'turn_usage') return false;
-    const inclusive = event.tree && typeof event.tree === 'object' ? event.tree : null;
+    const tree: TreeUsage | null = event.tree && typeof event.tree === 'object' ? event.tree : null;
+    const inclusive = tree && treeTurn(s.tree, tree);
+    if (tree) s.tree = tree;
     const total = s.total;
     total.turns += 1;
     total.input_tokens += num(inclusive?.input_tokens ?? event.inputTokens);
@@ -48,8 +51,9 @@ const RECORDED_FOLD: FoldOptions<RecordedFold> = {
       duration_ms: 0, cost_usd: 0,
     },
     models: new Set(),
+    tree: null,
   }),
-  clone: (s) => ({ total: { ...s.total }, models: new Set(s.models) }),
+  clone: (s) => ({ total: { ...s.total }, models: new Set(s.models), tree: s.tree }),
   step: stepRecorded,
   sliceRows: RECORDED_FOLD_SLICE_ROWS,
 };

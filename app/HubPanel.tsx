@@ -68,6 +68,8 @@ import ResetCalendar, { ResetNoticeDot } from './ResetCalendar';
 import { outcome } from './outcome';
 import type { PathFavoriteEdit } from './PathFavorite';
 import ResetsModalHost from './ResetsModalHost';
+import UsageModalHost from './usage/UsageModalHost';
+import { openUsage } from './usage/usageModalStore';
 import { accountGroupRepresentative, buildAccountGroups, type AccountGroup } from '@/lib/accountGroups';
 import { useShowHidden } from './showPaused';
 import { dropOtherLoginUsage, putUsage, useUsageFeed } from './usageStore';
@@ -87,7 +89,7 @@ import { useBrowserNotifications, saveBrowserNotifications, readBrowserNotificat
 import { playNotificationSound, setNotificationSoundChoice } from './notificationSound';
 import { NOTIFICATION_SOUND_KEYS } from '@/lib/notificationSounds';
 import {
-  IconAlarm, IconArrowClockwise, IconBellFill, IconBellSlash, IconGear, IconSearch,
+  IconAlarm, IconArrowClockwise, IconBarChart, IconBellFill, IconBellSlash, IconGear, IconSearch,
   IconServers, IconVolumeMute, IconVolumeUp, IconTelegram, IconPeople,
   IconMenu, IconPanelRight, IconRobot, IconThreeDotsVertical,
 } from './icons';
@@ -2255,6 +2257,9 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
           </button>
           {/* Every account's weekly refills and banked resets, on a month (§14.126). */}
           <ResetCalendar enabled={backends} onOpenRoutine={openRoutine} />
+          <button className="head-btn" onClick={() => openUsage()} title="usage — who used what, and the limits" aria-label="usage" data-label="usage">
+            <IconBarChart />
+          </button>
           <button className="head-btn model-notice-anchor" onClick={() => setAccountsOpen(true)}
             title={accountsNeedAttention(accountsState.data, backends) ? 'accounts — action needed' : 'accounts — sign in once, for every machine'}
             aria-label="accounts" data-label="accounts">
@@ -2673,6 +2678,8 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
 
       {/* THE resets modal (§14.126): the usage popovers and the calendar open it. */}
       <ResetsModalHost />
+      {/* THE usage modal (§14.141): the header button and the gauges open it. */}
+      <UsageModalHost onOpenSession={openSessionFromPanel} />
       {accountsOpen && <AccountsModal enabled={(p) => backends[p]} onClose={() => setAccountsOpen(false)}
         onLogin={(provider, account) => setHubLogin({ provider, accountId: account?.id ?? null })} />}
       {hubLogin && <AccountLoginModal key={`${hubLogin.provider}:${hubLogin.accountId ?? 'new'}`} provider={hubLogin.provider}

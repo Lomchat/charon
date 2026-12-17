@@ -71,6 +71,19 @@
   --syn-string:      #a0c87b;
   --diff-add:        #a0c87b;
 
+  /* Chart series, in THIS order: neighbours stay apart for every kind of colour
+     vision (checked as a set on the surface). An entity keeps its slot. */
+  --series-1:        #338ced;
+  --series-2:        #e76624;
+  --series-3:        #00a888;
+  --series-4:        #d28e05;
+  --series-5:        #e24d8b;
+  --series-6:        #0aac23;
+  --series-7:        #9887ef;
+  --series-8:        #eb6263;
+  --series-ink:      #ffffff;  /* text on a series colour… */
+  --series-ink-dark: #0b0b0b;  /* …and on the yellow one */
+
   /* Depth. Three distinct jobs, three tokens: --shade darkens a surface
      (`background`), --shadow-color casts a shadow, --scrim covers the page
      behind a modal. They are all black here; a light theme must keep the
@@ -176,6 +189,18 @@
   --syn-string:      #3d7a1f;
   --diff-add:        #3d7a1f;
 
+  /* Chart series */
+  --series-1:        #257de0;
+  --series-2:        #f47230;
+  --series-3:        #00b894;
+  --series-4:        #f2a600;
+  --series-5:        #ee7fac;
+  --series-6:        #008a17;
+  --series-7:        #6a4ce2;
+  --series-8:        #ec4647;
+  --series-ink:      #ffffff;  /* text on a series colour… */
+  --series-ink-dark: #0b0b0b;  /* …and on the yellow one */
+
   /* --shade and --shadow-color lift off black: at the alphas the UI uses
      (.2–.5) black turns every inset row into a hole on a light ground. The
      scrim stays dark — it is the one that has to hide the page. */
@@ -264,6 +289,18 @@
   --syn-comment:     #7a7469;
   --syn-string:      #a9bd85;
   --diff-add:        #a9bd85;
+
+  /* Chart series */
+  --series-1:        #338ced;
+  --series-2:        #e76624;
+  --series-3:        #00a888;
+  --series-4:        #d28e05;
+  --series-5:        #e24d8b;
+  --series-6:        #0aac23;
+  --series-7:        #9887ef;
+  --series-8:        #eb6263;
+  --series-ink:      #ffffff;  /* text on a series colour… */
+  --series-ink-dark: #0b0b0b;  /* …and on the yellow one */
 
   --shade:           #000000;
   --shadow-color:    #000000;
@@ -356,6 +393,18 @@
   --syn-comment:     #5d6c79;
   --syn-string:      #c41a16;
   --diff-add:        #248a3d;
+
+  /* Chart series */
+  --series-1:        #257de0;
+  --series-2:        #f47230;
+  --series-3:        #00b894;
+  --series-4:        #f2a600;
+  --series-5:        #ee7fac;
+  --series-6:        #008a17;
+  --series-7:        #6a4ce2;
+  --series-8:        #ec4647;
+  --series-ink:      #ffffff;  /* text on a series colour… */
+  --series-ink-dark: #0b0b0b;  /* …and on the yellow one */
 
   /* Black at the alphas this UI uses turns every inset row into a hole on a
      white ground; the scrim alone still has to hide the page. */
@@ -458,6 +507,18 @@
   --syn-comment:     #6c7986;
   --syn-string:      #fc6a5d;
   --diff-add:        #30d158;
+
+  /* Chart series */
+  --series-1:        #338ced;
+  --series-2:        #e76624;
+  --series-3:        #00a888;
+  --series-4:        #d28e05;
+  --series-5:        #e24d8b;
+  --series-6:        #0aac23;
+  --series-7:        #9887ef;
+  --series-8:        #eb6263;
+  --series-ink:      #ffffff;  /* text on a series colour… */
+  --series-ink-dark: #0b0b0b;  /* …and on the yellow one */
 
   --shade:           #000000;
   --shadow-color:    #000000;
