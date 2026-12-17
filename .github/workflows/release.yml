@@ -58,7 +58,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with: { name: release, path: served/latest/download }
       - name: Install
         run: CHARON_NO_OPEN=1 CHARON_RELEASE_URL="file://$PWD/served" sh served/latest/download/install.sh
@@ -82,7 +82,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with: { name: release, path: served/latest/download }
       - name: Install and use as an ordinary user
         run: |
@@ -104,7 +104,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with: { name: release, path: served/latest/download }
       - name: A WSL2 distribution with a user
         shell: powershell
@@ -150,7 +150,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with: { name: release, path: release }
       - run: gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --title "Charon ${GITHUB_REF_NAME#v}" --generate-notes
         env: { GH_TOKEN: '${{ github.token }}' }
