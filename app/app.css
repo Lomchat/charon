@@ -6522,8 +6522,8 @@ button.mem-by:hover { color: var(--accent-strong); text-decoration: underline; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-vps-id { flex: none; width: 100%; align-items: center; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-vps-id > :not(.cs-vps-name) { display: none; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-vps-name { max-width: 100%; font-size: 7.5px; letter-spacing: .04em; text-overflow: clip; }
-  .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-path-group,
-  .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-path-group + .cs-path-group { margin-top: 7px; }
+  .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-path-group { margin-top: 7px; }
+  .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-path-group + .cs-path-group { margin-top: 0; padding-top: 8px; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-path-head { justify-content: center; width: auto; margin: 0 4px 2px; padding: 3px 0; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-path-head > :not(.cs-path-ico) { display: none; }
   .app-root[data-side="icons"] .app-sidebar:not(.peek) .cs-sub-fold { margin: -1px auto 0; padding: 1px 5px 2px; }

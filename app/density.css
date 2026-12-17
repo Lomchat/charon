@@ -29,7 +29,8 @@ html[data-density='small'] .cs-card.is-sub {
 }
 html[data-density='small'] .cs-sub-fold { margin-left: calc(8px + var(--sub-depth, 1) * 12px); }
 html[data-density='small'] .cs-path-group { margin-top: 8px; }
-html[data-density='small'] .cs-path-group + .cs-path-group { margin-top: 12px; }
+/* The gap between folders is padding (app.css): the same 12px + 1px as before. */
+html[data-density='small'] .cs-path-group + .cs-path-group { margin-top: 0; padding-top: 13px; }
 html[data-density='small'] .cs-path-head { width: calc(100% - 16px); margin: 0 8px 2px; padding: 3px 2px; }
 html[data-density='small'] .cs-card-top { gap: 6px; }
 html[data-density='small'] .cs-card-name { font-size: 12px; }
