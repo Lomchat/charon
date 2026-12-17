@@ -8,6 +8,10 @@ import { PROVIDERS, SESSION_PROVIDERS } from '@/lib/sessionCapabilities';
 import { pickVpsRuntimeFields } from '@/lib/vpsRuntimeFields';
 import type { Vps, VpsFolder, VpsPath } from '@/lib/db/schema';
 import { diagnoseVps, VpsHealthChips, type VpsFixAction } from './vpsHealth';
+import { askConfirm } from './dialogs';
+import { IconFolder } from './fileIcons';
+import { IconChevronDown, IconGrip, IconPlus, IconSearch, IconServers, IconTrash, IconXLg } from './icons';
+import Modal, { ModalError } from './Modal';
 import { useSearchAutoFocus, useVpsSearch } from './vpsSearch';
 import { compareVpsPaths, PathInput, type KnownPath } from './PathChooser';
 import { useReorder } from './useReorder';
@@ -188,14 +192,6 @@ export default function DataModal({
     });
   }, [liveVps]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
   function notify(nextVps?: Vps[], nextFolders?: VpsFolder[], nextPaths?: VpsPath[]) {
     onChange?.({
       vps: nextVps ?? vpsList,
@@ -325,7 +321,7 @@ export default function DataModal({
     } catch (e: any) { setErr(e?.message ?? String(e)); return false; }
   }
   async function deleteVps(id: string, name: string) {
-    if (!confirm(`Delete ${name}?\nIts paths and sessions will also be deleted.`)) return;
+    if (!await askConfirm({ title: 'Delete machine', body: <><b>{name}</b>, its paths and its sessions are removed from Charon.</>, confirmLabel: 'Delete' })) return;
     try {
       await api.deleteVps(id);
       const nextVps = vpsList.filter((v) => v.id !== id);
@@ -339,7 +335,7 @@ export default function DataModal({
   async function addFolder() {
     setErr(null);
     const name = newFolderName.trim();
-    if (!name) { setErr('name required'); return; }
+    if (!name) { setErr('A name is required'); return; }
     try {
       const row = await api.createVpsFolder({ name });
       const next = [...folders, row];
@@ -358,12 +354,12 @@ export default function DataModal({
     } catch (e: any) { setErr(e?.message ?? String(e)); return false; }
   }
   async function deleteFolder(id: string, name: string) {
-    if (id === DEFAULT_FOLDER_ID) { setErr('the default folder cannot be deleted'); return; }
+    if (id === DEFAULT_FOLDER_ID) { setErr('The default folder cannot be deleted'); return; }
     const inside = vpsByFolder.get(id) ?? [];
-    const msg = inside.length > 0
-      ? `Delete folder "${name}"?\nIts ${inside.length} machines will be moved to "No folder".`
-      : `Delete folder "${name}"?`;
-    if (!confirm(msg)) return;
+    if (!await askConfirm({
+      title: 'Delete folder', confirmLabel: 'Delete',
+      body: <><b>{name}</b>{inside.length > 0 && `: its ${inside.length} machine${inside.length === 1 ? ' moves' : 's move'} to “No folder”.`}</>,
+    })) return;
     try {
       await api.deleteVpsFolder(id);
       const nextFolders = folders.filter((f) => f.id !== id);
@@ -605,91 +601,88 @@ export default function DataModal({
     ? folders.find((f) => f.id === activeDecoded.id) ?? null
     : null;
 
-  return (
-    <div className="app-modal-bg" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="app-modal data-modal data-modal-v2">
-        <button className="modal-close" onClick={onClose}>✕</button>
-        <header className="data-head">
-          <h2>Machines & paths</h2>
-          <div className="data-head-actions">
-            <button
-              className="data-add-vps-btn"
-              onClick={() => { setAddFolderOpen(!addFolderOpen); setAddVpsOpen(false); }}
-            >{addFolderOpen ? '− cancel' : '+ folder'}</button>
-            {localMachine && !localMachine.unavailable && !localMachine.machineId && localMachine.candidates.length === 0 && (
-              <button className="data-add-vps-btn" onClick={() => void addThisComputer()}>+ this computer</button>
-            )}
-            <button
-              className="data-add-vps-btn"
-              onClick={() => { setAddVpsOpen(!addVpsOpen); setAddFolderOpen(false); }}
-            >{addVpsOpen ? '− cancel' : '+ machine'}</button>
-          </div>
-        </header>
-        <div className="data-search">
-          <span className="data-search-glyph">⌕</span>
-          <input
-            ref={searchRef}
-            className="data-search-input"
-            placeholder="filter — name, ip or project path…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              // Escape clears the filter FIRST (the modal's window-level
-              // Escape listener sits behind this stopPropagation).
-              if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery(''); }
-            }}
-            autoCapitalize="off" autoCorrect="off" spellCheck={false}
-          />
-          {search.active && (
-            <span className="data-search-count">{shownCount}/{vpsList.length}</span>
-          )}
-          {query && (
-            <button
-              className="data-search-clear"
-              onClick={() => { setQuery(''); searchRef.current?.focus(); }}
-              title="clear the filter (Esc)"
-            >✕</button>
-          )}
-        </div>
-        <p className="data-help">
-          {search.active
-            ? 'Filtering — clear the search box to drag folders or machines again.'
-            : 'Drag folders to reorder them, or a machine to move it to another folder (or change its order).'}
-        </p>
+  const named = folders.filter((f) => f.id !== DEFAULT_FOLDER_ID).length;
 
-        {err && <div className="data-err">{err}</div>}
+  return (
+    <Modal title="Machines & paths" icon={<IconServers />} size="lg" fill bodyClass="data-modal" onClose={onClose}
+      sub={`${vpsList.length} machine${vpsList.length === 1 ? '' : 's'} · ${named} folder${named === 1 ? '' : 's'}`}>
+        <div className="st-bar">
+          <div className="st-search">
+            <IconSearch />
+            <input
+              ref={searchRef}
+              className="st-input"
+              placeholder="Name, IP or project path"
+              aria-label="Filter the machines"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                // Escape clears the filter FIRST (the frame's window-level
+                // Escape sits behind this stopPropagation).
+                if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery(''); }
+              }}
+              autoCapitalize="off" autoCorrect="off" spellCheck={false}
+            />
+            {search.active && <span className="st-card-aside">{shownCount}/{vpsList.length}</span>}
+            {query && (
+              <button type="button" className="st-ib" title="Clear · Esc" aria-label="Clear the filter"
+                onClick={() => { setQuery(''); searchRef.current?.focus(); }}><IconXLg /></button>
+            )}
+          </div>
+          <button type="button" className="st-btn" aria-expanded={addFolderOpen}
+            onClick={() => { setAddFolderOpen(!addFolderOpen); setAddVpsOpen(false); }}><IconPlus />Folder</button>
+          {localMachine && !localMachine.unavailable && !localMachine.machineId && localMachine.candidates.length === 0 && (
+            <button type="button" className="st-btn" onClick={() => void addThisComputer()}><IconPlus />This computer</button>
+          )}
+          <button type="button" className="st-btn primary" aria-expanded={addVpsOpen}
+            onClick={() => { setAddVpsOpen(!addVpsOpen); setAddFolderOpen(false); }}><IconPlus />Machine</button>
+        </div>
+
+        {err && <ModalError>{err}</ModalError>}
 
         {addFolderOpen && (
-          <div className="data-add data-add-folder">
-            <input
-              placeholder="folder name"
-              value={newFolderName}
-              onChange={(e) => setNewFolderName(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') addFolder(); else if (e.key === 'Escape') setAddFolderOpen(false); }}
-              autoFocus
-            />
-            <button className="primary" onClick={addFolder} disabled={!newFolderName.trim()}>create</button>
-          </div>
+          <section className="st-card data-add">
+            <div className="st-bar">
+              <input
+                className="st-input"
+                placeholder="Folder name"
+                aria-label="Folder name"
+                value={newFolderName}
+                onChange={(e) => setNewFolderName(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') addFolder(); else if (e.key === 'Escape') { e.stopPropagation(); setAddFolderOpen(false); } }}
+                autoFocus
+              />
+              <button type="button" className="st-btn" onClick={() => setAddFolderOpen(false)}>Cancel</button>
+              <button type="button" className="st-btn primary" onClick={addFolder} disabled={!newFolderName.trim()}>Create</button>
+            </div>
+          </section>
         )}
 
         {addVpsOpen && (
-          <div className="data-add data-add-vps">
-            <input placeholder="name" value={vpsForm.name} onChange={(e) => setVpsForm({ ...vpsForm, name: e.target.value })} autoFocus />
-            <input placeholder="ip or hostname" value={vpsForm.ip} onChange={(e) => setVpsForm({ ...vpsForm, ip: e.target.value })} />
-            <input placeholder="ssh user" value={vpsForm.sshUser} onChange={(e) => setVpsForm({ ...vpsForm, sshUser: e.target.value })} style={{ maxWidth: 100 }} />
-            <input placeholder="port" value={vpsForm.sshPort} onChange={(e) => setVpsForm({ ...vpsForm, sshPort: e.target.value })} style={{ maxWidth: 60 }} inputMode="numeric" />
-            <input placeholder="default path (opt.)" value={vpsForm.defaultPath} onChange={(e) => setVpsForm({ ...vpsForm, defaultPath: e.target.value })} />
-            <PickerControl
-              value={vpsForm.folderId}
-              onValueChange={(nextValue) => setVpsForm({ ...vpsForm, folderId: nextValue })}
-              title="target folder"
-            >
-              {sortedFolders.map((f) => (
-                <option key={f.id} value={f.id}>{f.name}</option>
-              ))}
-            </PickerControl>
-            <button className="primary" onClick={addVps}>create</button>
-          </div>
+          <section className="st-card data-add">
+            <div className="st-cols">
+              <label className="st-field"><span>Name</span>
+                <input className="st-input" value={vpsForm.name} onChange={(e) => setVpsForm({ ...vpsForm, name: e.target.value })} autoFocus /></label>
+              <label className="st-field"><span>IP or hostname</span>
+                <input className="st-input st-mono" value={vpsForm.ip} onChange={(e) => setVpsForm({ ...vpsForm, ip: e.target.value })} /></label>
+              <label className="st-field"><span>SSH user</span>
+                <input className="st-input st-mono" value={vpsForm.sshUser} onChange={(e) => setVpsForm({ ...vpsForm, sshUser: e.target.value })} /></label>
+              <label className="st-field"><span>Port</span>
+                <input className="st-input st-mono" value={vpsForm.sshPort} onChange={(e) => setVpsForm({ ...vpsForm, sshPort: e.target.value })} inputMode="numeric" /></label>
+              <label className="st-field"><span>Default path <small>optional</small></span>
+                <input className="st-input st-mono" value={vpsForm.defaultPath} onChange={(e) => setVpsForm({ ...vpsForm, defaultPath: e.target.value })} /></label>
+              <label className="st-field"><span>Folder</span>
+                <PickerControl value={vpsForm.folderId} onValueChange={(nextValue) => setVpsForm({ ...vpsForm, folderId: nextValue })}>
+                  {sortedFolders.map((f) => (
+                    <option key={f.id} value={f.id}>{f.name}</option>
+                  ))}
+                </PickerControl></label>
+            </div>
+            <div className="st-bar data-add-foot">
+              <button type="button" className="st-btn" onClick={() => setAddVpsOpen(false)}>Cancel</button>
+              <button type="button" className="st-btn primary" onClick={addVps}>Create</button>
+            </div>
+          </section>
         )}
 
         <DndContext
@@ -704,7 +697,7 @@ export default function DataModal({
               <div className="data-empty">no folders — click on « + folder » to start</div>
             )}
             {search.active && shownCount === 0 && (
-              <div className="data-empty">no machine matches « {query.trim()} »</div>
+              <p className="am-empty">No machine matches “{query.trim()}”</p>
             )}
             {/* Draggable folders: reorderable among themselves via DnD */}
             <SortableContext
@@ -777,19 +770,15 @@ export default function DataModal({
           <DragOverlay>
             {activeVps ? (
               <div className="dv-card-drag-overlay">
-                <span className="dv-glyph">▣</span>
-                <span className="dv-name">{activeVps.name}</span>
+                <b className="dv-name">{activeVps.name}</b>
                 <span className="dv-host">{machineAddress(activeVps)}</span>
               </div>
             ) : activeFolder ? (
-              <div className="dv-folder-drag-overlay">
-                <span>▤ {activeFolder.name}</span>
-              </div>
+              <div className="dv-card-drag-overlay"><IconFolder /><b>{activeFolder.name}</b></div>
             ) : null}
           </DragOverlay>
         </DndContext>
-      </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -852,26 +841,21 @@ function SortableFolder({
     <section
       ref={setNodeRef}
       style={style}
-      className={`data-folder-card${isDragging ? ' is-dragging' : ''}${collapsed ? ' is-collapsed' : ''}`}
+      className={`st-card data-folder${isDragging ? ' is-dragging' : ''}`}
       {...attributes}
     >
-      <header className="data-folder-head">
+      <header className="st-card-h is-bar">
         {dragDisabled
-          ? <span className="data-folder-drag-handle is-off" title="clear the search box to reorder">⋮⋮</span>
-          : <span className="data-folder-drag-handle" {...listeners} title="drag to reorder folders">⋮⋮</span>}
-        <button
-          className="data-folder-caret"
-          onClick={onToggleCollapsed}
-          onPointerDown={(e) => e.stopPropagation()}
-          title={collapsed ? 'expand folder' : 'collapse folder'}
-        >{collapsed ? '▸' : '▾'}</button>
-        <span className="data-folder-glyph">▤</span>
-        <RenameInput className="data-folder-name-input" initial={folder.name} onSubmit={onRename} ariaLabel="folder name" />
-        <span className="data-folder-count">
+          ? <span className="data-grip is-off" title="Clear the filter to reorder"><IconGrip /></span>
+          : <span className="data-grip" {...listeners} title="Drag to reorder"><IconGrip /></span>}
+        <Caret collapsed={collapsed} onToggle={onToggleCollapsed} what="folder" />
+        <span className="st-card-title"><IconFolder /></span>
+        <RenameInput className="data-name" initial={folder.name} onSubmit={onRename} ariaLabel="folder name" title="Rename" />
+        <span className="st-card-aside">
           {vps.length === totalVps ? totalVps : `${vps.length}/${totalVps}`} machine{totalVps === 1 ? '' : 's'}
         </span>
         {folder.id !== DEFAULT_FOLDER_ID && (
-          <button className="dv-btn danger" onClick={onDelete} title="delete this folder">✕</button>
+          <button type="button" className="st-ib danger" onClick={onDelete} title="Delete this folder" aria-label="Delete this folder"><IconTrash /></button>
         )}
       </header>
       {!collapsed && (
@@ -881,7 +865,7 @@ function SortableFolder({
             strategy={verticalListSortingStrategy}
           >
             {vps.length === 0 && (
-              <div className="data-folder-empty">empty — drag a machine here</div>
+              <p className="data-empty">Empty: drag a machine here</p>
             )}
             {vps.map((v) => (
               <SortableVpsCard
@@ -922,6 +906,15 @@ function useSortableWithDroppable(folderId: string, disabled = false) {
   const sortable = useSortable({ id: folderDragId(folderId), disabled });
   const droppable = useDroppable({ id: folderDropZoneId(folderId), disabled });
   return { ...sortable, setDroppableNodeRef: droppable.setNodeRef };
+}
+
+/** Folds a folder or a machine to its one line. */
+function Caret({ collapsed, onToggle, what }: { collapsed: boolean; onToggle: () => void; what: string }) {
+  return (
+    <button type="button" className={`data-caret${collapsed ? ' is-closed' : ''}`} onClick={onToggle}
+      onPointerDown={(e) => e.stopPropagation()} aria-expanded={!collapsed}
+      title={collapsed ? 'Unfold' : 'Fold'} aria-label={`${collapsed ? 'Unfold' : 'Fold'} this ${what}`}><IconChevronDown /></button>
+  );
 }
 
 // A name edited in place: Enter or leaving the field commits, Escape reverts.
@@ -1012,18 +1005,13 @@ function StaticFolder({
   // The body is droppable so we can drop VPSes into it at drag-end.
   const { setNodeRef: setBodyRef } = useDroppable({ id: folderDropZoneId(folder.id), disabled: dragDisabled });
   return (
-    <section className={`data-folder-card data-folder-static${collapsed ? ' is-collapsed' : ''}`}>
-      <header className="data-folder-head">
-        <button
-          className="data-folder-caret"
-          onClick={onToggleCollapsed}
-          title={collapsed ? 'expand folder' : 'collapse folder'}
-        >{collapsed ? '▸' : '▾'}</button>
-        {/* No drag handle here: this folder is locked in last position */}
-        <span className="data-folder-lock" title="folder locked in last position">🔒</span>
-        <span className="data-folder-glyph">▤</span>
-        <span className="data-folder-name-static">{folder.name}</span>
-        <span className="data-folder-count">
+    <section className="st-card data-folder">
+      <header className="st-card-h is-bar">
+        {/* No grip here: this folder is locked in last position. */}
+        <Caret collapsed={collapsed} onToggle={onToggleCollapsed} what="folder" />
+        <span className="st-card-title"><IconFolder />{folder.name}</span>
+        <span className="st-gap" />
+        <span className="st-card-aside">
           {vps.length === totalVps ? totalVps : `${vps.length}/${totalVps}`} machine{totalVps === 1 ? '' : 's'}
         </span>
       </header>
@@ -1034,7 +1022,7 @@ function StaticFolder({
           strategy={verticalListSortingStrategy}
         >
           {vps.length === 0 && (
-            <div className="data-folder-empty">empty — drag a machine here or use the select next to a machine</div>
+            <p className="data-empty">Empty: drag a machine here</p>
           )}
           {vps.map((v) => (
             <SortableVpsCard
@@ -1155,57 +1143,52 @@ function SortableVpsCard({
   };
 
   return (
-    <section ref={setNodeRef} style={style} className={`data-vps-card agent-${status}${isDragging ? ' is-dragging' : ''}${collapsed ? ' is-collapsed' : ''}`} {...attributes}>
+    <section ref={setNodeRef} style={style} className={`data-vps${isDragging ? ' is-dragging' : ''}`} {...attributes}>
       <header className="data-vps-head">
         {dragDisabled
-          ? <span className="data-vps-drag-handle is-off" title="clear the search box to drag">⋮⋮</span>
-          : <span className="data-vps-drag-handle" {...listeners} title="drag to reorder or move to another folder">⋮⋮</span>}
-        <button
-          className="data-vps-caret"
-          onClick={() => setCollapsed((c) => !c)}
-          onPointerDown={(e) => e.stopPropagation()}
-          title={collapsed ? 'expand machine' : 'collapse machine'}
-        >{collapsed ? '▸' : '▾'}</button>
-        <span className="dv-glyph">▣</span>
+          ? <span className="data-grip is-off" title="Clear the filter to drag"><IconGrip /></span>
+          : <span className="data-grip" {...listeners} title="Drag to reorder or to another folder"><IconGrip /></span>}
+        <Caret collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} what="machine" />
         <RenameInput
-          className="dv-name dv-name-input"
+          className="data-name"
           initial={v.name}
           onSubmit={onRename}
-          title="rename this machine"
+          title="Rename"
           ariaLabel="machine name"
           maxLength={120}
         />
         <span className="dv-host">{machineAddress(v)}</span>
-        <PickerControl
-          className="dv-folder-select"
-          value={v.folderId}
-          onValueChange={(nextValue) => onChangeFolder(nextValue)}
-          onPointerDown={(e) => e.stopPropagation()}
-          title="change folder"
-        >
-          {allFolders.map((f) => (
-            <option key={f.id} value={f.id}>{f.name}</option>
-          ))}
-        </PickerControl>
         <div className="dv-actions">
-          <button className="dv-btn" onClick={onLogin} title={PROVIDERS.claude.backend.login.title}>login</button>
+          <PickerControl
+            className="is-sm"
+            value={v.folderId}
+            onValueChange={(nextValue) => onChangeFolder(nextValue)}
+            onPointerDown={(e) => e.stopPropagation()}
+            title="Folder"
+          >
+            {allFolders.map((f) => (
+              <option key={f.id} value={f.id}>{f.name}</option>
+            ))}
+          </PickerControl>
+          <button type="button" className="st-btn sm" onClick={onLogin} title={PROVIDERS.claude.backend.login.title}>Sign in</button>
           {/* The scope chosen when the agent was installed (§14.100). A fresh
               box has no ~/.claude/settings.json yet, so that choice was a
               policy taken blind — it has to stay changeable here. */}
           <button
-            className="dv-btn"
+            type="button"
+            className="st-btn sm"
             onClick={onSettingScope}
             title={providerText.settingScopeTitle(v.claudeSettingSources)}
-          >settings scope</button>
+          >Settings scope</button>
           {canGoLocal && (
-            <button className="dv-btn" onClick={() => onTransport('local')}
+            <button type="button" className="st-btn sm" onClick={() => onTransport('local')}
               title={'Charon runs on this computer\nSame agent, sessions and shells, reached without SSH'}
-            >use without SSH</button>
+            >Use without SSH</button>
           )}
           {isLocalMachine(v) && v.ip !== 'localhost' && (
-            <button className="dv-btn" onClick={() => onTransport('ssh')} title={`Back to ${v.sshUser}@${v.ip}`}>use SSH</button>
+            <button type="button" className="st-btn sm" onClick={() => onTransport('ssh')} title={`Back to ${v.sshUser}@${v.ip}`}>Use SSH</button>
           )}
-          <button className="dv-btn danger" onClick={onDelete} title="delete this machine">✕</button>
+          <button type="button" className="st-ib danger" onClick={onDelete} title="Delete this machine" aria-label="Delete this machine"><IconTrash /></button>
         </div>
         {/* Health chips: one per layer, hover for the why; each broken chip is
             followed by ITS repair button (install / start / update / retry /
@@ -1217,7 +1200,7 @@ function SortableVpsCard({
       {!collapsed && (
       <div className="data-vps-paths">
         {vpsPathsRows.length === 0 && (
-          <div className="dv-empty">no paths registered for this machine</div>
+          <p className="data-empty">No path yet</p>
         )}
         {vpsPathsRows.map((p) => (
           <div key={p.id} className={`dv-path-row${pathsMovable ? ' is-movable' : ''}`}
@@ -1226,7 +1209,7 @@ function SortableVpsCard({
               e.currentTarget.draggable = !(e.target as Element).closest('input, button');
             } : undefined}
           >
-            <span className="dv-path-glyph">▤</span>
+            <IconFolder />
             <input
               className="dv-path-label"
               defaultValue={p.label ?? ''}
@@ -1237,27 +1220,29 @@ function SortableVpsCard({
                 }
               }}
               onPointerDown={(e) => e.stopPropagation()}
-              title="custom label (empty = path basename)"
+              title="Label (empty = the folder's name)" aria-label="Path label"
             />
             <span className="dv-path-path">{p.path}</span>
-            <button className="dv-path-del" onClick={() => onDeletePath(p.id)} title="delete this path">✕</button>
+            <button type="button" className="st-ib danger" onClick={() => onDeletePath(p.id)} title="Remove this path" aria-label="Remove this path"><IconXLg /></button>
           </div>
         ))}
-        <div className="dv-add-path">
-          <span className="dv-add-glyph">+</span>
+        <div className="dv-path-row is-add">
+          <IconPlus />
           <input
-            placeholder="label (optional)"
+            className="dv-path-label"
+            placeholder="Label"
+            aria-label="Label of the new path"
             value={pathInput.label}
             onChange={(e) => onSetPathInput('label', e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') onAddPath(); }}
             onPointerDown={(e) => e.stopPropagation()}
           />
           <PathInput
-            className="dv-add-path-input"
+            className="dv-path-label st-mono"
             ariaLabel="path to add"
             vpsId={v.id}
             known={NO_KNOWN_PATHS}
-            placeholder="/srv/foo  (type / to browse)"
+            placeholder="Add a path: type / to browse"
             value={pathInput.path}
             onChange={(value) => onSetPathInput('path', value)}
             onSubmit={onAddPath}
@@ -1266,14 +1251,15 @@ function SortableVpsCard({
             onPointerDown={(e) => e.stopPropagation()}
           />
           <button
-            className="dv-add-btn"
+            type="button"
+            className="st-btn sm"
             onClick={onAddPath}
             disabled={!pathInput.path.trim() || !!pathInput.busy}
-          >{pathInput.busy ? '…' : 'add'}</button>
+          >{pathInput.busy ? '…' : 'Add'}</button>
         </div>
         {(pathInput.error || preview) && (
           <div className={`dv-add-status${pathInput.error || preview?.err ? ' is-error' : ''}`} role="status">
-            {pathInput.error ? `⚠ ${pathInput.error}` : preview?.text}
+            {pathInput.error || preview?.text}
           </div>
         )}
       </div>

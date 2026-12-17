@@ -1,4 +1,5 @@
 'use client';
+import { askConfirm } from './dialogs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import type { AgentKind, GitFileEntry, GitStatusResponse } from '@/lib/types/api';
@@ -8,7 +9,7 @@ import HistoryModal from './HistoryModal';
 import ReviewModal from './ReviewModal';
 import { fileStatusLabel, gitReasonHint, refreshGit, useGitStatus, workspaceDirtyCount } from './gitStore';
 import { providerName, providerText } from '@/lib/providerText';
-import { IconSparkle } from './icons';
+import { IconSparkle, IconGitBranch } from './icons';
 import { IconExternal } from './fileIcons';
 import { workspaceScopeKey } from './workspaceScope';
 import { useUnsavedInput } from './inputDraftStore';
@@ -276,7 +277,7 @@ function RepoPanel({
   }, [vpsId, cwd, root]);
 
   async function doCommit(push: boolean) {
-    if (busy && !confirm('A session is working in this folder right now.\n\nCommit anyway?')) return;
+    if (busy && !await askConfirm({ title: 'Commit anyway?', body: 'A session is working in this folder right now.', confirmLabel: 'Commit', tone: 'neutral', icon: <IconGitBranch /> })) return;
     setWorking(push ? 'push' : 'commit');
     setNote(null);
     try {
@@ -317,9 +318,11 @@ function RepoPanel({
     } finally { setWorking(null); }
   }
 
-  function discard(f: GitFileEntry) {
-    const what = f.untracked ? `delete the untracked file "${f.path}"` : `restore "${f.path}" to HEAD`;
-    if (!confirm(`This will ${what}.\n\nLocal changes to it are lost — and an agent may be writing to this repo right now. Continue?`)) return;
+  async function discard(f: GitFileEntry) {
+    if (!await askConfirm({
+      title: f.untracked ? 'Delete file' : 'Discard changes', confirmLabel: f.untracked ? 'Delete' : 'Discard',
+      body: <><b>{f.path}</b> {f.untracked ? 'is not tracked by git: it is deleted.' : 'goes back to HEAD: its local changes are lost.'}{busy && ' A session is working in this folder right now.'}</>,
+    })) return;
     void run('discard', () => api.gitDiscard(vpsId, cwd, [f.path], root), 'discarded');
   }
 

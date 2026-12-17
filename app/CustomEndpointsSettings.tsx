@@ -1,4 +1,5 @@
 'use client';
+import { ModalError } from './Modal';
 import { useEffect, useRef, useState } from 'react';
 import dynamic from '@/app/dynamic';
 import { api } from '@/lib/api';
@@ -79,29 +80,29 @@ export default function CustomEndpointsSettings({ vpsList = [] }: { vpsList?: Vp
     <SetHeader icon={<IconPlug />} title="Custom endpoints" sub="Your model connections, ready to use in any session."
       chips={<SetChip>{endpoints.length} endpoint{endpoints.length === 1 ? '' : 's'}</SetChip>}
       right={<button type="button" className="st-btn primary" disabled={locked} onClick={() => setEditing({ endpoint: null, engine: 'claude' })}><IconPlusSquare />Add endpoint</button>} />
-    <div className="endpoint-batch">
+    <div className="st-card endpoint-batch">
       <div className="endpoint-batch-controls">
-        <label>Test from machine<PickerControl aria-label="machine for endpoint tests" value={batchBusy && batch ? batch.vpsId : selectedVpsId} disabled={locked} onValueChange={setTestVpsId}>
+        <label className="st-field"><span>Test from</span><PickerControl aria-label="machine for endpoint tests" value={batchBusy && batch ? batch.vpsId : selectedVpsId} disabled={locked} onValueChange={setTestVpsId}>
           {vpsList.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
         </PickerControl></label>
-        <button type="button" className="endpoint-btn is-primary" disabled={locked || loading || !endpoints.length || !selectedVpsId} onClick={() => testAll()}><IconPlay />Test all endpoints</button>
-        {batchBusy && <button type="button" className="endpoint-btn" disabled={batchPending || batch?.status === 'cancelling'} onClick={stopTests}>{batch?.status === 'cancelling' ? 'Stopping…' : 'Stop tests'}</button>}
+        <button type="button" className="st-btn primary" disabled={locked || loading || !endpoints.length || !selectedVpsId} onClick={() => testAll()}><IconPlay />Test all endpoints</button>
+        {batchBusy && <button type="button" className="st-btn" disabled={batchPending || batch?.status === 'cancelling'} onClick={stopTests}>{batch?.status === 'cancelling' ? 'Stopping…' : 'Stop tests'}</button>}
       </div>
-      <p className="set-meta">Tests every model with {ENDPOINT_ENGINES.map(providerName).join(' and ')} and saves compatibility badges automatically. These tests send small requests to your providers.</p>
+      <p className="am-hint">Tests every model with {ENDPOINT_ENGINES.map(providerName).join(' and ')} and saves compatibility badges automatically. These tests send small requests to your providers.</p>
       {batch && <EndpointBatchProgress batch={batch} />}
     </div>
-    {error && <div className="endpoint-error" role="alert"><span>{error}</span><button type="button" className="endpoint-btn" onClick={refresh}>Retry</button></div>}
-    {loading ? <p className="endpoint-empty" role="status">Loading connections…</p> : <>
+    {error && <div className="endpoint-error" role="alert"><span>{error}</span><button type="button" className="st-btn sm" onClick={refresh}>Retry</button></div>}
+    {loading ? <p className="am-empty" role="status">Loading…</p> : <>
       {!endpoints.length && !error && <div className="endpoint-empty"><IconPlug /><strong>Connect your own model</strong><p>Use a self-hosted server or another provider. Add its URL, model and optional API key to get started.</p></div>}
       <div className="endpoint-cards">
-        {endpoints.map((e) => <article className="endpoint-card" key={e.id} aria-label={e.name} aria-busy={removing === e.id}>
+        {endpoints.map((e) => <article className="st-card endpoint-card" key={e.id} aria-label={e.name} aria-busy={removing === e.id}>
           <div className="endpoint-card-head">
             <span className="endpoint-card-icon"><IconPlug /></span>
             <div className="endpoint-card-name"><strong>{e.name}</strong><span>{e.models?.length ? `${e.models.length} models · ${e.models.filter((m) => ENDPOINT_ENGINES.some((engine) => endpointModelCheck(e, engine, m.id)?.ok)).length} verified · Default: ${e.model}` : e.model}</span></div>
             <div className="endpoint-card-actions">
-              <button type="button" className="endpoint-btn" disabled={locked || !selectedVpsId} onClick={() => testAll(e.id)} aria-label={`Test all models for ${e.name}`}><IconPlay />Test all models</button>
-              <button type="button" className="endpoint-btn" disabled={locked} onClick={() => setEditing({ endpoint: e, engine: ENDPOINT_ENGINES.find((engine) => endpointModelCheck(e, engine, e.model)?.ok) || 'claude' })} aria-label={`Edit ${e.name}`}><IconPencil />Edit</button>
-              <button type="button" className="endpoint-btn is-icon is-danger" disabled={locked} onClick={() => remove(e.id!)} title={`Delete ${e.name}`} aria-label={`Delete ${e.name}`}><IconTrash /></button>
+              <button type="button" className="st-btn sm" disabled={locked || !selectedVpsId} onClick={() => testAll(e.id)} aria-label={`Test all models for ${e.name}`}><IconPlay />Test all models</button>
+              <button type="button" className="st-btn sm" disabled={locked} onClick={() => setEditing({ endpoint: e, engine: ENDPOINT_ENGINES.find((engine) => endpointModelCheck(e, engine, e.model)?.ok) || 'claude' })} aria-label={`Edit ${e.name}`}><IconPencil />Edit</button>
+              <button type="button" className="st-ib danger" disabled={locked} onClick={() => remove(e.id!)} title={`Delete ${e.name}`} aria-label={`Delete ${e.name}`}><IconTrash /></button>
             </div>
           </div>
           <dl className="endpoint-card-details"><div><dt>URL</dt><dd>{e.baseUrl}</dd></div><div><dt>Auth</dt><dd>{e.auth === 'none' ? 'No authentication' : e.auth === 'bearer' ? 'Bearer token' : 'API key'}{e.hasToken && <span className="endpoint-credential-state">Credential saved</span>}</dd></div></dl>
@@ -119,12 +120,12 @@ export default function CustomEndpointsSettings({ vpsList = [] }: { vpsList?: Vp
         </article>)}
       </div>
     </>}
-    <div className="endpoint-guide">
-      <h3>What the compatibility test checks</h3>
+    <div className="st-card endpoint-guide">
+      <h3 className="st-card-title">What the compatibility test checks</h3>
       <dl><div><dt>Streaming & tools</dt><dd>A streamed reply, a tool call and a reply after its result. Test each engine with the model you will use.</dd></div>
         <div><dt>Pause & resume</dt><dd>Managed by Charon and the session engine. A live session is needed to verify recovery with a new provider.</dd></div>
         <div><dt>Reasoning effort</dt><dd>Shown only when the model declares supported levels. Otherwise, the model uses its own default.</dd></div></dl>
-      <p className="set-meta">Editing or deleting a saved connection does not change sessions already using it.</p>
+      <p className="am-hint">Editing or deleting a saved connection does not change sessions already using it.</p>
     </div>
     {editing && <CustomEndpointModal engine={editing.engine} vpsList={vpsList} initial={editing.endpoint} editingId={editing.endpoint?.id} focusTest={editing.test} onClose={() => setEditing(null)} onApplied={refresh} />}
   </section>;
@@ -141,7 +142,7 @@ export function EndpointBatchProgress({ batch }: { batch: EndpointBatch }) {
     <div className="endpoint-model-badges">{ENDPOINT_ENGINES.map((engine) => <span className="endpoint-model-badge" data-state={batch.passed[engine] ? 'verified' : 'unknown'} key={engine}>
       {providerName(engine)} · {batch.passed[engine]} verified · {batch.failed[engine]} failed
     </span>)}</div>
-    {batch.active.map((test) => <p className="set-meta" key={`${test.endpointId}:${test.model}:${test.engine}`}>{test.name} · {test.model} · {providerName(test.engine)}</p>)}
-    {batch.error && <p className="endpoint-error" role="alert">{batch.error}</p>}
+    {batch.active.map((test) => <p className="am-hint" key={`${test.endpointId}:${test.model}:${test.engine}`}>{test.name} · {test.model} · {providerName(test.engine)}</p>)}
+    {batch.error && <ModalError>{batch.error}</ModalError>}
   </div>;
 }

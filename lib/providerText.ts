@@ -146,11 +146,9 @@ export const providerText = {
   /** §14.100 — which on-disk settings files a session loads. Claude-only. */
   settingScopeTitle: (scope: string | null | undefined) =>
     `${providerName('claude')} settings files loaded on this machine — ${scope || 'inheriting the hub default'}`,
-  settingScopeAria: () => `${providerName('claude')} settings scope`,
-  settingScopeHeading: () => `${providerName('claude')} settings on`,
+  settingScopeHeading: () => `${providerName('claude')} settings scope`,
   settingScopeLead: () =>
-    `${providerName('claude')} sessions running on this machine read the files you tick below.`
-    + ' Anything not ticked is ignored, including the rules it contains.',
+    `The settings files ${providerName('claude')} sessions read on this machine. The others are ignored, with the rules they contain.`,
 
   /** A backend that reports no per-file edit snapshots (`editSnapshot:'none'`)
    *  — the diffs tab must say why it is empty rather than read as broken. */

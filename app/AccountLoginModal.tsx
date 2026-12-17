@@ -5,6 +5,7 @@ import type { SessionProvider } from '@/lib/sessionCapabilities';
 import { providerName } from '@/lib/providerText';
 import { apiErrorText, providerAccountLabel, type AccountLoginAttempt } from '@/lib/providerAccounts';
 import AgentLogo from './AgentLogo';
+import Modal, { ModalError } from './Modal';
 import { refreshAccounts } from './accountsStore';
 
 /**
@@ -70,68 +71,60 @@ export default function AccountLoginModal({ provider, accountId, onClose }: {
   const close = () => onClose(attempt?.phase === 'success');
   const phase = startError ? 'error' : attempt?.phase ?? 'starting';
 
+  const note = phase === 'verifying' ? 'Finishing the sign-in…'
+    : phase === 'pending' ? (attempt?.kind === 'code' ? 'Sign in once: it works on every machine.' : 'Waiting for you to finish signing in…')
+    : undefined;
+
   return (
-    <div className="app-modal-bg" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div className="app-modal claude-login-modal account-login-modal">
-        <button className="modal-close" onClick={close}>✕</button>
-        <div className="cxl-head">
-          <AgentLogo kind={provider} size={18} />
-          <h2>{accountId ? `Sign in again · ${name}` : `Add a ${name} account`}</h2>
+    <Modal title={accountId ? `Sign in again · ${name}` : `Add a ${name} account`} lead={<AgentLogo kind={provider} size={26} title="" />}
+      onClose={close} note={note}
+      foot={phase === 'success' ? <button type="button" className="st-btn primary" onClick={() => onClose(true)}>Done</button>
+        : phase === 'error' ? <>
+          <button type="button" className="st-btn" onClick={() => onClose(false)}>Close</button>
+          <button type="button" className="st-btn primary" onClick={begin}>Try again</button>
+        </>
+        : attempt?.kind === 'code' && phase !== 'starting' ? (
+          <button type="button" className="st-btn primary" disabled={!code.trim() || busy || phase === 'verifying'} onClick={() => void submit()}>
+            {phase === 'verifying' || busy ? 'Signing in…' : 'Sign in'}
+          </button>
+        ) : undefined}>
+      {phase === 'starting' && <p className="am-empty">Preparing the sign-in…</p>}
+
+      {attempt && (phase === 'pending' || phase === 'verifying') && <>
+        {attempt.error && <ModalError>{attempt.error}</ModalError>}
+        <div className="st-field">
+          <span>1 · Open this page on any device and sign in</span>
+          <div className="cxl-url-row">
+            <a className="cxl-url" href={attempt.url} target="_blank" rel="noreferrer noopener">{attempt.url}</a>
+            <button type="button" className="st-btn" onClick={() => copy(attempt.url)}>{copied === attempt.url ? 'Copied' : 'Copy'}</button>
+          </div>
         </div>
-
-        {phase === 'starting' && <div className="cxl-body"><div className="cxl-status">⟳ preparing the sign-in…</div></div>}
-
-        {attempt && (phase === 'pending' || phase === 'verifying') && (
-          <div className="cxl-body">
-            {attempt.error && <div className="cxl-warn">⚠ {attempt.error}</div>}
-            <div className="cxl-step">1 · Open this page on any device and sign in:</div>
-            <div className="cxl-url-row">
-              <a className="cxl-url" href={attempt.url} target="_blank" rel="noreferrer noopener">{attempt.url} ↗</a>
-              <button className="cxl-copy" onClick={() => copy(attempt.url)} title="copy the link">{copied === attempt.url ? 'copied ✓' : 'copy'}</button>
-            </div>
-            {attempt.kind === 'code' && <>
-              <div className="cxl-step">2 · Paste the code it gives you back:</div>
-              <div className="cxl-code-row">
-                <input className="cxl-input" value={code} placeholder="paste the code here" spellCheck={false} autoComplete="off" autoFocus
-                  disabled={phase === 'verifying'} onChange={(e) => setCode(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void submit(); } }} />
-                <button className="wiz-btn primary" disabled={!code.trim() || busy || phase === 'verifying'} onClick={() => void submit()}>
-                  {phase === 'verifying' || busy ? '⟳' : 'Sign in'}
-                </button>
-              </div>
-            </>}
-            {attempt.kind === 'device' && attempt.userCode && <>
-              <div className="cxl-step">2 · Enter this code:</div>
-              <button className="cxl-code" onClick={() => copy(attempt.userCode!)} title="click to copy">
-                {attempt.userCode}{copied === attempt.userCode ? <span className="cxl-copied">copied ✓</span> : null}
-              </button>
-            </>}
-            <div className="cxl-status">
-              {phase === 'verifying' ? '⟳ finishing the sign-in…'
-                : attempt.kind === 'code' ? 'Charon keeps this login for every machine — sign in once.'
-                : '⟳ waiting for you to finish signing in… Charon keeps the login for every machine.'}
-            </div>
+        {attempt.kind === 'code' && (
+          <label className="st-field">
+            <span>2 · Paste the code it gives you back</span>
+            <input className="st-input st-mono" value={code} spellCheck={false} autoComplete="off" autoFocus
+              disabled={phase === 'verifying'} onChange={(e) => setCode(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void submit(); } }} />
+          </label>
+        )}
+        {attempt.kind === 'device' && attempt.userCode && (
+          <div className="st-field">
+            <span>2 · Enter this code</span>
+            <button type="button" className="cxl-code" onClick={() => copy(attempt.userCode!)} title="Copy">
+              {attempt.userCode}{copied === attempt.userCode ? <small>Copied</small> : null}
+            </button>
           </div>
         )}
+      </>}
 
-        {phase === 'success' && attempt?.account && (
-          <div className="cxl-body">
-            <div className="cxl-status ok">✓ {providerAccountLabel(name, attempt.account)} is ready on every machine</div>
-            {attempt.account.plan && <div className="cxl-account">{[attempt.account.plan, attempt.account.email].filter(Boolean).join(' · ')}</div>}
-            <button className="wiz-btn primary" onClick={() => onClose(true)}>Done</button>
-          </div>
-        )}
+      {phase === 'success' && attempt?.account && (
+        <div className="confirm-target">
+          <span className="ct-name">{providerAccountLabel(name, attempt.account)} is ready on every machine</span>
+          {attempt.account.plan && <span className="ct-sub">{[attempt.account.plan, attempt.account.email].filter(Boolean).join(' · ')}</span>}
+        </div>
+      )}
 
-        {phase === 'error' && (
-          <div className="cxl-body">
-            <div className="cxl-status err">⚠ {startError ?? attempt?.error ?? 'Sign-in failed'}</div>
-            <div className="cxl-code-row">
-              <button className="wiz-btn primary" onClick={begin}>Try again</button>
-              <button className="wiz-btn ghost" onClick={() => onClose(false)}>Close</button>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+      {phase === 'error' && <ModalError>{startError ?? attempt?.error ?? 'Sign-in failed'}</ModalError>}
+    </Modal>
   );
 }

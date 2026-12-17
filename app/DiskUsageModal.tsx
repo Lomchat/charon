@@ -3,7 +3,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent 
 import { createPortal } from 'react-dom';
 import type { FsEntry, FsUsageNode } from '@/lib/types/api';
 import { FileIcon, IconCopy, fileKind } from './fileIcons';
-import { IconClipboard } from './icons';
+import { IconArrowClockwise, IconClipboard, IconServers } from './icons';
+import Modal, { ModalError } from './Modal';
 import { fmtBytes, fmtCount, loadUsage, useDiskUsage } from './diskUsageStore';
 import { squarify, type TmRect } from './treemap';
 import { tipAttrs } from './tooltipText';
@@ -137,22 +138,13 @@ export default function DiskUsageModal({ vpsId, root, path, onClose, onOpenFile 
     setHoverRow(null);
   };
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (copyText !== null) return;  // its own dialog closes first
-        e.preventDefault();
-        e.stopPropagation();
-        if (ctx) setCtx(null);
-        else onClose();
-      } else if (e.key === 'Backspace' && cur && !(e.target instanceof HTMLInputElement)) {
-        e.preventDefault();
-        go(parentOf(cur));
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  });
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && ctx) { e.preventDefault(); setCtx(null); }
+    else if (e.key === 'Backspace' && cur && !(e.target instanceof HTMLInputElement)) {
+      e.preventDefault();
+      go(parentOf(cur));
+    }
+  };
 
   useLayoutEffect(() => {
     if (!mapEl) return;
@@ -227,29 +219,28 @@ export default function DiskUsageModal({ vpsId, root, path, onClose, onOpenFile 
   }))];
   const children = node?.c ?? [];
 
-  return createPortal(
-    <div className="app-modal-bg" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="app-modal disk-usage" role="dialog" aria-modal="true" aria-label="Disk usage">
-        <button className="modal-close" onClick={onClose}>✕</button>
-        <div className="du-head">
-          <span className="du-title">Disk Usage</span>
-          <nav className="du-crumbs">
-            {crumbs.map((c, i) => (
-              <span key={c.path || '/'}>
-                {i > 0 && <span className="du-sep">/</span>}
-                <button type="button" disabled={c.path === cur} onClick={() => go(c.path)}>{c.label}</button>
-              </span>
-            ))}
-          </nav>
-        </div>
-
+  return (
+    <>
+    <Modal title="Disk usage" icon={<IconServers />} size="lg" fill className="disk-usage" bodyClass="du-root" onKey={onKey} onClose={onClose}
+      sub={
+        <span className="du-crumbs">
+          {crumbs.map((c, i) => (
+            <span key={c.path || '/'}>
+              {i > 0 && <span className="du-sep">/</span>}
+              <button type="button" disabled={c.path === cur} onClick={() => go(c.path)}>{c.label}</button>
+            </span>
+          ))}
+        </span>
+      }
+      actions={<button type="button" className="st-ib" disabled={view.loading} title="Measure again" aria-label="Measure again"
+        onClick={() => void loadUsage(vpsId, root, cur, true)}><IconArrowClockwise /></button>}>
         <div className="du-facts">
           {node ? <b className="du-total">{fmtBytes(node.s)}</b> : <b className="du-total muted">…</b>}
           {node && node.a !== node.s && <span title="Allocated">on disk {fmtBytes(node.a)}</span>}
           {node && <span>{fmtCount(node.f ?? 0)} files</span>}
           {answer && <span>{fmtCount(answer.dirs ?? 0)} folders</span>}
           {answer?.partial && (
-            <span className="du-chip warn" title="Partial"
+            <span className="st-chip tone-warn" title="Partial"
               {...tipAttrs({ detail: [
                 answer.partialReason === 'time' ? 'walk stopped at its time limit'
                   : answer.partialReason === 'error' ? 'a worker failed' : 'walk stopped at its entry limit',
@@ -259,13 +250,13 @@ export default function DiskUsageModal({ vpsId, root, path, onClose, onOpenFile 
             </span>
           )}
           {answer?.capped && (
-            <span className="du-chip" title="Listed" {...tipAttrs({ detail: ['every file and folder above this size'] })}>
+            <span className="st-chip" title="Listed" {...tipAttrs({ detail: ['every file and folder above this size'] })}>
               all &gt; {fmtBytes(answer.completeAbove ?? 0)}
             </span>
           )}
-          {!!answer?.errors && <span className="du-chip" title="Unreadable">{fmtCount(answer.errors)} unreadable</span>}
+          {!!answer?.errors && <span className="st-chip" title="Unreadable">{fmtCount(answer.errors)} unreadable</span>}
           {!!answer?.skippedMounts && (
-            <span className="du-chip" title="Mounts skipped" {...tipAttrs({ detail: ['pseudo, network or repeated'] })}>
+            <span className="st-chip" title="Mounts skipped" {...tipAttrs({ detail: ['pseudo, network or repeated'] })}>
               {answer.skippedMounts} mounts skipped
             </span>
           )}
@@ -276,20 +267,18 @@ export default function DiskUsageModal({ vpsId, root, path, onClose, onOpenFile 
           {answer && !view.loading && answer.elapsedMs != null && (
             <span className="du-time">{(answer.elapsedMs / 1000).toFixed(1)} s</span>
           )}
-          <button type="button" className="gt-mini" disabled={view.loading}
-            onClick={() => void loadUsage(vpsId, root, cur, true)} title="Measure again">↻</button>
         </div>
 
-        <div className="du-tabs" role="tablist">
+        <div className="st-tabs" role="tablist">
           {(['map', 'files', 'types'] as const).map((t) => (
             <button key={t} type="button" role="tab" aria-selected={tab === t}
               className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
-              {t === 'map' ? 'Map' : t === 'files' ? 'Largest Files' : 'Types'}
+              {t === 'map' ? 'Map' : t === 'files' ? 'Largest files' : 'Types'}
             </button>
           ))}
         </div>
 
-        {failure && <div className="gt-warn err">{failure}</div>}
+        {failure && <ModalError>{failure}</ModalError>}
         {!node && !failure && <div className="du-empty">measuring…</div>}
         {node && tab === 'map' && (
           <div className="du-body">
@@ -399,22 +388,21 @@ export default function DiskUsageModal({ vpsId, root, path, onClose, onOpenFile 
               })}
           </div>
         )}
-      </div>
+    </Modal>
       {ctx && <UsageMenu ctx={ctx} root={root} onCopy={copyPath} onClose={() => setCtx(null)} />}
       {copyText !== null && (
         <PromptModal
-          title="copy path"
+          title="Copy path"
           icon={<IconClipboard />}
-          hint="the clipboard is not available here — copy it by hand"
+          hint="The clipboard is not available here: copy it by hand."
           initial={copyText}
           readOnly
-          confirmLabel="done"
+          confirmLabel="Done"
           onSubmit={() => setCopyText(null)}
           onClose={() => setCopyText(null)}
         />
       )}
-    </div>,
-    document.body,
+    </>
   );
 }
 

@@ -26,6 +26,8 @@ import { catalogVpsFor } from './modelPickers';
 import { AntigravityEffortPicker, AntigravityModelPicker } from './AntigravityPickers';
 import { MODE_LABELS, MODE_SWITCH_META, providerText } from '@/lib/providerText';
 import AgentLogo from './AgentLogo';
+import { showNotice } from './dialogs';
+import Modal, { ModalNavGroup, ModalSplit } from './Modal';
 import { IconArrowRepeat, IconBellFill, IconGear, IconPalette, IconPlug, IconSearch, IconTelegram, IconTerminal } from './icons';
 import { Ladder, Segmented, SetCard, SetChip, SetHeader, SetRow } from './SettingsKit';
 import { useClaudeEffortLevels, useCodexEffortLevels } from './effortOptions';
@@ -166,11 +168,6 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
   const agyVps = useMemo(() => catalogVpsFor('antigravity', vpsList), [vpsList]);
   const codexSpeedChoices = useCodexSpeedChoices(codexVps?.id ?? null);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !sessionSettings && !soundSlot) close(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [close, sessionSettings, soundSlot]);
 
   useEffect(() => {
     api.getSettings().then((r) => setS(r)).catch(() => setS({}));
@@ -217,7 +214,7 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
         // The server refused a non-sk-ant- key (browser autofilled the login
         // password into the type=password field). Clear it, keep the modal open.
         setS({ ...resp, 'claude.api_key': '' });
-        alert('Anthropic API key not saved — it must start with "sk-ant-". A browser password-manager likely autofilled your login password here; retype the real key (or leave it blank).');
+        void showNotice('API key not saved', 'An Anthropic key starts with “sk-ant-”. The browser may have filled in your login password: type the key again, or leave it blank.');
         return;
       }
       setS(resp);
@@ -226,7 +223,7 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
       acceptSavedDisplaySettings(resp);
       onClose();
     } catch (e: any) {
-      alert('save: ' + (e?.message ?? e));
+      void showNotice('Settings not saved', e?.message ?? String(e));
     } finally { setBusy(false); }
   }
 
@@ -269,13 +266,13 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
   }
 
   const navIcon = (id: Cat) => {
-    if (isSessionProvider(id)) return <AgentLogo kind={id} size={15} />;
-    if (id === 'general') return <span className="nav-ico"><IconGear /></span>;
-    if (id === 'style') return <span className="nav-ico"><IconPalette /></span>;
-    if (id === 'notifications') return <span className="nav-ico"><IconBellFill /></span>;
-    if (id === 'endpoints') return <span className="nav-ico"><IconPlug /></span>;
-    if (id === 'commands') return <span className="nav-ico"><IconTerminal /></span>;
-    return <span className="nav-ico"><IconArrowRepeat /></span>;
+    if (isSessionProvider(id)) return <AgentLogo kind={id} size={15} title="" />;
+    if (id === 'general') return <IconGear />;
+    if (id === 'style') return <IconPalette />;
+    if (id === 'notifications') return <IconBellFill />;
+    if (id === 'endpoints') return <IconPlug />;
+    if (id === 'commands') return <IconTerminal />;
+    return <IconArrowRepeat />;
   };
 
   // The backend switches, read the same way everywhere: anything but the
@@ -339,60 +336,55 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
 
   return (
     <>
-    <div style={sessionSettings ? { display: 'none' } : undefined} className="app-modal-bg" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div className="app-modal settings-modal" role="dialog" aria-modal="true" aria-label="Settings">
-        <button className="modal-close" onClick={close} aria-label="Close settings" title="Close settings">✕</button>
-        {s == null && <div className="empty">loading…</div>}
-        {s && (
-          <>
-            <div className="settings-body">
-              <nav className="settings-nav" aria-label="settings sections">
-                <div className="st-nav-head">
-                  <span className="st-nav-title"><IconGear />Settings</span>
-                  <span className="st-nav-search">
-                    <IconSearch />
-                    <input value={navQuery} onChange={(e) => setNavQuery(e.target.value)} placeholder="Search settings"
-                      aria-label="Search settings" spellCheck={false}
-                      onKeyDown={(e) => {
-                        if (e.key !== 'Enter') return;
-                        const hit = NAV_GROUPS.flatMap((g) => g.cats).find(navMatch);
-                        if (hit) setCat(hit.id);
-                      }} />
-                  </span>
-                </div>
-                {NAV_GROUPS.map((g) => {
-                  const cats = g.cats.filter(navMatch);
-                  if (!cats.length) return null;
-                  return (
-                    <div key={g.id} className="settings-nav-group">
-                      <div className="settings-nav-group-label">{g.label}</div>
-                      {cats.map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          className={cat === c.id ? 'on' : ''}
-                          onClick={() => setCat(c.id)}
-                        >
-                          {navIcon(c.id)}
-                          <span>{c.label}</span>
-                          {c.id === 'general' && hasNewModels && (
-                            <span className="model-notice-badge" aria-label="new models available">new</span>
-                          )}
-                          {isSessionProvider(c.id) && (
-                            <span
-                              className={`nav-state${backendOn(c.id) ? ' on' : ' off'}`}
-                              title={backendOn(c.id) ? `${c.label} is available` : `${c.label} is switched off`}
-                              aria-label={backendOn(c.id) ? `${c.label} enabled` : `${c.label} disabled`}
-                            />
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  );
-                })}
-              </nav>
-
-              <div className="settings-pane">
+    <Modal label="Settings" size="lg" fill bare onClose={close}
+      note={s && ((cat === 'endpoints' || cat === 'commands') && !unsaved
+        ? <span className="st-unsaved clean"><i />{cat === 'commands' ? 'Commands are saved individually' : 'Connections are saved individually'}</span>
+        : <span className={`st-unsaved${unsaved ? '' : ' clean'}`}><i />{unsaved ? `${unsaved} unsaved change${unsaved > 1 ? 's' : ''}` : 'No changes'}</span>)}
+      foot={s && ((cat === 'endpoints' || cat === 'commands') && !unsaved
+        ? <button type="button" className="st-btn primary" onClick={close}>Done</button>
+        : <>
+          <button type="button" className="st-btn" onClick={close}>Cancel</button>
+          <button type="button" className="st-btn primary" onClick={save} disabled={busy}>Save</button>
+        </>)}>
+      <ModalSplit icon={<IconGear />} title="Settings" onClose={close}
+        tools={
+          <span className="st-search">
+            <IconSearch />
+            <input className="st-input" value={navQuery} onChange={(e) => setNavQuery(e.target.value)} placeholder="Search settings"
+              aria-label="Search settings" spellCheck={false}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                const hit = NAV_GROUPS.flatMap((g) => g.cats).find(navMatch);
+                if (hit) setCat(hit.id);
+              }} />
+          </span>
+        }
+        nav={NAV_GROUPS.map((g) => {
+          const cats = g.cats.filter(navMatch);
+          if (!cats.length) return null;
+          return (
+            <ModalNavGroup key={g.id} label={g.label}>
+              {cats.map((c) => (
+                <button key={c.id} type="button" className={cat === c.id ? 'on' : ''} onClick={() => setCat(c.id)}>
+                  {navIcon(c.id)}
+                  <span>{c.label}</span>
+                  {c.id === 'general' && hasNewModels && (
+                    <em className="model-notice-badge" aria-label="new models available">new</em>
+                  )}
+                  {isSessionProvider(c.id) && (
+                    <i
+                      className={`nav-state${backendOn(c.id) ? ' on' : ' off'}`}
+                      title={backendOn(c.id) ? `${c.label} is available` : `${c.label} is switched off`}
+                      aria-label={backendOn(c.id) ? `${c.label} enabled` : `${c.label} disabled`}
+                    />
+                  )}
+                </button>
+              ))}
+            </ModalNavGroup>
+          );
+        })}>
+        {s == null && <p className="am-empty">Loading…</p>}
+        {s && <>
                 {cat === 'endpoints' && <CustomEndpointsSettings vpsList={vpsList} />}
                 {cat === 'commands' && <UserCommandsSettings />}
                 {cat === 'general' && (
@@ -402,10 +394,10 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                     <ModelReleaseNotice notices={modelNotices} onSeen={onModelsSeen} />
                     <SetCard title="Message box" aside="This browser">
                       <SetRow label="Lines before scrolling" hint="It grows up to this">
-                        <div className="rt-stepper" role="group" aria-label="lines before scrolling">
+                        <div className="st-stepper" role="group" aria-label="lines before scrolling">
                           <button type="button" aria-label="fewer lines" disabled={composerMaxLines <= COMPOSER_MAX_LINES_MIN}
                             onClick={() => writeComposerMaxLines(composerMaxLines - 1)}>−</button>
-                          <span className="rt-stepper-value" aria-live="polite">{composerMaxLines}</span>
+                          <span aria-live="polite">{composerMaxLines}</span>
                           <button type="button" aria-label="more lines" disabled={composerMaxLines >= COMPOSER_MAX_LINES_MAX}
                             onClick={() => writeComposerMaxLines(composerMaxLines + 1)}>+</button>
                         </div>
@@ -821,25 +813,9 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                     })()}
                   </>
                 )}
-              </div>
-            </div>
-
-            <div className="settings-foot st-foot">
-              {(cat === 'endpoints' || cat === 'commands') && !unsaved
-                ? <>
-                    <span className="st-unsaved clean"><i />{cat === 'commands' ? 'Commands are saved individually' : 'Connections are saved individually'}</span>
-                    <button type="button" className="st-btn primary" onClick={close}>Done</button>
-                  </>
-                : <>
-                    <span className={`st-unsaved${unsaved ? '' : ' clean'}`}><i />{unsaved ? `${unsaved} unsaved change${unsaved > 1 ? 's' : ''}` : 'No changes'}</span>
-                    <button type="button" className="st-btn" onClick={close}>Cancel</button>
-                    <button type="button" className="st-btn primary" onClick={save} disabled={busy}>Save</button>
-                  </>}
-            </div>
-          </>
-        )}
-      </div>
-    </div>
+        </>}
+      </ModalSplit>
+    </Modal>
     {sessionSettings && <SessionSettingsModal session={sessionSettings} onClose={() => setSessionSettings(null)} />}
     {soundSlot && s && <NotificationSoundModal slot={soundSlot} title={`${SOUND_SLOT_LABEL[soundSlot]} sound`}
       value={s[NOTIFICATION_SOUND_KEYS[soundSlot]] ?? DEFAULT_NOTIFICATION_SOUNDS[soundSlot]}

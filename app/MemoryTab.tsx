@@ -348,8 +348,8 @@ export default function MemoryTab({
       {forgetting && (
         <ConfirmModal
           title="Forget this memory?"
-          confirmLabel="forget"
-          busyLabel="forgetting…"
+          confirmLabel="Forget"
+          busyLabel="Forgetting…"
           icon={<IconTrash />}
           onConfirm={doForget}
           onClose={() => setForgetting(null)}
@@ -366,8 +366,8 @@ export default function MemoryTab({
       {reverting && (
         <ConfirmModal
           title="Undo this session’s write?"
-          confirmLabel="revert"
-          busyLabel="reverting…"
+          confirmLabel="Revert"
+          busyLabel="Reverting…"
           onConfirm={doRevert}
           onClose={() => setReverting(null)}
         >

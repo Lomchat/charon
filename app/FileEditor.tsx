@@ -811,7 +811,7 @@ export default function FileEditor({ tabId, vpsId, root, path, onInteract, onOpe
           hint={`Every reference to ${rename.word} in this project is rewritten on the machine. There is no undo — commit or stash first if you want one.`}
           initial={rename.word}
           confirmLabel="Rename"
-          busyLabel="renaming…"
+          busyLabel="Renaming…"
           onSubmit={doRename}
           onClose={() => setRename(null)}
         />

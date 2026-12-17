@@ -1,4 +1,5 @@
 'use client';
+import { askConfirm, showNotice } from './dialogs';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import dynamic from '@/app/dynamic';
 import { api } from '@/lib/api';
@@ -29,6 +30,7 @@ import {
 import {
   IconBrain, IconClipboard, IconDiff, IconDownload, IconEye, IconFileEarmark, IconGitBranch,
   IconPaperclip, IconPlusSquare, IconSearch, IconTools, IconTrash,
+  IconArrowCounterclockwise,
 } from './icons';
 import { PROVIDERS, supportsSessionCapability } from '@/lib/sessionCapabilities';
 import { providerText } from '@/lib/providerText';
@@ -564,13 +566,13 @@ function EditsTab({ sessionId, kind, edits, missing, onNeed, onRevert }: {
 
   const revert = useCallback(async (filePath: string) => {
     if (!sessionId) return;
-    if (!confirm(`Restore "${filePath}" to its initial state?`)) return;
+    if (!await askConfirm({ title: 'Restore file', body: <><b>{filePath}</b> goes back to its state before this session.</>, confirmLabel: 'Restore', icon: <IconArrowCounterclockwise /> })) return;
     setBusy(filePath);
     try {
       await api.revertSessionEdit(sessionId, filePath);
       onRevert();
     } catch (e: any) {
-      alert('revert: ' + (e?.message ?? e));
+      void showNotice('File not restored', e?.message ?? String(e));
     } finally { setBusy(null); }
   }, [sessionId, onRevert]);
 
@@ -654,7 +656,7 @@ function FilesTab({ sessionId, attachments, onRemove, onInsert }: {
     } catch {
       // Clipboard API needs a secure context (https / localhost). On plain
       // http the path is still selectable in the DOM — don't pretend it worked.
-      alert(a.remotePath);
+      void showNotice('Copy this path by hand', a.remotePath);
     }
   }
 
@@ -716,9 +718,10 @@ function FilesTab({ sessionId, attachments, onRemove, onInsert }: {
               type="button"
               className="f-rm"
               onClick={() => {
-                if (confirm(`Remove "${a.name}" from this session?\n\nThe copy on the machine is deleted too — any earlier message pointing at this path will stop resolving.`)) {
-                  onRemove?.(a.id);
-                }
+                void askConfirm({
+                  title: 'Remove attachment', confirmLabel: 'Remove',
+                  body: <><b>{a.name}</b> is deleted on the machine too: earlier messages that point at it stop resolving.</>,
+                }).then((yes) => { if (yes) onRemove?.(a.id); });
               }}
               title="remove from the session (deletes the file on the machine)"
             >

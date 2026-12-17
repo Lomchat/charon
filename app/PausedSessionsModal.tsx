@@ -16,7 +16,8 @@
 // - The server re-checks "still paused" at deletion time: a session that woke
 //   up after the list was drawn is kept and reported, not deleted.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import Modal, { ModalError } from './Modal';
+import { Segmented } from './SettingsKit';
 import type { Vps, VpsFolder } from '@/lib/db/schema';
 import type { BulkDeleteSessionsResponse, SessionListItem, AgentKind } from '@/lib/types/api';
 import AgentLogo from './AgentLogo';
@@ -44,7 +45,7 @@ type Props = {
 
 const DAY = 86_400_000;
 const AGE_FILTERS: { key: string; label: string; ms: number }[] = [
-  { key: 'any', label: 'any', ms: 0 },
+  { key: 'any', label: 'Any age', ms: 0 },
   { key: '1d', label: '> 1 d', ms: DAY },
   { key: '7d', label: '> 7 d', ms: 7 * DAY },
   { key: '30d', label: '> 30 d', ms: 30 * DAY },
@@ -151,19 +152,13 @@ export default function PausedSessionsModal({
     anchor.current = id;
   }
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || busy) return;
-      e.preventDefault();
-      // Inside a non-empty filter, Escape empties it first.
-      if (e.target === searchRef.current && searchRef.current?.value) { setQuery(''); return; }
-      // Two steps back out one at a time: Escape first withdraws the
-      // confirmation, then closes.
-      if (confirming) setConfirming(false); else onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [busy, confirming, onClose]);
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || busy) return;
+    // Inside a non-empty filter, Escape empties it first; then it withdraws
+    // the confirmation; then the frame closes.
+    if (e.target === searchRef.current && query) { e.preventDefault(); setQuery(''); }
+    else if (confirming) { e.preventDefault(); setConfirming(false); }
+  };
 
   async function runDelete() {
     if (busy || selectedIds.length === 0) return;
@@ -198,58 +193,68 @@ export default function PausedSessionsModal({
   // whose paused sessions all sit in the default folder gets no "No folder".
   const showFolders = tree.folders.length > 1 || (tree.folders[0] && tree.folders[0].key !== 'default');
 
-  const body = (
-    <div className="app-modal-bg" onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
-      <div className="app-modal paused-cleanup" role="dialog" aria-modal="true" aria-label={hidden ? 'Paused hidden sessions' : 'Paused sessions'}>
-        <div className="pc-head">
-          <span className="confirm-ico"><IconTrash /></span>
-          <div className="pc-title">
-            <h2>{hidden ? 'Paused hidden sessions' : 'Paused sessions'}</h2>
-            <p>
-              {everything.ids.length === 0
-                ? 'Nothing is paused.'
-                : `${plural(everything.ids.length, hidden ? 'paused hidden session' : 'paused session')} on ${plural(vpsCount, 'machine')}`}
-              {' · deleting removes a session and its whole history.'}
-            </p>
-          </div>
-          <button type="button" className="pc-close" onClick={onClose} disabled={busy} aria-label="close">✕</button>
-        </div>
-
-        <div className="pc-tools">
-          {/* A div, not a label: `.app-modal label` restyles both itself
-              and the input inside it as a form field caption. */}
-          <div className="pc-search">
+  return (
+    <Modal title={hidden ? 'Paused hidden sessions' : 'Paused sessions'} icon={<IconTrash />} tone="danger" size="md" fill bare
+      className="paused-cleanup" locked={busy} onKey={onKey} onClose={onClose}
+      sub={everything.ids.length === 0 ? 'Nothing is paused'
+        : `${plural(everything.ids.length, hidden ? 'paused hidden session' : 'paused session')} on ${plural(vpsCount, 'machine')}`}
+      note={confirming ? (
+        <span className="pc-warn">
+          Permanently delete <b>{plural(selectedIds.length, 'session')}</b> and their whole
+          history{hiddenSelected ? <> — <b>{hiddenSelected}</b> of them hidden by the filter</> : null}?
+          {alsoDeleted.length > 0 && (
+            <span role="alert">
+              {' '}<b>{plural(alsoDeleted.length, 'sub-session')}</b> deleted with {selectedIds.length === 1 ? 'it' : 'them'}: {alsoDeleted
+                .map((s) => s.name || (s.handle ? `@${s.handle}` : s.id.slice(0, 8))).join(', ')}.
+            </span>
+          )}
+        </span>
+      ) : <>
+        {selectedIds.length === 0 ? 'Nothing selected' : `${selectedIds.length} selected`}
+        {hiddenSelected > 0 && <span className="pc-hidden"> · {hiddenSelected} hidden by the filter</span>}
+        {selectedIds.length > 0 && <> · <button type="button" className="st-link" onClick={() => { anchor.current = null; edit(new Set()); }}>Clear</button></>}
+      </>}
+      foot={confirming ? <>
+        <button type="button" className="st-btn" autoFocus disabled={busy} onClick={() => setConfirming(false)}>Back</button>
+        <button type="button" className="st-btn danger" disabled={busy || selectedIds.length === 0} onClick={() => { void runDelete(); }}>
+          {busy ? 'Deleting…' : alsoDeleted.length ? `Delete ${selectedIds.length + alsoDeleted.length} permanently` : 'Delete permanently'}
+        </button>
+      </> : <>
+        <button type="button" className="st-btn" onClick={onClose}>Close</button>
+        <button type="button" className="st-btn danger" disabled={selectedIds.length === 0}
+          onClick={() => { setError(null); setConfirming(true); }}>
+          <IconTrash />Delete{selectedIds.length ? ` ${selectedIds.length}` : ''}
+        </button>
+      </>}>
+        <div className="st-bar pc-tools">
+          <div className="st-search">
             <IconSearch />
             <input
               ref={searchRef}
+              className="st-input"
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="filter: name, message, path, machine, @handle…"
-              aria-label="filter paused sessions"
+              placeholder="Name, message, path, machine, @handle"
+              aria-label="Filter paused sessions"
             />
           </div>
-          <div className="pc-age" role="group" aria-label="last message older than">
-            <span>idle</span>
-            {AGE_FILTERS.map((f) => (
-              <button key={f.key} type="button" className={age === f.key ? 'on' : ''}
-                aria-pressed={age === f.key} onClick={() => setAge(f.key)}>{f.label}</button>
-            ))}
-          </div>
+          <Segmented label="Last message older than" value={age} onChange={setAge}
+            options={AGE_FILTERS.map((f) => ({ id: f.key, label: f.label }))} />
         </div>
 
         <div className="pc-all" {...checkRowProps(allState, order.length === 0, () => toggleIds(tree.ids))}>
           <TriCheck state={allState} />
           <span className="pc-all-label">
-            {query.trim() || minIdleMs ? 'select everything shown' : 'select all'}
+            {query.trim() || minIdleMs ? 'Select everything shown' : 'Select all'}
           </span>
           <span className="pc-count">{tree.ids.length}</span>
         </div>
 
         <div className="pc-body">
           {tree.ids.length === 0 && (
-            <p className="pc-empty">
-              {everything.ids.length === 0 ? 'No paused session — nothing to clean up.' : 'No paused session matches the filter.'}
+            <p className="am-empty">
+              {everything.ids.length === 0 ? 'No paused session' : 'No paused session matches the filter'}
             </p>
           )}
           {tree.folders.map((folder) => (
@@ -303,61 +308,11 @@ export default function PausedSessionsModal({
         {(notice || error) && (
           <div className="pc-messages">
             {notice && <p className="pc-notice">{notice}</p>}
-            {error && <p className="confirm-err">{error}</p>}
+            {error && <ModalError>{error}</ModalError>}
           </div>
         )}
-
-        <div className={`pc-foot${confirming ? ' confirming' : ''}`}>
-          {confirming ? (
-            <>
-              <p className="pc-warn">
-                Permanently delete <b>{plural(selectedIds.length, 'session')}</b> and their whole
-                history{hiddenSelected ? <> — <b>{hiddenSelected}</b> of them hidden by the filter</> : null}?
-                {' '}This cannot be undone.
-                {alsoDeleted.length > 0 && (
-                  <span className="pc-cascade" role="alert">
-                    {' '}<b>{plural(alsoDeleted.length, 'sub-session')}</b> deleted with {selectedIds.length === 1 ? 'it' : 'them'}: {alsoDeleted
-                      .map((s) => s.name || (s.handle ? `@${s.handle}` : s.id.slice(0, 8))).join(', ')}.
-                  </span>
-                )}
-              </p>
-              <div className="pc-actions">
-                <button type="button" className="confirm-btn ghost" autoFocus disabled={busy}
-                  onClick={() => setConfirming(false)}>back</button>
-                <button type="button" className="confirm-btn danger" disabled={busy || selectedIds.length === 0}
-                  onClick={() => { void runDelete(); }}>
-                  {busy ? 'deleting…' : alsoDeleted.length ? `delete ${selectedIds.length + alsoDeleted.length} permanently` : 'delete permanently'}
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              <span className="pc-selected">
-                {selectedIds.length === 0 ? 'nothing selected' : `${selectedIds.length} selected`}
-                {hiddenSelected > 0 && <span className="pc-hidden"> · {hiddenSelected} hidden by the filter</span>}
-                {selectedIds.length > 0 && (
-                  <button type="button" className="pc-clear" onClick={() => { anchor.current = null; edit(new Set()); }}>
-                    clear
-                  </button>
-                )}
-              </span>
-              <div className="pc-actions">
-                <button type="button" className="confirm-btn ghost" onClick={onClose}>close</button>
-                <button type="button" className="confirm-btn danger" disabled={selectedIds.length === 0}
-                  onClick={() => { setError(null); setConfirming(true); }}>
-                  <IconTrash /> delete{selectedIds.length ? ` ${selectedIds.length}` : ''}
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-    </div>
+    </Modal>
   );
-
-  // Portaled like ConfirmModal: the sidebar is a transformed drawer on a phone.
-  if (typeof document === 'undefined') return null;
-  return createPortal(body, document.body);
 }
 
 function SessionLine({ s, now, checked, deleting, onToggle }: {

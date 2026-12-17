@@ -1,5 +1,7 @@
 'use client';
-import { useEffect, useMemo } from 'react';
+import { useMemo } from 'react';
+import { FileIcon } from './fileIcons';
+import Modal from './Modal';
 import SplitDiffView from './SplitDiffView';
 import { countChanges, rowsFromContents } from './diffRows';
 
@@ -20,34 +22,23 @@ export default function SplitDiffModal({ filePath, before, after, onClose }: Pro
   const rows = useMemo(() => rowsFromContents(before ?? '', after ?? ''), [before, after]);
   const stats = useMemo(() => countChanges(rows), [rows]);
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
-    }
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
+  const name = filePath.slice(filePath.lastIndexOf('/') + 1);
   return (
-    <div className="split-diff-modal-backdrop" onClick={onClose}>
-      <div className="split-diff-modal" onClick={(e) => e.stopPropagation()}>
-        <header className="sdm-head">
-          <span className="sdm-path">{filePath}</span>
-          <span className="sdm-stats">
-            <span className="add">+{stats.add}</span>
-            <span className="del">−{stats.del}</span>
-          </span>
-          <button className="sdm-close" onClick={onClose} title="close (Esc)">✕</button>
-        </header>
-        <div className="sdm-body">
-          <SplitDiffView
-            rows={rows}
-            resetKey={filePath}
-            leftLabel={`before${before == null ? ' (new file)' : ''}`}
-            rightLabel={`after${after == null ? ' (deleted)' : ''}`}
-          />
-        </div>
+    <Modal title={name} sub={<span className="st-mono">{filePath}</span>} icon={<FileIcon name={name} />} size="full" fill bare onClose={onClose}
+      actions={<DiffStats added={stats.add} deleted={stats.del} />}>
+      <div className="sdm-body">
+        <SplitDiffView
+          rows={rows}
+          resetKey={filePath}
+          leftLabel={`before${before == null ? ' (new file)' : ''}`}
+          rightLabel={`after${after == null ? ' (deleted)' : ''}`}
+        />
       </div>
-    </div>
+    </Modal>
   );
+}
+
+/** +added −deleted, in the title bar of every diff reader. */
+export function DiffStats({ added, deleted }: { added: number; deleted: number }) {
+  return <span className="sdm-stats"><span className="add">+{added}</span><span className="del">−{deleted}</span></span>;
 }

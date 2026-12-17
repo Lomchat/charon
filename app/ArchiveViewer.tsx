@@ -184,13 +184,14 @@ export default function ArchiveViewer({ vpsId, root, path, name, rev }: ByteView
       {confirm && (
         <ConfirmModal
           title={`Extract ${name}?`}
+          tone="neutral"
           confirmLabel="Extract"
-          busyLabel="extracting…"
+          busyLabel="Extracting…"
           icon={<IconDownload />}
           onConfirm={extract}
           onClose={() => setConfirm(false)}
         >
-          <p>
+          <p className="confirm-text">
             Everything goes into a <b>new</b> folder <code>{extractName}/</code> next to the archive.
             Nothing existing is overwritten; links and paths leading outside the folder are skipped.
           </p>

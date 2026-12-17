@@ -1,9 +1,11 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { api } from '@/lib/api';
 import type { GitBranch } from '@/lib/types/api';
+import { askConfirm } from './dialogs';
 import { gitReasonHint, refreshGit } from './gitStore';
+import { IconArrowClockwise, IconGitBranch, IconPlus, IconSearch, IconTrash } from './icons';
+import Modal, { ModalError } from './Modal';
 
 type Props = {
   vpsId: string;
@@ -32,10 +34,6 @@ type Props = {
  * tracking ref, and that ref only moves on a fetch, so on a VPS nobody fetches
  * on the numbers were frozen at clone time — and the pull button, which keys
  * off `behind`, never appeared at all.
- *
- * Portaled to <body> like the other dialogs: `.tool-panel` is a `transform`ed
- * drawer under 1100px, and a transform is the containing block for
- * `position: fixed` (§14.80).
  */
 export default function BranchModal({ vpsId, cwd, repo, label, onClose }: Props) {
   const [branches, setBranches] = useState<GitBranch[] | null>(null);
@@ -90,11 +88,6 @@ export default function BranchModal({ vpsId, cwd, repo, label, onClose }: Props)
     void load().then(() => { void fetchRemote(true); });
   }, [load, fetchRemote]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
   useEffect(() => { searchRef.current?.focus(); }, []);
   useEffect(() => { if (creating) newRef.current?.focus(); }, [creating]);
 
@@ -168,75 +161,76 @@ export default function BranchModal({ vpsId, cwd, repo, label, onClose }: Props)
     }
   }
 
-  function remove(b: GitBranch) {
-    if (!confirm(`Delete the branch "${b.short}"?\n\nOnly a branch whose commits live somewhere else can be deleted from here — git refuses the rest, and nothing here forces it.`)) return;
+  async function remove(b: GitBranch) {
+    const yes = await askConfirm({
+      title: 'Delete branch', confirmLabel: 'Delete', icon: <IconGitBranch />,
+      body: <>Delete <b>{b.short}</b>? Git refuses unless its commits live somewhere else: nothing is forced.</>,
+    });
+    if (!yes) return;
     void run(`del:${b.short}`, () => api.gitDeleteBranch(vpsId, cwd, b.short, repo), `deleted ${b.short}`);
   }
 
-  return createPortal(
-    <div className="app-modal-bg" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="app-modal branches" role="dialog" aria-modal="true" aria-label="Branches">
-        <button className="modal-close" onClick={onClose}>✕</button>
-        <div className="bm-head">
-          <span className="bm-title">Branches</span>
-          <span className="bm-repo" title={repo ?? cwd}>{label}</span>
-          <span className="gt-spacer" />
-          <button className="gt-mini" disabled={fetching} onClick={() => void fetchRemote(false)}
-            title="git fetch --all — refreshes how far ahead/behind every branch is">
-            {fetching ? '…' : '↻ fetch'}
-          </button>
-        </div>
-
+  return (
+    <Modal title="Branches" sub={<span title={repo ?? cwd}>{label}</span>} icon={<IconGitBranch />} size="md" bodyClass="branches" onClose={onClose}
+      actions={
+        <button type="button" className="st-btn sm" disabled={fetching} onClick={() => void fetchRemote(false)}
+          title="git fetch --all — how far ahead or behind every branch is"><IconArrowClockwise />{fetching ? 'Fetching…' : 'Fetch'}</button>
+      }>
         {detached && (
           <div className="gt-warn">
             HEAD is detached — you are on a commit, not a branch. Switching below reattaches it.
           </div>
         )}
 
-        <div className="bm-tools">
-          <input
-            ref={searchRef}
-            className="bm-search"
-            placeholder="filter branches…"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Escape' && q) { e.stopPropagation(); setQ(''); } }}
-            autoCapitalize="off" autoCorrect="off" spellCheck={false}
-          />
-          <button className="gt-mini" onClick={() => setCreating((v) => !v)}>
-            {creating ? 'cancel' : '+ new branch'}
+        <div className="st-bar">
+          <div className="st-search">
+            <IconSearch />
+            <input
+              ref={searchRef}
+              className="st-input"
+              placeholder="Filter branches"
+              aria-label="Filter branches"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Escape' && q) { e.stopPropagation(); setQ(''); } }}
+              autoCapitalize="off" autoCorrect="off" spellCheck={false}
+            />
+          </div>
+          <button type="button" className="st-btn" onClick={() => setCreating((v) => !v)}>
+            {creating ? 'Cancel' : <><IconPlus />New branch</>}
           </button>
         </div>
 
         {creating && (
-          <div className="bm-create">
+          <div className="st-bar">
             <input
               ref={newRef}
-              className="bm-search"
-              placeholder={`new branch from ${current ?? 'HEAD'}…`}
+              className="st-input st-mono"
+              placeholder={`New branch from ${current ?? 'HEAD'}`}
+              aria-label="New branch"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void create(); } }}
               autoCapitalize="off" autoCorrect="off" spellCheck={false}
             />
-            <label className="bm-publish" title="git push -u origin <branch> right after creating it">
+            <label className="st-check" title="git push -u origin <branch> right after creating it">
               <input type="checkbox" checked={publish} onChange={(e) => setPublish(e.target.checked)} />
-              <span>publish</span>
+              Publish
             </label>
-            <button className="gt-commit-btn primary" disabled={!newName.trim() || busy === 'create'}
+            <button type="button" className="st-btn primary" disabled={!newName.trim() || busy === 'create'}
               onClick={() => void create()}>
-              {busy === 'create' ? '…' : 'create & switch'}
+              {busy === 'create' ? 'Creating…' : 'Create & switch'}
             </button>
           </div>
         )}
 
-        {err && <div className="gt-warn err">{err}</div>}
-        {note && <div className={`gt-note ${note.kind}`}>{note.text}</div>}
+        {err && <ModalError>{err}</ModalError>}
+        {note && (note.kind === 'err' ? <ModalError>{note.text}</ModalError> : <div className="gt-note ok">{note.text}</div>)}
 
         {branches === null && !err ? (
-          <div className="tp-empty">reading branches…</div>
+          <p className="am-empty">Reading branches…</p>
         ) : shown.length === 0 ? (
-          <div className="tp-empty">{q ? `no branch matches « ${q} »` : 'no branches'}</div>
+          <p className="am-empty">{q ? `No branch matches “${q}”` : 'No branch'}</p>
         ) : (
           <ul className="bm-list">
             {shown.map((b) => {
@@ -276,8 +270,8 @@ export default function BranchModal({ vpsId, cwd, repo, label, onClose }: Props)
                     )}
                   </button>
                   {!b.current && !b.remote && (
-                    <button className="gt-rm" disabled={!!busy} onClick={() => remove(b)}
-                      title="delete this branch (refused unless its commits live somewhere else)">✕</button>
+                    <button type="button" className="st-ib danger" disabled={!!busy} onClick={() => void remove(b)}
+                      aria-label={`Delete ${b.short}`} title="Delete this branch"><IconTrash /></button>
                   )}
                   {b.subject && <div className="bm-sub" title={b.subject}>{b.subject}</div>}
                 </li>
@@ -285,8 +279,6 @@ export default function BranchModal({ vpsId, cwd, repo, label, onClose }: Props)
             })}
           </ul>
         )}
-      </div>
-    </div>,
-    document.body,
+    </Modal>
   );
 }

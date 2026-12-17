@@ -1085,8 +1085,8 @@ export default function Desk({ vpsList, folders, vpsPaths = [], initialSummaries
           title="Rename session"
           initial={renamingSession.name ?? ''}
           placeholder={folderOf(renamingSession.cwd)}
-          confirmLabel="rename"
-          busyLabel="renaming…"
+          confirmLabel="Rename"
+          busyLabel="Renaming…"
           icon="✎"
           onSubmit={(value) => applyRename(renamingSession.id, value)}
           onClose={() => setRenaming(null)}
@@ -1099,8 +1099,8 @@ export default function Desk({ vpsList, folders, vpsPaths = [], initialSummaries
           hint={<>Stable on this machine and independent from the display name. You may type it with or without <code>@</code>; spaces and accents are normalized.</>}
           initial={handlingSession.handle ?? ''}
           placeholder="api-worker"
-          confirmLabel="change address"
-          busyLabel="changing…"
+          confirmLabel="Change address"
+          busyLabel="Changing…"
           icon="@"
           validate={(value) => (value.replace(/^@/, '').trim() ? null : 'a handle is required')}
           onSubmit={(value) => applyHandle(handlingSession.id, value)}
@@ -1111,8 +1111,8 @@ export default function Desk({ vpsList, folders, vpsPaths = [], initialSummaries
       {deletingSession && (
         <ConfirmModal
           title="Delete session"
-          confirmLabel="delete permanently"
-          busyLabel="deleting…"
+          confirmLabel="Delete permanently"
+          busyLabel="Deleting…"
           onConfirm={() => deleteOne(deletingSession.id).then(() => setDeleting(null))}
           onClose={() => setDeleting(null)}
         >
@@ -1121,8 +1121,7 @@ export default function Desk({ vpsList, folders, vpsPaths = [], initialSummaries
             <span className="ct-sub">{deletingSession.cwd}</span>
           </div>
           <p className="confirm-text">
-            The session and its whole history (messages, permissions, logs) will be
-            permanently deleted. This cannot be undone — to keep it, put it to sleep instead.
+            The session and its whole history are deleted for good. To keep them, pause the session instead.
           </p>
         </ConfirmModal>
       )}

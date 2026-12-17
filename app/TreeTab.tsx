@@ -1365,12 +1365,12 @@ export default function TreeTab({ vpsId, cwd, sessionId = null, onInsertPath, on
 
       {dialog?.kind === 'create' && (
         <PromptModal
-          title={dialog.folder ? 'new folder' : 'new file'}
+          title={dialog.folder ? 'New folder' : 'New file'}
           icon={dialog.folder ? <IconFolder /> : <IconFileEarmark />}
-          hint={<>in <b>{dialog.dir || (cwd.split('/').filter(Boolean).pop() ?? cwd)}</b></>}
+          hint={<>In <b>{dialog.dir || (cwd.split('/').filter(Boolean).pop() ?? cwd)}</b></>}
           placeholder={dialog.folder ? 'components' : 'route.ts'}
-          confirmLabel="create"
-          busyLabel="creating…"
+          confirmLabel="Create"
+          busyLabel="Creating…"
           validate={validName}
           onSubmit={(name) => submitCreate(dialog.dir, dialog.folder, name)}
           onClose={() => setDialog(null)}
@@ -1378,15 +1378,15 @@ export default function TreeTab({ vpsId, cwd, sessionId = null, onInsertPath, on
       )}
       {dialog?.kind === 'rename' && (
         <PromptModal
-          title="rename"
+          title="Rename"
           icon={<IconPencil />}
           hint={dialog.row.path}
           initial={dialog.row.name}
           // The extension is rarely what changes, and re-typing it is where a
           // rename goes wrong.
           select={dialog.row.dir ? 'all' : 'stem'}
-          confirmLabel="rename"
-          busyLabel="renaming…"
+          confirmLabel="Rename"
+          busyLabel="Renaming…"
           validate={validName}
           onSubmit={(next) => submitRename(dialog.row, dialog.dir, next)}
           onClose={() => setDialog(null)}
@@ -1395,10 +1395,10 @@ export default function TreeTab({ vpsId, cwd, sessionId = null, onInsertPath, on
       {dialog?.kind === 'delete' && (
         <ConfirmModal
           title={dialog.rows.length > 1
-            ? `delete ${dialog.rows.length} items`
-            : dialog.rows[0].dir ? 'delete folder' : 'delete file'}
-          confirmLabel={dialog.rows.length > 1 ? `delete ${dialog.rows.length}` : 'delete'}
-          busyLabel="deleting…"
+            ? `Delete ${dialog.rows.length} items`
+            : dialog.rows[0].dir ? 'Delete folder' : 'Delete file'}
+          confirmLabel={dialog.rows.length > 1 ? `Delete ${dialog.rows.length}` : 'Delete'}
+          busyLabel="Deleting…"
           confirmOnEnter
           onConfirm={() => startDelete(dialog.rows)}
           onClose={() => setDialog(null)}
@@ -1421,11 +1421,11 @@ export default function TreeTab({ vpsId, cwd, sessionId = null, onInsertPath, on
       )}
       {dialog?.kind === 'move' && (
         <ConfirmModal
-          title={dialog.paths.length > 1 ? `move ${dialog.paths.length} items` : 'move'}
+          title={dialog.paths.length > 1 ? `Move ${dialog.paths.length} items` : 'Move'}
           icon={<IconFolder />}
           tone="neutral"
-          confirmLabel="move"
-          busyLabel="moving…"
+          confirmLabel="Move"
+          busyLabel="Moving…"
           confirmOnEnter
           onConfirm={() => submitMove(dialog.paths, dialog.dir)}
           onClose={() => setDialog(null)}
@@ -1441,7 +1441,7 @@ export default function TreeTab({ vpsId, cwd, sessionId = null, onInsertPath, on
             </ul>
           )}
           <p className="confirm-text">
-            into <b>{dialog.dir ? `${dialog.dir}/` : `${rootName}/ (the root)`}</b>. An agent may be
+            Into <b>{dialog.dir ? `${dialog.dir}/` : `${rootName}/ (the root)`}</b>. An agent may be
             working in this tree; a name already taken there is refused, never overwritten.
           </p>
         </ConfirmModal>
@@ -1452,13 +1452,13 @@ export default function TreeTab({ vpsId, cwd, sessionId = null, onInsertPath, on
         const sendable = upload.plan.files.filter((f) => !upload.skip.has(f.rel)).length;
         return (
           <ConfirmModal
-            title={conflicts.length > 1 ? `${conflicts.length} files already exist` : 'file already exists'}
+            title={conflicts.length > 1 ? `${conflicts.length} files already exist` : 'File already exists'}
             icon={<IconUpload />}
-            confirmLabel={conflicts.length > 1 ? `replace ${conflicts.length}` : 'replace'}
+            confirmLabel={conflicts.length > 1 ? `Replace ${conflicts.length}` : 'Replace'}
             // Only a real choice when something else would still go up.
             secondary={sendable > conflicts.length || upload.mkdirs.length
               ? {
-                label: 'skip existing',
+                label: 'Skip existing',
                 onClick: () => {
                   queueUpload({ ...upload, skip: new Set([...upload.skip, ...conflicts]) });
                   setDialog(null);
@@ -1487,12 +1487,12 @@ export default function TreeTab({ vpsId, cwd, sessionId = null, onInsertPath, on
       })()}
       {dialog?.kind === 'copy' && (
         <PromptModal
-          title="copy path"
+          title="Copy path"
           icon={<IconClipboard />}
-          hint="the clipboard is not available here — copy it by hand"
+          hint="The clipboard is not available here: copy it by hand."
           initial={dialog.text}
           readOnly
-          confirmLabel="done"
+          confirmLabel="Done"
           onSubmit={() => setDialog(null)}
           onClose={() => setDialog(null)}
         />

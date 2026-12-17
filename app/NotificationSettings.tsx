@@ -1,10 +1,11 @@
 'use client';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import Modal from './Modal';
 import { NOTIFICATION_EVENTS, SESSION_NOTIFICATION_EVENTS, type ChannelNotificationPreferences, type NotificationEvent } from '@/lib/notificationPreferences';
 import { DEFAULT_NOTIFICATION_SOUNDS, NOTIFICATION_SOUNDS, type NotificationSoundSlot } from '@/lib/notificationSounds';
-import { IconBellFill, IconPlay, IconTelegram } from './icons';
+import { IconBellFill, IconPlay, IconTelegram, IconVolumeUp } from './icons';
 import { previewNotificationSound } from './notificationSound';
+import Switch from './Switch';
 
 const COPY: Record<NotificationEvent, [string, string]> = {
   updates: ['Updates', 'Available agent, SDK and CLI versions and update results.'],
@@ -26,16 +27,6 @@ type ChannelControls = {
   onInherit?: (value: boolean) => void;
 };
 
-function NotificationSwitch({ checked, onChange, label, disabled }: {
-  checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean;
-}) {
-  return <label className="notification-toggle" title={label}>
-    <input className="notification-switch-input" type="checkbox" role="switch" aria-label={label} checked={checked}
-      disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-    <span className="notification-switch" aria-hidden="true" />
-  </label>;
-}
-
 /** One row per event; each delivery channel retains its own persistence/inheritance. */
 export function NotificationTable({ browser, telegram, session = false }: {
   browser: ChannelControls; telegram: ChannelControls | null; session?: boolean;
@@ -50,7 +41,7 @@ export function NotificationTable({ browser, telegram, session = false }: {
       {!controls ? unavailable('Loading Telegram settings')
         : browserOnly && name === 'Telegram' ? unavailable('Sound is managed in the Telegram app')
         : controls.inherit ? unavailable('Using global settings')
-        : <NotificationSwitch label={`${name}: ${label}`} checked={read(controls.value)} disabled={controls.busy}
+        : <Switch size="sm" label={`${name}: ${label}`} checked={read(controls.value)} disabled={controls.busy}
           onChange={(enabled) => controls.onChange(write(controls.value, enabled))} />}
     </td>);
   }
@@ -70,7 +61,7 @@ export function NotificationTable({ browser, telegram, session = false }: {
       <th scope="col"><span className="notification-column-title"><IconTelegram />Telegram</span><small>All devices</small></th>
     </tr></thead>
     {session && <tbody>{row('Use defaults', 'Inherit global settings for each channel.', channels.map(({ name, controls }) => <td key={name}>
-      {controls?.onInherit ? <NotificationSwitch label={`${name}: Use defaults`} checked={!!controls.inherit}
+      {controls?.onInherit ? <Switch size="sm" label={`${name}: Use defaults`} checked={!!controls.inherit}
         onChange={controls.onInherit} disabled={controls.busy} /> : unavailable('Loading Telegram settings')}
     </td>))}</tbody>}
     {custom && <>
@@ -104,8 +95,7 @@ export function NotificationSoundRow({ slot, value, onChange }: {
   </div>;
 }
 
-/** Every sound, its length; ▶ listens, the name picks it and closes. Above
- *  the Settings modal, which leaves Escape to it while it is open. */
+/** Every sound, its length; ▶ listens, the name picks it and closes. */
 export function NotificationSoundModal({ slot, title, value, onPick, onClose }: {
   slot: NotificationSoundSlot; title: string; value: string;
   onPick: (id: string) => void; onClose: () => void;
@@ -114,22 +104,12 @@ export function NotificationSoundModal({ slot, title, value, onPick, onClose }: 
   const picked = useRef<HTMLButtonElement | null>(null);
   useEffect(() => { picked.current?.focus(); }, []);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-  useEffect(() => {
     if (!playing) return;
     const t = setTimeout(() => setPlaying(null), soundOf(playing, slot).seconds * 1000 + 150);
     return () => clearTimeout(t);
   }, [playing, slot]);
-  if (typeof document === 'undefined') return null;
-  return createPortal(<div className="app-modal-bg sound-modal-bg" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-    <div className="app-modal sound-modal" role="dialog" aria-modal="true" aria-labelledby="sound-modal-title">
-      <div className="notification-modal-heading">
-        <h2 id="sound-modal-title">{title}</h2>
-        <button type="button" className="notification-close" onClick={onClose} aria-label="Close" title="Close">✕</button>
-      </div>
+  return (
+    <Modal title={title} icon={<IconVolumeUp />} onClose={onClose}>
       <div className="sound-list" role="radiogroup" aria-label={title}>
         {NOTIFICATION_SOUNDS.map((sound) => {
           const on = sound.id === value;
@@ -143,6 +123,6 @@ export function NotificationSoundModal({ slot, title, value, onPick, onClose }: 
           </div>;
         })}
       </div>
-    </div>
-  </div>, document.body);
+    </Modal>
+  );
 }

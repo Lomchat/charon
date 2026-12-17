@@ -1,7 +1,8 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 import type { Vps, VpsPath } from '@/lib/db/schema';
+import Modal from './Modal';
 import PathChooser, { knownPathsFor, type KnownPath } from './PathChooser';
 import { IconFolderPlus } from './fileIcons';
 
@@ -20,7 +21,7 @@ export function folderChoices(vps: Vps, vpsPaths: VpsPath[], inUse: string[]): K
 
 /**
  * The explorer strip's ＋: which folder of this VPS to open as a tab. The
- * wizard's look and its path step (PathChooser): the known folders as rows,
+ * wizard's path step (PathChooser): the known folders as rows,
  * the same autocomplete over the real directories. A path is checked on the
  * VPS before it becomes a tab — a typo is answered here, not by a tree that
  * cannot list.
@@ -38,12 +39,6 @@ export default function OpenFolderModal({ vps, vpsPaths, inUse, onOpen, onClose 
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const known = useMemo(() => folderChoices(vps, vpsPaths, inUse), [vps, vpsPaths, inUse]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
 
   async function open(raw: string) {
     const p = raw.trim();
@@ -65,30 +60,21 @@ export default function OpenFolderModal({ vps, vpsPaths, inUse, onOpen, onClose 
   }
 
   return (
-    <div className="app-modal-bg" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="app-modal wizard open-folder" role="dialog" aria-label="open a folder">
-        <button className="modal-close" onClick={onClose}>✕</button>
-        <div className="wiz-head">
-          <span className="wiz-kind"><IconFolderPlus /> Open a folder</span>
-        </div>
-        <div className="wiz-body">
-          <PathChooser
-            vpsId={vps.id}
-            label={<>Folder on <b>{vps.name}</b></>}
-            known={known}
-            value={value}
-            onChange={(v) => { setValue(v); setError(null); }}
-            onChoose={(p) => { setValue(p); void open(p); }}
-            onSubmit={() => void open(value)}
-            busy={checking}
-            submitLabel="Open ›"
-            placeholder="/etc/nginx  (type / to browse the server)"
-            status={error ? `⚠ ${error}` : null}
-            statusError={!!error}
-            error={error}
-          />
-        </div>
-      </div>
-    </div>
+    <Modal title="Open a folder" sub={`On ${vps.name}`} icon={<IconFolderPlus />} onClose={onClose}>
+      <PathChooser
+        vpsId={vps.id}
+        known={known}
+        value={value}
+        onChange={(v) => { setValue(v); setError(null); }}
+        onChoose={(p) => { setValue(p); void open(p); }}
+        onSubmit={() => void open(value)}
+        busy={checking}
+        submitLabel="Open"
+        placeholder="/etc/nginx  (type / to browse the server)"
+        status={error}
+        statusError={!!error}
+        error={error}
+      />
+    </Modal>
   );
 }

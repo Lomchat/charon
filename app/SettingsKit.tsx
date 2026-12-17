@@ -2,9 +2,9 @@
 import type { ReactNode } from 'react';
 import type { TipAttrs } from './tooltipText';
 
-// The Settings modal's building blocks (app.css § Settings kit): a screen
-// header, cards, label/control rows, a segmented control and an effort
-// ladder. Every screen is made of these, so the three agents read alike.
+// The kit every modal is built from (modal.css § The kit), beside the frame
+// (Modal.tsx): a screen header, cards, label/control rows, a segmented
+// control and an effort ladder. Settings is the reference.
 
 /** A screen's header: its icon, title and one line; chips say its state at a
  *  glance; `right` holds the screen's master switch. */
@@ -24,7 +24,7 @@ export function SetHeader({ icon, title, sub, chips, right }: {
   );
 }
 
-export function SetChip({ children, tone, title }: { children: ReactNode; tone?: 'ok' | 'off' | 'info'; title?: string }) {
+export function SetChip({ children, tone, title }: { children: ReactNode; tone?: 'ok' | 'warn' | 'err' | 'off' | 'info'; title?: string }) {
   return <span className={`st-chip${tone ? ` tone-${tone}` : ''}`} title={title}>{children}</span>;
 }
 
@@ -47,11 +47,13 @@ export function SetCard({ title, aside, children, className }: {
 
 /** One setting: its name on the left, its control on the right (stacked on
  *  a phone); `note` is the control's one-line consequence, beside it. */
-export function SetRow({ label, hint, note, children }: {
+export function SetRow({ label, hint, note, tall, children }: {
   label: string; hint?: ReactNode; note?: ReactNode; children: ReactNode;
+  /** The control has several lines: the name stays at its top. */
+  tall?: boolean;
 }) {
   return (
-    <div className="st-row">
+    <div className={`st-row${tall ? ' is-tall' : ''}`}>
       <div className="st-row-l">
         <span>{label}</span>
         {hint && <small>{hint}</small>}

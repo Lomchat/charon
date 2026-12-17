@@ -1,5 +1,6 @@
 'use client';
 import Switch from './Switch';
+import { SetRow } from './SettingsKit';
 import type { FastModeVerdict } from '@/lib/types/api';
 import type { CodexSpeedTier } from './codexModelsCache';
 
@@ -9,7 +10,7 @@ import type { CodexSpeedTier } from './codexModelsCache';
 // the provider; ultracode is violet.
 
 /** An on/off setting: its glyph, its words, a toned switch; the whole row
- *  flips it. `plain` = the Settings form's own row (`.switch-row`). */
+ *  flips it. `plain` = the kit's row (`SetRow`). */
 export function SwitchRow({ label, glyph, hint, warning, title, on, tone = 'violet', disabled, onFlip, className, plain }: {
   label: string;
   glyph: string;
@@ -27,10 +28,9 @@ export function SwitchRow({ label, glyph, hint, warning, title, on, tone = 'viol
 }) {
   if (plain) {
     return (
-      <div className="switch-row" title={title}>
-        <span>{label}</span>
-        <Switch checked={on} onChange={onFlip} disabled={disabled} tone={tone} label={label} />
-      </div>
+      <SetRow label={label} note={warning}>
+        <Switch checked={on} onChange={onFlip} disabled={disabled} tone={tone} size="sm" label={label} />
+      </SetRow>
     );
   }
   return (

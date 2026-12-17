@@ -4,6 +4,8 @@ import type { CSSProperties, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '@/lib/api';
 import type { Vps, VpsPath } from '@/lib/db/schema';
+import { IconFolder } from './fileIcons';
+import { IconChevronRight, IconPencil, IconStar } from './icons';
 
 /**
  * Choosing a folder on a VPS: its known paths as rows, then a path input whose
@@ -50,7 +52,6 @@ type Suggestion = { path: string; kind: 'known' | 'dir' };
 
 type Props = {
   vpsId: string;
-  label: ReactNode;
   known: KnownPath[];
   /** Rows above the known paths (the wizard's "home" for a shell). */
   leading?: ReactNode;
@@ -75,8 +76,8 @@ type Props = {
 };
 
 export default function PathChooser({
-  vpsId, label, known, leading, value, onChange, onChoose, onSubmit,
-  busy = false, submitLabel = 'Use ›', placeholder = '/custom/path…  (type / to browse the server)',
+  vpsId, known, leading, value, onChange, onChoose, onSubmit,
+  busy = false, submitLabel = 'Use', placeholder = '/custom/path…  (type / to browse the server)',
   status, statusError = false, note = null, error = null,
 }: Props) {
   const rowRef = useRef<HTMLDivElement | null>(null);  // input + button: the suggestions' anchor
@@ -84,31 +85,32 @@ export default function PathChooser({
 
   return (
     <>
-      <div className="wiz-label">{label}</div>
-      <div className="wiz-pick-list">
-        {leading}
-        {known.map((p) => (
-          // A <div>, not a <button>: the row hosts the nested ⧉
-          // copy-to-input button (nested <button> is invalid HTML).
-          <div key={p.path} className="wiz-pick" role="button" tabIndex={0}
-            onClick={() => onChoose(p.path)}
-            onKeyDown={(e) => { if (e.key === 'Enter') onChoose(p.path); }}
-          >
-            <span className="wiz-pick-glyph">▤</span>
-            <span className="wiz-pick-main">
-              <span className="wiz-pick-name">{p.label}</span>
-              <span className="wiz-pick-sub mono">{p.path}</span>
-            </span>
-            <button type="button" className="wiz-pick-copy"
-              title="copy this path into the input (edit before use)"
-              onClick={(e) => { e.stopPropagation(); inputHandle.current?.fill(p.path.endsWith('/') ? p.path : p.path + '/'); }}
-            >⧉</button>
-            <span className="wiz-pick-go">›</span>
-          </div>
-        ))}
-      </div>
+      {(leading || known.length > 0) && (
+        <div className="st-picks wiz-paths">
+          {leading}
+          {known.map((p) => (
+            // A <div>, not a <button>: the row hosts the nested
+            // copy-to-input button (nested <button> is invalid HTML).
+            <div key={p.path} className="st-pick" role="button" tabIndex={0}
+              onClick={() => onChoose(p.path)}
+              onKeyDown={(e) => { if (e.key === 'Enter') onChoose(p.path); }}
+            >
+              <IconFolder className="wiz-glyph" />
+              <span className="st-pick-tx">
+                <b>{p.label}</b>
+                <small className="st-mono">{p.path}</small>
+              </span>
+              <button type="button" className="st-ib" title="Edit this path before using it" aria-label="Edit this path"
+                onClick={(e) => { e.stopPropagation(); inputHandle.current?.fill(p.path.endsWith('/') ? p.path : p.path + '/'); }}
+              ><IconPencil /></button>
+              <IconChevronRight />
+            </div>
+          ))}
+        </div>
+      )}
       <div className="wiz-custom" ref={rowRef}>
         <PathInput
+          className="st-input st-mono"
           vpsId={vpsId}
           known={known}
           value={value}
@@ -122,8 +124,8 @@ export default function PathChooser({
           note={note}
           error={error}
         />
-        <button className="wiz-btn primary" onClick={onSubmit} disabled={busy}>
-          {busy ? '…' : submitLabel}
+        <button type="button" className="st-btn primary" onClick={onSubmit} disabled={busy}>
+          {busy ? 'Checking…' : submitLabel}
         </button>
       </div>
       <div className={`wiz-status${statusError ? ' is-error' : ''}`} role="status">{status}</div>
@@ -352,7 +354,7 @@ export function PathInput({
                 onMouseEnter={() => { if (s.kind === 'dir') prefetchDir(s.path); }}
                 onClick={() => fill(s.path)}
               >
-                <span className="wiz-sug-tag">{s.kind === 'known' ? '★' : '▸'}</span>
+                <span className="wiz-sug-tag">{s.kind === 'known' ? <IconStar /> : <IconFolder />}</span>
                 <span className="wiz-sug-path">{s.path}</span>
               </button>
             ))}

@@ -1,4 +1,5 @@
 'use client';
+import { askConfirm, askText, showNotice } from './dialogs';
 import { effectiveBrowserNotifications } from '@/lib/notificationPreferences';
 import { Activity, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useSearchParams } from '@/app/navigation';
@@ -92,6 +93,7 @@ import {
   IconAlarm, IconArrowClockwise, IconBarChart, IconBellFill, IconBellSlash, IconGear, IconSearch,
   IconServers, IconVolumeMute, IconVolumeUp, IconTelegram, IconPeople,
   IconMenu, IconPanelRight, IconRobot, IconThreeDotsVertical,
+  BrandLogo,
 } from './icons';
 import { SHOW_TOOLS_STORAGE_KEY } from './chatVisibility';
 import { canResumeSession, canSleepSession } from './sessionBulkActions';
@@ -1500,7 +1502,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
       if (k !== 'w' && (/^[a-z]$/.test(k) || e.code !== 'KeyW')) return;
       if ((e.target as Element | null)?.closest?.('.xterm')) return;
       e.preventDefault();
-      if (e.repeat || document.querySelector('.app-modal-bg, .split-diff-modal-backdrop, [aria-modal="true"]')) return;
+      if (e.repeat || document.querySelector('.app-modal-bg, [aria-modal="true"]')) return;
       closeActiveTabRef.current();
     };
     window.addEventListener('keydown', onKey);
@@ -1727,7 +1729,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
   async function toggleNotifSound() {
     setPushBusy(true);
     const r = await outcome(Promise.resolve().then(() => saveBrowserNotifications({ ...readBrowserNotifications(), sound: !notifSoundEnabled })));
-    if (!r.ok) alert('Notification settings: ' + r.message);
+    if (!r.ok) void showNotice('Notification settings not saved', r.message);
     setPushBusy(false);
   }
 
@@ -1764,7 +1766,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
   async function togglePush() {
     setPushBusy(true);
     const r = await outcome(Promise.resolve().then(() => saveBrowserNotifications({ ...readBrowserNotifications(), enabled: !pushOn })));
-    if (!r.ok) alert('Notification settings: ' + r.message);
+    if (!r.ok) void showNotice('Notification settings not saved', r.message);
     setPushBusy(false);
   }
 
@@ -1998,7 +2000,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
     // Kill failed (agent unreachable). Offer "forget": drop the Charon row
     // anyway — the detached holder may keep running on the VPS (P0.6).
     const msg = r.message;
-    if (!window.confirm(`kill failed (${msg}).\nForget this shell anyway? The remote bash may keep running on the machine.`)) {
+    if (!await askConfirm({ title: 'Forget this shell?', body: `It could not be closed (${msg}). Its bash may keep running on the machine.`, confirmLabel: 'Forget' })) {
       setError({ msg: 'kill shell: ' + msg });
       return;
     }
@@ -2131,19 +2133,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
         >
           <IconMenu />
         </button>
-        <svg className="brand-logo" viewBox="12 32 236 196" aria-hidden>
-          <path d="M 18 120 Q 32 114 46 120 T 74 120 T 100 120" fill="none" stroke="currentColor" strokeWidth="8" strokeLinecap="round"/>
-          <path d="M 22 140 Q 36 134 50 140 T 78 140 T 100 140" fill="none" stroke="currentColor" strokeWidth="8" strokeLinecap="round"/>
-          <path d="M 26 160 Q 40 154 54 160 T 82 160 T 100 160" fill="none" stroke="currentColor" strokeWidth="8" strokeLinecap="round"/>
-          <path d="M 160 120 Q 174 114 188 120 T 216 120 T 242 120" fill="none" stroke="currentColor" strokeWidth="8" strokeLinecap="round"/>
-          <path d="M 160 140 Q 174 134 188 140 T 216 140 T 238 140" fill="none" stroke="currentColor" strokeWidth="8" strokeLinecap="round"/>
-          <path d="M 160 160 Q 174 154 188 160 T 216 160 T 234 160" fill="none" stroke="currentColor" strokeWidth="8" strokeLinecap="round"/>
-          <path d="M 130 40 Q 100 75 96 140 Q 94 188 130 220 Q 166 188 164 140 Q 160 75 130 40 Z" fill="none" stroke="currentColor" strokeWidth="10" strokeLinejoin="round"/>
-          <circle cx="130" cy="145" r="17" fill="none" stroke="currentColor" strokeWidth="7"/>
-          <circle cx="130" cy="145" r="11" fill="currentColor"/>
-          <line x1="108" y1="103" x2="152" y2="103" stroke="currentColor" strokeWidth="4.5" opacity="0.7"/>
-          <line x1="106" y1="187" x2="154" y2="187" stroke="currentColor" strokeWidth="4.5" opacity="0.7"/>
-        </svg>
+        <BrandLogo className="brand-logo" />
         <h1>CHARON</h1>
         {/* The desk: the same sessions, the same engines, read as a game
             board. It is a PLACE, not a panel — it has its own route
@@ -2805,8 +2795,8 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
           vpsName={scopeModal.vps.name}
           initial={scopeModal.vps.claudeSettingSources ?? null}
           hubDefault={scopeModal.hubDefault}
-          confirmLabel={scopeModal.mode === 'install' ? 'save & install agent' : 'save'}
-          busyLabel={scopeModal.mode === 'install' ? 'starting…' : 'saving…'}
+          confirmLabel={scopeModal.mode === 'install' ? 'Save & install agent' : 'Save'}
+          busyLabel={scopeModal.mode === 'install' ? 'Starting…' : 'Saving…'}
           onClose={() => setScopeModal(null)}
           onConfirm={async (value) => {
             const { vps, mode } = scopeModal;
@@ -2898,8 +2888,9 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
           killDisabledReason={ctxMenu.shell.exited ? 'already ended' : undefined}
           showDelete={false}
           onRename={() => {
-            const name = prompt('Shell name?', ctxMenu.shell.name ?? '');
-            if (name != null) patchShell(ctxMenu.shell.id, { name: name.trim() || null });
+            const { id, name } = ctxMenu.shell;
+            void askText({ title: 'Rename shell', initial: name ?? '', confirmLabel: 'Rename', optional: true })
+              .then((next) => { if (next != null) void patchShell(id, { name: next || null }); });
           }}
           onColor={(color) => patchShell(ctxMenu.shell.id, { color })}
           onKill={() => killShellOne(ctxMenu.shell.id)}
@@ -2957,8 +2948,8 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
           hint={<>Stable on this machine and independent from the display name. You may type it with or without <code>@</code>; spaces and accents are normalized.</>}
           initial={handleEditor.handle ?? ''}
           placeholder="api-worker"
-          confirmLabel="change address"
-          busyLabel="changing…"
+          confirmLabel="Change address"
+          busyLabel="Changing…"
           icon="@"
           validate={(value) => value.replace(/^@/, '').trim() ? null : 'a handle is required'}
           onSubmit={(value) => updateSessionHandle(handleEditor, value)}
@@ -2969,8 +2960,8 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
       {closeAsk && (
         <ConfirmModal
           title={closeAsk.dirty.length === 1 ? 'Unsaved changes' : `${closeAsk.dirty.length} files with unsaved changes`}
-          confirmLabel="close and discard"
-          busyLabel="closing…"
+          confirmLabel="Close and discard"
+          busyLabel="Closing…"
           onConfirm={async () => {
             await closeAsk.run();
             setCloseAsk(null);
@@ -3016,8 +3007,8 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
         return (
         <ConfirmModal
           title={confirmDelete.length === 1 ? 'Delete session' : `Delete ${confirmDelete.length} sessions`}
-          confirmLabel={total === 1 ? 'delete permanently' : `delete ${total} permanently`}
-          busyLabel="deleting…"
+          confirmLabel={total === 1 ? 'Delete permanently' : `Delete ${total} permanently`}
+          busyLabel="Deleting…"
           onConfirm={() => {
             // Start, close, then let the red sidebar card own progress.
             for (const session of confirmDelete) deleteSessionOne(session.id);
@@ -3051,8 +3042,8 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
             </div>
           )}
           <p className="confirm-text">
-            {confirmDelete.length === 1 ? 'The session and its whole history' : 'These sessions and their whole histories'}
-            {' (messages, permissions, logs) will be permanently deleted. This cannot be undone — to keep them around, pause them instead.'}
+            {confirmDelete.length === 1 ? 'The session and its whole history are deleted for good. To keep them, pause the session instead.'
+              : 'These sessions and their whole histories are deleted for good. To keep them, pause them instead.'}
           </p>
         </ConfirmModal>
         );

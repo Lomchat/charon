@@ -1,8 +1,9 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { api } from '@/lib/api';
 import type { GitCommit, GitFileEntry } from '@/lib/types/api';
+import { IconClockHistory } from './icons';
+import Modal from './Modal';
 import SplitDiffView from './SplitDiffView';
 import { rowsFromPatch } from './diffRows';
 import { fileStatusLabel, gitReasonHint } from './gitStore';
@@ -109,19 +110,14 @@ export default function HistoryModal({ vpsId, cwd, repo, path, label, onClose }:
     if (next) setSel(next.sha);
   }, [commits, sel]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { onClose(); return; }
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-      // Alt+arrows belong to the diff's change stepper (§14.86).
-      if (e.altKey) return;
-      if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); move(1); }
-      else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); move(-1); }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose, move]);
+  const onKey = (e: KeyboardEvent) => {
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    // Alt+arrows belong to the diff's change stepper (§14.86).
+    if (e.altKey) return;
+    if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); move(1); }
+    else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); move(-1); }
+  };
 
   // One file's slice of the commit patch, or the whole thing.
   const shownPatch = useMemo(() => {
@@ -130,23 +126,16 @@ export default function HistoryModal({ vpsId, cwd, repo, path, label, onClose }:
   }, [patch, filePath]);
   const rows = useMemo(() => rowsFromPatch(shownPatch), [shownPatch]);
 
-  return createPortal(
-    <div className="split-diff-modal-backdrop" onClick={onClose}>
-      <div className="split-diff-modal hm" onClick={(e) => e.stopPropagation()}>
-        <header className="sdm-head">
-          <span className="sdm-path">
-            History <span className="hm-scope">{path ? `· ${path}` : `· ${label}`}</span>
-          </span>
-          {meta && (
-            <span className="hm-meta" title={meta.body || ''}>
-              <span className="hm-sha">{meta.short}</span>
-              <span className="hm-author">{meta.author}</span>
-              <span className="hm-age">{relAge(meta.at)}</span>
-            </span>
-          )}
-          <button className="sdm-close" onClick={onClose} title="close (Esc)">✕</button>
-        </header>
-
+  return (
+    <Modal title="History" sub={path ? <span className="st-mono">{path}</span> : label} icon={<IconClockHistory />} size="full" fill bare
+      className="hm" onKey={onKey} onClose={onClose}
+      actions={meta && (
+        <span className="hm-meta" title={meta.body || ''}>
+          <span className="hm-sha">{meta.short}</span>
+          <span className="hm-author">{meta.author}</span>
+          <span className="hm-age">{relAge(meta.at)}</span>
+        </span>
+      )}>
         <div className="sdm-body hm-body">
           <nav className="hm-rail">
             {err && <div className="dvm-note err">{err}</div>}
@@ -175,8 +164,8 @@ export default function HistoryModal({ vpsId, cwd, repo, path, label, onClose }:
               </button>
             ))}
             {hasMore && (
-              <button className="hm-more" onClick={() => void loadMore()} disabled={loadingMore}>
-                {loadingMore ? '…' : 'load more'}
+              <button type="button" className="st-btn sm hm-more" onClick={() => void loadMore()} disabled={loadingMore}>
+                {loadingMore ? 'Loading…' : 'Load more'}
               </button>
             )}
           </nav>
@@ -187,7 +176,7 @@ export default function HistoryModal({ vpsId, cwd, repo, path, label, onClose }:
             {!path && files.length > 1 && (
               <div className="hm-files">
                 <button className={`hm-file${filePath === null ? ' on' : ''}`} onClick={() => setFilePath(null)}>
-                  all <span className="hm-n">{files.length}</span>
+                  All <span className="hm-n">{files.length}</span>
                 </button>
                 {files.map((f) => {
                   const st = fileStatusLabel(f.status);
@@ -224,9 +213,7 @@ export default function HistoryModal({ vpsId, cwd, repo, path, label, onClose }:
             )}
           </div>
         </div>
-      </div>
-    </div>,
-    document.body,
+    </Modal>
   );
 }
 

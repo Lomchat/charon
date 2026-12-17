@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
+import Modal, { ModalError } from './Modal';
+import { IconRewind } from './icons';
 import type { Msg } from './sessionTypes';
 
 export type RewindChoice = {
@@ -50,53 +51,38 @@ export default function RewindModal({ messages, provider, busy, error, onConfirm
   useEffect(() => {
     if (!selectedId && choices[0]) setSelectedId(choices[0].id);
   }, [choices, selectedId]);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy) onClose(); };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [busy, onClose]);
-  const body = (
-    <div className="app-modal-bg" onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
-      <div className="app-modal fork-modal" role="dialog" aria-modal="true" aria-labelledby="rewind-title">
-        <div className="fork-head">
-          <div><h2 id="rewind-title">Rewind {provider} history</h2><p>Choose the first message to remove</p></div>
-          <button type="button" className="modal-close" disabled={busy} onClick={onClose}>×</button>
+  return (
+    <Modal title={`Rewind ${provider} history`} sub="Choose the first message to remove" icon={<IconRewind />} tone="danger"
+      locked={busy} onClose={onClose}
+      foot={<>
+        <button type="button" className="st-btn" onClick={onClose} disabled={busy}>Cancel</button>
+        <button type="button" className="st-btn danger" onClick={() => selected && onConfirm(selected.id)} disabled={busy || !selected}>
+          {busy ? 'Rewinding…' : 'Rewind before this message'}
+        </button>
+      </>}>
+      {choices.length > 0 ? (
+        <div className="st-picks" role="radiogroup" aria-label="Conversation point">
+          {choices.map((choice) => (
+            <button
+              key={choice.id}
+              type="button"
+              role="radio"
+              aria-checked={selected?.id === choice.id}
+              className={`st-pick rewind-choice${selected?.id === choice.id ? ' on' : ''}`}
+              disabled={busy}
+              onClick={() => setSelectedId(choice.id)}
+            >
+              <span className="st-radio" aria-hidden="true" />
+              <span className="st-pick-tx">
+                <span className="rewind-user"><span>{choice.user}</span><time>{new Date(choice.createdAt * 1000).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</time></span>
+                {choice.assistant && <small className="rewind-assistant">{choice.assistant}</small>}
+              </span>
+            </button>
+          ))}
         </div>
-        {choices.length > 0 ? (
-          <div className="rewind-list" role="radiogroup" aria-label="Conversation point">
-            {choices.map((choice) => (
-              <button
-                key={choice.id}
-                type="button"
-                role="radio"
-                aria-checked={selected?.id === choice.id}
-                className={`rewind-choice${selected?.id === choice.id ? ' on' : ''}`}
-                disabled={busy}
-                onClick={() => setSelectedId(choice.id)}
-              >
-                <span className="rewind-choice-head">
-                  <b>You</b>
-                  <time>{new Date(choice.createdAt * 1000).toLocaleString()}</time>
-                </span>
-                <span className="rewind-user">{choice.user}</span>
-                {choice.assistant && <span className="rewind-assistant">{provider}: {choice.assistant}</span>}
-              </button>
-            ))}
-          </div>
-        ) : <p className="tp-empty">No user message is available to rewind.</p>}
-        <p className="fork-note">
-          The selected message and everything after it will be removed from {provider} and Charon.
-          File changes are not reverted.
-        </p>
-        {error && <p className="confirm-err">{error}</p>}
-        <div className="confirm-actions">
-          <button type="button" onClick={onClose} disabled={busy}>cancel</button>
-          <button type="button" className="danger" onClick={() => selected && onConfirm(selected.id)} disabled={busy || !selected}>
-            {busy ? 'rewinding…' : 'rewind before this message'}
-          </button>
-        </div>
-      </div>
-    </div>
+      ) : <p className="am-empty">No user message is available to rewind.</p>}
+      <p className="am-hint">This message and everything after it are removed from {provider} and Charon. File changes stay.</p>
+      {error && <ModalError>{error}</ModalError>}
+    </Modal>
   );
-  return typeof document === 'undefined' ? null : createPortal(body, document.body);
 }

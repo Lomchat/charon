@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { createPortal } from 'react-dom';
+import Modal, { ModalError } from './Modal';
+import Switch from './Switch';
 import { outcome } from './outcome';
-import { IconArrowCounterclockwise, IconGitBranch, IconTrash, IconWrench } from './icons';
+import { IconArrowCounterclockwise, IconGitBranch, IconPencil, IconTrash } from './icons';
 
 /**
  * The history editor (§14.133): every message the model reads on resume —
@@ -116,15 +117,6 @@ export default function HistoryEditModal({ sessionId, sessionName, provider, onC
   }, [sessionId]);
 
   const dirty = edits.size + deletes.size > 0;
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      // Escape in an editor leaves the editor, not the modal.
-      if (e.target instanceof HTMLTextAreaElement) return;
-      if (e.key === 'Escape' && !saving && !dirty) onClose();
-    };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [saving, dirty, onClose]);
 
   const items = useMemo(() => data?.items ?? [], [data]);
   const toolCount = useMemo(() => items.filter((it) => it.role === 'tool').length, [items]);
@@ -172,32 +164,39 @@ export default function HistoryEditModal({ sessionId, sessionName, provider, onC
   };
 
   const label = (it: HistoryItem) =>
-    it.role === 'user' ? 'you' : it.role === 'assistant' ? provider.toLowerCase()
-      : it.role === 'thinking' ? 'reasoning' : it.role === 'summary' ? 'summary' : it.name ?? 'tool';
+    it.role === 'user' ? 'You' : it.role === 'assistant' ? provider
+      : it.role === 'thinking' ? 'Reasoning' : it.role === 'summary' ? 'Summary' : it.name ?? 'tool';
 
-  const body = (
-    <div className="app-modal-bg" onClick={(e) => { if (e.target === e.currentTarget && !saving && !dirty) onClose(); }}>
-      <div className="app-modal history-edit" role="dialog" aria-modal="true" aria-labelledby="he-title">
-        <div className="he-head">
-          <div className="he-title">
-            <h2 id="he-title">Edit history</h2>
-            <p>{sessionName}{data?.compacted ? ' · since the last compaction' : ''}</p>
-          </div>
-          {toolCount > 0 && (
-            <label className="cs-chip" title={showTools ? 'Hide tool calls' : `Show ${toolCount} tool calls`}>
-              <input type="checkbox" checked={showTools} onChange={() => setShowTools((v) => !v)} aria-label="Show tool calls" />
-              <span className="cs-chip-face"><IconWrench /></span>
-            </label>
-          )}
-          <button type="button" className="pc-close" disabled={!!saving} onClick={onClose} aria-label="Close">×</button>
-        </div>
+  return (
+    <Modal title="Edit history" icon={<IconPencil />} size="md" fill bare className="history-edit"
+      sub={`${sessionName}${data?.compacted ? ' · since the last compaction' : ''}`}
+      locked={!!saving} keepOpen={dirty} onClose={onClose}
+      // Escape leaves an editor, not the modal, and never drops an edit.
+      onKey={(e) => { if (e.key === 'Escape' && (dirty || e.target instanceof HTMLTextAreaElement)) e.preventDefault(); }}
+      actions={toolCount > 0 && (
+        <label className="st-check" title={`${toolCount} tool calls`}>
+          <Switch size="sm" checked={showTools} onChange={setShowTools} label="Show tool calls" />Tools
+        </label>
+      )}
+      note={(edits.size > 0 || deletes.size > 0) && [edits.size > 0 && `${edits.size} edited`, deletes.size > 0 && `${deletes.size} deleted`].filter(Boolean).join(' · ')}
+      foot={<>
+        <button type="button" className="st-btn" onClick={onClose} disabled={!!saving}>Cancel</button>
+        <button type="button" className="st-btn" onClick={() => void save(true)}
+          disabled={!dirty || !!saving} title="Save as a new session">
+          <IconGitBranch />{saving === 'new' ? 'Creating…' : 'New session'}
+        </button>
+        <button type="button" className="st-btn primary" onClick={() => void save(false)}
+          disabled={!dirty || !!saving} title="Pause, rewrite the history, resume">
+          {saving === 'save' ? 'Saving…' : 'Save'}
+        </button>
+      </>}>
         {/* Bottom-origin like the chat: opens on the newest message, and stays
             anchored there while rows above take their real height. */}
         <div className="he-list"><div className="he-stack">
-          {!data && !loadError && <p className="he-empty">Reading the transcript…</p>}
-          {loadError && <p className="confirm-err">{loadError}</p>}
+          {!data && !loadError && <p className="am-empty">Reading the transcript…</p>}
+          {loadError && <ModalError>{loadError}</ModalError>}
           {data?.truncated && <p className="he-note">Older messages are not shown.</p>}
-          {data && shown.length === 0 && <p className="he-empty">No message to edit.</p>}
+          {data && shown.length === 0 && <p className="am-empty">No message to edit</p>}
           {shown.map((it) => {
             const deleted = deletes.has(it.id);
             const edited = edits.has(it.id);
@@ -254,28 +253,7 @@ export default function HistoryEditModal({ sessionId, sessionName, provider, onC
             );
           })}
         </div></div>
-        <div className="he-foot">
-          {error && <p className="confirm-err">{error}</p>}
-          <div className="he-foot-row">
-            <span className="he-count">
-              {edits.size > 0 && <span>{edits.size} edited</span>}
-              {deletes.size > 0 && <span>{deletes.size} deleted</span>}
-            </span>
-            <div className="confirm-actions">
-              <button type="button" className="confirm-btn ghost" onClick={onClose} disabled={!!saving}>Cancel</button>
-              <button type="button" className="confirm-btn ghost he-new" onClick={() => void save(true)}
-                disabled={!dirty || !!saving} title="Save as a new session">
-                <IconGitBranch />{saving === 'new' ? 'Creating…' : 'New session'}
-              </button>
-              <button type="button" className="confirm-btn primary" onClick={() => void save(false)}
-                disabled={!dirty || !!saving} title="Pause, rewrite the history, resume">
-                {saving === 'save' ? 'Saving…' : 'Save'}
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+        {error && <div className="he-error"><ModalError>{error}</ModalError></div>}
+    </Modal>
   );
-  return typeof document === 'undefined' ? null : createPortal(body, document.body);
 }

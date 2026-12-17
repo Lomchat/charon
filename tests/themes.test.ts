@@ -24,7 +24,7 @@ const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
 // Comments stripped before any block lookup: the header names the selectors
 // it tells you to copy, and indexOf would find those first.
 const THEME_CSS = read('app/themes.css').replace(/\/\*[\s\S]*?\*\//g, '');
-const SHEETS = ['app/app.css', 'app/globals.css', 'app/agent-ui.css', 'app/usage/usage.css'];
+const SHEETS = ['app/app.css', 'app/globals.css', 'app/agent-ui.css', 'app/modal.css', 'app/usage/usage.css'];
 
 /** The declarations of one `<selector> { … }` block, by first selector match. */
 function blockOf(css: string, selector: string): string {

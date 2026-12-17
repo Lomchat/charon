@@ -1,8 +1,10 @@
 'use client';
+import { IconTick } from './icons';
+import { SetChip } from './SettingsKit';
 import type { Vps } from '@/lib/db/schema';
 import type { AgentKind, VpsStalenessBaselines } from '@/lib/types/api';
 import { isVersionOutdated, agentBuildRelation } from '@/lib/version';
-import { providerText } from '@/lib/providerText';
+import { providerName, providerText } from '@/lib/providerText';
 import { supportsCustomEndpoint } from '@/lib/customEndpoints';
 import {
   PROVIDERS, SESSION_PROVIDERS, providerBackendState,
@@ -398,21 +400,31 @@ export function VpsHealthChips({ health, onFix, busy, omitFixActions }: {
     <div className="vh-row">
       {health.axes.map((a) => (
         <span key={a.key} className="vh-pair">
-          <span className={`vh-chip ${a.state}`} title={a.detail}>{a.label}</span>
+          <SetChip tone={CHIP_TONE[a.state]} title={a.detail}>{a.state === 'ok' && <IconTick />}{plainLabel(a.label)}</SetChip>
           {onFix && (a.fixes ?? [])
             .filter((f) => !omitFixActions?.includes(f.action))
             .map((f) => (
               <button
                 key={`${a.key}-${f.action}`}
                 type="button"
-                className={`vh-fix${f.primary ? ' primary' : ''}`}
+                className={`st-btn sm${f.primary ? ' primary' : ''}`}
                 disabled={!!busy?.[f.action]}
                 title={f.title}
                 onClick={(e) => { e.stopPropagation(); onFix(f.action); }}
-              >{busy?.[f.action] ? '⟳ …' : f.label}</button>
+              >{busy?.[f.action] ? '…' : plainLabel(f.label)}</button>
             ))}
         </span>
       ))}
     </div>
   );
+}
+
+const CHIP_TONE = { ok: 'ok', warn: 'warn', err: 'err', unk: 'off' } as const;
+
+/** A label as a modal says it: "claude ✓" → "Claude", "⇪ update" → "Update"
+ *  (the chip's colour and the button already say the rest). */
+export function plainLabel(label: string): string {
+  let words = label.replace(/^[^\p{L}]+|[^\p{L}\p{N})]+$/gu, '').replace(/^ssh\b/, 'SSH');
+  for (const p of SESSION_PROVIDERS) words = words.replace(new RegExp(`\\b${p}\\b`), providerName(p));
+  return words.replace(/^./, (c) => c.toUpperCase());
 }

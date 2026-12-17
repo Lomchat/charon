@@ -1,5 +1,7 @@
 'use client';
 import { useState, type FormEvent } from 'react';
+import { BrandLogo } from '../icons';
+import { ModalError, ModalPage } from '../Modal';
 
 // The login form (web/login.tsx). `next` is the sanitized post-login target
 // (server/http/pages.ts § loginPage), sent back as a hidden field; POST /login
@@ -24,22 +26,22 @@ export default function LoginForm({ next }: { next: string }) {
         window.location.assign(body.next || '/');
         return;
       }
-      setError(body?.error || `login failed (${res.status})`);
+      setError(body?.error || `Sign-in failed (${res.status})`);
     } catch {
-      setError('network error');
+      setError('Network error');
     }
     setPending(false);
   }
 
   return (
-    <form onSubmit={onSubmit}>
+    <ModalPage title="Charon" sub={window.location.host} icon={<BrandLogo />} onSubmit={onSubmit}
+      foot={<button type="submit" className="st-btn primary" disabled={pending}>{pending ? 'Signing in…' : 'Sign in'}</button>}>
       <input type="hidden" name="next" value={next} />
-      <label>
-        <span>password</span>
-        <input type="password" name="password" autoComplete="current-password" required autoFocus />
+      <label className="st-field">
+        <span>Password</span>
+        <input className="st-input" type="password" name="password" autoComplete="current-password" required autoFocus />
       </label>
-      {error && <div className="err">{error}</div>}
-      <button type="submit" disabled={pending}>{pending ? '…' : 'enter'}</button>
-    </form>
+      {error && <ModalError>{error}</ModalError>}
+    </ModalPage>
   );
 }

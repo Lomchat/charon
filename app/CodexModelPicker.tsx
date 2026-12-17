@@ -1,4 +1,5 @@
 'use client';
+import { askText } from './dialogs';
 import PickerControl, { PickerOption } from './PickerControl';
 import { useEffect, useState } from 'react';
 import type { CodexModelPick } from '@/lib/types/api';
@@ -73,8 +74,8 @@ export default function CodexModelPicker({
       value={value}
       onValueChange={(nextValue) => {
         if (nextValue === '__custom__') {
-          const v = (window.prompt('Enter a Codex model id (e.g. gpt-5-codex):', value) || '').trim();
-          if (v) onChange(v);
+          // A dismissed question leaves the current value untouched.
+          void askText({ title: 'Model ID', initial: value, placeholder: 'gpt-5-codex', confirmLabel: 'Use' }).then((v) => { if (v) onChange(v); });
           return;
         }
         onChange(nextValue);

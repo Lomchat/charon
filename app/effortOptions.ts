@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import type { SessionProvider } from '@/lib/sessionCapabilities';
 import type { CodexModelPick, KnownClaudeModel } from '@/lib/types/api';
 import { CANONICAL_EFFORTS, CODEX_CANONICAL_EFFORTS } from '@/lib/types/api';
 import { getModels, getEfforts, peekModels, peekEfforts } from './modelsCache';
@@ -41,4 +42,15 @@ export function useCodexEffortLevels(vpsId: string, modelId: string, value: stri
   // Persistent is a switch beside effort (§14.59), never a rung.
   return keep((Array.isArray(own) && own.length ? own : (union.length ? union : [...CODEX_CANONICAL_EFFORTS]))
     .filter((e) => e !== CODEX_PERSISTENT), value);
+}
+
+/** A provider whose effort is ONE ordered scale: its levels, for the kit's
+ *  ladder. Null: its own picker draws it (several knobs, or none). */
+export function useEffortLadder(kind: SessionProvider, vpsId: string, modelId: string, value: string): string[] | null {
+  const mine = (p: SessionProvider, v: string) => (p === kind ? v : '');
+  const levels: Partial<Record<SessionProvider, string[]>> = {
+    claude: useClaudeEffortLevels(mine('claude', modelId), mine('claude', value)),
+    codex: useCodexEffortLevels(mine('codex', vpsId), mine('codex', modelId), mine('codex', value)),
+  };
+  return levels[kind] ?? null;
 }

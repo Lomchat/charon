@@ -493,3 +493,35 @@ export const IconXLg = (p: Props) => (
     <path d="M2.146 2.854a.5.5 0 1 1 .708-.708L8 7.293l5.146-5.147a.5.5 0 0 1 .708.708L8.707 8l5.147 5.146a.5.5 0 0 1-.708.708L8 8.707l-5.146 5.147a.5.5 0 0 1-.708-.708L7.293 8z" />
   </svg>
 );
+
+// The modal kit's marks (modal.css), drawn on one 1.8 stroke.
+const line = { ...base, fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
+export const IconChevronRight = (p: Props) => <svg {...line} {...p}><path d="m5.5 3 5 5-5 5" /></svg>;
+export const IconChevronDown = (p: Props) => <svg {...line} {...p}><path d="m3 5.5 5 5 5-5" /></svg>;
+export const IconPlus = (p: Props) => <svg {...line} {...p}><path d="M8 2.5v11M2.5 8h11" /></svg>;
+export const IconArrowUp = (p: Props) => <svg {...line} strokeWidth="1.6" {...p}><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" /></svg>;
+export const IconArrowDown = (p: Props) => <svg {...line} strokeWidth="1.6" {...p}><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5" /></svg>;
+export const IconTick = (p: Props) => <svg {...line} strokeWidth="2" {...p}><path d="m3 8.5 3.2 3.2L13 4.8" /></svg>;
+/** Six dots: a row that drags. */
+export const IconGrip = (p: Props) => (
+  <svg {...base} width="10" height="16" viewBox="0 0 10 16" {...p}>
+    {[3, 8, 13].map((y) => <g key={y}><circle cx="2.5" cy={y} r="1.2" /><circle cx="7.5" cy={y} r="1.2" /></g>)}
+  </svg>
+);
+
+/** Charon's mark: the header, the pages without one (public/icon.svg is the tab's). */
+export const BrandLogo = (p: Props) => (
+  <svg viewBox="12 32 236 196" aria-hidden="true" {...p}>
+    <path d="M 18 120 Q 32 114 46 120 T 74 120 T 100 120" fill="none" stroke="currentColor" strokeWidth="8" strokeLinecap="round"/>
+    <path d="M 22 140 Q 36 134 50 140 T 78 140 T 100 140" fill="none" stroke="currentColor" strokeWidth="8" strokeLinecap="round"/>
+    <path d="M 26 160 Q 40 154 54 160 T 82 160 T 100 160" fill="none" stroke="currentColor" strokeWidth="8" strokeLinecap="round"/>
+    <path d="M 160 120 Q 174 114 188 120 T 216 120 T 242 120" fill="none" stroke="currentColor" strokeWidth="8" strokeLinecap="round"/>
+    <path d="M 160 140 Q 174 134 188 140 T 216 140 T 238 140" fill="none" stroke="currentColor" strokeWidth="8" strokeLinecap="round"/>
+    <path d="M 160 160 Q 174 154 188 160 T 216 160 T 234 160" fill="none" stroke="currentColor" strokeWidth="8" strokeLinecap="round"/>
+    <path d="M 130 40 Q 100 75 96 140 Q 94 188 130 220 Q 166 188 164 140 Q 160 75 130 40 Z" fill="none" stroke="currentColor" strokeWidth="10" strokeLinejoin="round"/>
+    <circle cx="130" cy="145" r="17" fill="none" stroke="currentColor" strokeWidth="7"/>
+    <circle cx="130" cy="145" r="11" fill="currentColor"/>
+    <line x1="108" y1="103" x2="152" y2="103" stroke="currentColor" strokeWidth="4.5" opacity="0.7"/>
+    <line x1="106" y1="187" x2="154" y2="187" stroke="currentColor" strokeWidth="4.5" opacity="0.7"/>
+  </svg>
+);

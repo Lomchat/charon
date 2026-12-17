@@ -1,8 +1,9 @@
 'use client';
 import PickerControl from './PickerControl';
 
-import { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useState } from 'react';
+import Modal, { ModalError } from './Modal';
+import { IconSearch } from './icons';
 
 type Kind = 'uncommittedChanges' | 'baseBranch' | 'commit' | 'custom';
 
@@ -19,55 +20,42 @@ export default function ReviewModal({ provider, busy, error, onConfirm, onClose 
   const [kind, setKind] = useState<Kind>('uncommittedChanges');
   const [value, setValue] = useState('');
   const [delivery, setDelivery] = useState<'inline' | 'detached'>('inline');
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy) onClose(); };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [busy, onClose]);
   const target = kind === 'baseBranch' ? { type: kind, branch: value.trim() }
     : kind === 'commit' ? { type: kind, sha: value.trim() }
       : kind === 'custom' ? { type: kind, instructions: value.trim() }
         : { type: kind };
   const needsValue = kind !== 'uncommittedChanges';
-  const body = (
-    <div className="app-modal-bg" onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
-      <div className="app-modal fork-modal" role="dialog" aria-modal="true" aria-labelledby="review-title">
-        <div className="fork-head">
-          <div><h2 id="review-title">Start {provider} review</h2><p>Choose where the reviewer should work</p></div>
-          <button type="button" className="modal-close" disabled={busy} onClick={onClose}>×</button>
-        </div>
-        <label className="nw-field"><span>Target</span>
-          <PickerControl value={kind} onValueChange={(nextValue) => { setKind(nextValue as Kind); setValue(''); }}>
-            <option value="uncommittedChanges">Uncommitted changes</option>
-            <option value="baseBranch">Compare with base branch</option>
-            <option value="commit">Specific commit</option>
-            <option value="custom">Custom instructions</option>
-          </PickerControl>
-        </label>
-        {needsValue && <label className="nw-field"><span>{kind === 'baseBranch' ? 'Branch' : kind === 'commit' ? 'Commit SHA' : 'Instructions'}</span>
-          {kind === 'custom'
-            ? <textarea value={value} onChange={(e) => setValue(e.target.value)} rows={4} />
-            : <input value={value} onChange={(e) => setValue(e.target.value)} />}
-        </label>}
-        <div className="review-delivery" role="radiogroup" aria-label="Review destination">
-          <button type="button" role="radio" aria-checked={delivery === 'inline'}
-            className={delivery === 'inline' ? 'on' : ''} onClick={() => setDelivery('inline')}>
-            <b>This session</b><small>Review appears in the current conversation</small>
+  return (
+    <Modal title={`Start ${provider} review`} icon={<IconSearch />} locked={busy} onClose={onClose}
+      foot={<>
+        <button type="button" className="st-btn" onClick={onClose} disabled={busy}>Cancel</button>
+        <button type="button" className="st-btn primary" onClick={() => onConfirm(target, delivery)} disabled={busy || (needsValue && !value.trim())}>
+          {busy ? 'Starting…' : 'Start review'}
+        </button>
+      </>}>
+      <label className="st-field"><span>Target</span>
+        <PickerControl value={kind} onValueChange={(nextValue) => { setKind(nextValue as Kind); setValue(''); }}>
+          <option value="uncommittedChanges">Uncommitted changes</option>
+          <option value="baseBranch">Compare with base branch</option>
+          <option value="commit">Specific commit</option>
+          <option value="custom">Custom instructions</option>
+        </PickerControl>
+      </label>
+      {needsValue && <label className="st-field"><span>{kind === 'baseBranch' ? 'Branch' : kind === 'commit' ? 'Commit SHA' : 'Instructions'}</span>
+        {kind === 'custom'
+          ? <textarea className="st-input" value={value} onChange={(e) => setValue(e.target.value)} rows={4} />
+          : <input className="st-input st-mono" value={value} onChange={(e) => setValue(e.target.value)} />}
+      </label>}
+      <div className="st-picks" role="radiogroup" aria-label="Review destination">
+        {([['inline', 'This session', 'In the current conversation'], ['detached', 'New session', `In a separate ${provider} session`]] as const).map(([id, name, hint]) => (
+          <button key={id} type="button" role="radio" aria-checked={delivery === id}
+            className={`st-pick${delivery === id ? ' on' : ''}`} onClick={() => setDelivery(id)}>
+            <span className="st-radio" aria-hidden="true" />
+            <span className="st-pick-tx"><b>{name}</b><small>{hint}</small></span>
           </button>
-          <button type="button" role="radio" aria-checked={delivery === 'detached'}
-            className={delivery === 'detached' ? 'on' : ''} onClick={() => setDelivery('detached')}>
-            <b>New session</b><small>Keep review findings in a separate {provider} session</small>
-          </button>
-        </div>
-        {error && <p className="confirm-err">{error}</p>}
-        <div className="confirm-actions">
-          <button type="button" onClick={onClose} disabled={busy}>cancel</button>
-          <button type="button" onClick={() => onConfirm(target, delivery)} disabled={busy || (needsValue && !value.trim())}>
-            {busy ? 'starting…' : 'start review'}
-          </button>
-        </div>
+        ))}
       </div>
-    </div>
+      {error && <ModalError>{error}</ModalError>}
+    </Modal>
   );
-  return typeof document === 'undefined' ? null : createPortal(body, document.body);
 }

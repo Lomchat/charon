@@ -1,4 +1,5 @@
 'use client';
+import { askConfirm } from './dialogs';
 import { useEffect, useRef, useState } from 'react';
 import { reloadOnceForChunkError } from './chunkReload';
 import { OSC52_GESTURE_WINDOW_MS, copyText, osc52Text } from './terminalClipboard';
@@ -396,7 +397,7 @@ export default function ShellTerminal({ shellId, vpsName, cwd, onKilled, active 
     try {
       const r = await fetch(`/api/shells/${shellId}`, { method: 'DELETE' });
       if (!r.ok && r.status !== 404) {
-        if (window.confirm('kill failed (machine unreachable?).\nForget this shell anyway? The remote bash may keep running.')) {
+        if (await askConfirm({ title: 'Forget this shell?', body: 'It could not be closed (machine unreachable?). Its bash may keep running there.', confirmLabel: 'Forget' })) {
           await fetch(`/api/shells/${shellId}?force=1`, { method: 'DELETE' });
         } else {
           closedByUserRef.current = false;

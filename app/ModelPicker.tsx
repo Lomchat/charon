@@ -1,4 +1,5 @@
 'use client';
+import { askText } from './dialogs';
 import PickerControl, { PickerOption } from './PickerControl';
 import { useEffect, useState } from 'react';
 import type { KnownClaudeModel, ClaudeModelGroup } from '@/lib/types/api';
@@ -85,11 +86,8 @@ export default function ModelPicker({
       value={value}
       onValueChange={(nextValue) => {
         if (nextValue === '__custom__') {
-          // Explicit escape hatch. prompt() keeps the shared component a pure
-          // <select> (no per-call-site layout change). Trim + ignore empty so
-          // a cancelled prompt leaves the current value untouched.
-          const v = (window.prompt('Enter a model id (e.g. claude-opus-4-9):', value) || '').trim();
-          if (v) onChange(v);
+          // A dismissed question leaves the current value untouched.
+          void askText({ title: 'Model ID', initial: value, placeholder: 'claude-opus-5-5', confirmLabel: 'Use' }).then((v) => { if (v) onChange(v); });
           return;
         }
         onChange(nextValue);

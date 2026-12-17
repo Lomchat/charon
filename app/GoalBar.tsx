@@ -1,5 +1,6 @@
 'use client';
 import { memo, useCallback, useEffect, useState } from 'react';
+import { ModalError } from './Modal';
 import TaskModal from './TaskModal';
 import { IconBullseye } from './icons';
 import { fmtMoment } from './taskTime';
@@ -78,7 +79,10 @@ function GoalBarImpl({ goal: raw, sessionId, provider }: {
         <TaskModal icon={<IconBullseye />} tone="goal" title="Goal"
           subtitle={live ? 'What this session keeps working toward' : goal.status === 'met' ? 'Reached' : 'Stopped'}
           onClose={close}
-          foot={providerText.goalWhere(provider)}>
+          note={providerText.goalWhere(provider)}
+          foot={live
+            ? <button type="button" className="st-btn" disabled={busy} onClick={() => void act(() => api.setSessionGoal(sessionId, null))}>Clear goal</button>
+            : <button type="button" className="st-btn" disabled={busy} onClick={() => void act(() => api.dismissSessionGoal(sessionId))}>Dismiss</button>}>
           <article className={`tm-card ${t === 'running' ? 'running' : t === 'completed' ? 'completed' : t === 'failed' ? 'failed' : 'due'}`}>
             <div className="tm-card-top">
               <span className={`tm-pill ${t}`}><i aria-hidden />{GOAL_STATUS_LABEL[goal.status]}</span>
@@ -94,12 +98,7 @@ function GoalBarImpl({ goal: raw, sessionId, provider }: {
               <p>{goal.reason}</p>
             </div>}
           </article>
-          {error && <p className="goal-error" role="alert">{error}</p>}
-          <div className="goal-actions">
-            {live
-              ? <button type="button" disabled={busy} onClick={() => void act(() => api.setSessionGoal(sessionId, null))}>Clear goal</button>
-              : <button type="button" disabled={busy} onClick={() => void act(() => api.dismissSessionGoal(sessionId))}>Close</button>}
-          </div>
+          {error && <ModalError>{error}</ModalError>}
         </TaskModal>
       )}
     </>

@@ -161,7 +161,7 @@ function ScheduledTasksBarImpl({ state, reminders: allReminders, sessionId, sess
             {sorted.length > 0 && otherZone && ` · schedules in machine time${tz?.name ? ` (${tz.name})` : ''}, times below in yours`}
           </>}
           onClose={close}
-          foot={<>To change one, ask the session.</>}
+          note="To change one, ask the session."
         >
           <TaskGroup label="Reminders" count={reminders.length}>
             {reminders.map((r) => <ReminderCard key={r.id} r={r} now={now} sessionId={sessionId} />)}
@@ -222,13 +222,13 @@ function ReminderCard({ r, now, sessionId }: { r: ReminderView; now: number; ses
       {error && <div className="tm-error" role="alert">{error}</div>}
       <div className="tm-actions">
         {over ? (
-          <button type="button" className="tm-act" disabled={busy}
+          <button type="button" className="st-btn sm" disabled={busy}
             onClick={() => void act(api.patchReminder(sessionId, r.id, { run: true }))}>Send now</button>
         ) : r.state !== 'sending' && r.state !== 'running' && (
-          <button type="button" className="tm-act" disabled={busy}
+          <button type="button" className="st-btn sm" disabled={busy}
             onClick={() => void act(api.patchReminder(sessionId, r.id, { paused: !r.paused }))}>{r.paused ? 'Resume' : 'Pause'}</button>
         )}
-        <button type="button" className="tm-stop" disabled={busy}
+        <button type="button" className="st-btn sm danger" disabled={busy}
           onClick={() => void act(api.deleteReminder(sessionId, r.id))}>{over ? 'Dismiss' : 'Cancel'}</button>
       </div>
     </article>
@@ -241,11 +241,11 @@ function PromptBlock({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false);
   return (
     <div className={`tm-prompt${long && !expanded ? ' folded' : ''}`}>
-      <div className="tm-prompt-h">prompt it will send</div>
+      <div className="tm-prompt-h">Prompt it will send</div>
       <div className="tm-prompt-text">{text}</div>
       {long && (
-        <button type="button" className="tm-more" onClick={() => setExpanded((v) => !v)}>
-          {expanded ? 'show less' : 'show all'}
+        <button type="button" className="st-link tm-more" onClick={() => setExpanded((v) => !v)}>
+          {expanded ? 'Show less' : 'Show all'}
         </button>
       )}
     </div>

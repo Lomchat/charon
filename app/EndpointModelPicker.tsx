@@ -44,7 +44,7 @@ function CompatibilityBadges({ endpoint, model, kind }: { endpoint: CustomEndpoi
 }
 
 export function EndpointModelCompatibility({ endpoint, model }: { endpoint: CustomEndpoint; model: string }) {
-  return <div aria-label="Model compatibility">{compatibilityLines(endpoint, model).map((line) => <p className="set-meta" key={line}>{line}</p>)}</div>;
+  return <div aria-label="Model compatibility">{compatibilityLines(endpoint, model).map((line) => <p className="am-hint" key={line}>{line}</p>)}</div>;
 }
 
 function EndpointModelOption({ model: m, endpoint, kind, isNew, showCompatibility }: { model: EndpointModel; endpoint: CustomEndpoint; kind: string; isNew: boolean; showCompatibility: boolean }) {

@@ -251,7 +251,7 @@ await shot({ viewport: { width: 1760, height: 660 } }, async (page) => {
   await clickToolTab(page, 'git');
   await page.locator('.git-tab .gt-files li').first().waitFor({ timeout: 12000 });
   await page.locator('.git-tab .gt-open').first().click({ timeout: 8000 });
-  await page.locator('.split-diff-modal').first().waitFor({ timeout: 10000 });
+  await page.locator('.app-modal.dvm').first().waitFor({ timeout: 10000 });
   await sleep(1000);
 }, 'diff.png');
 

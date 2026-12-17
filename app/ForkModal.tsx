@@ -2,12 +2,13 @@
 import PickerControl from './PickerControl';
 
 import { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { providerName, providerText } from '@/lib/providerText';
 import { SESSION_PROVIDERS } from '@/lib/sessionCapabilities';
 import { backendAvailability } from './vpsHealth';
 import type { AgentKind } from '@/lib/types/api';
 import AgentLogo from './AgentLogo';
+import Modal, { ModalError } from './Modal';
+import { IconChevronRight, IconGitBranch } from './icons';
 import { useAccountProfiles } from './accountProfileStore';
 import { profileLabel } from '@/lib/accountProfiles';
 import { providerLoginPatch } from '@/lib/sessionCapabilities';
@@ -72,82 +73,58 @@ export default function ForkModal({
       ...(send ? (text.trim() ? { prompt: text.trim() } : {}) : (message.trim() ? { draft: message } : {})),
     });
   };
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [busy, onClose]);
-
-  const body = (
-    <div className="app-modal-bg" onClick={(e) => {
-      if (e.target === e.currentTarget && !busy) onClose();
-    }}>
-      <div className="app-modal fork-modal" role="dialog" aria-modal="true" aria-labelledby="fork-title">
-        <div className="fork-head">
-          <div>
-            <h2 id="fork-title">Fork conversation</h2>
-            <p>{sourceName}</p>
-          </div>
-          <button type="button" className="modal-close" aria-label="close" disabled={!!busy} onClick={onClose}>×</button>
-        </div>
-        <p className="fork-intro">Choose the exact context, then the agent that should continue it.</p>
-        <label className="nw-field"><span>Branch point</span>
-          <PickerControl value={pointId ?? -1} disabled={!!busy} onValueChange={(nextValue) => {
-            const id = Number(nextValue);
-            const point = id >= 0 ? points.find((p) => p.messageId === id) : null;
-            setPointId(point ? point.messageId : null); setSend(false);
-            setText(point?.prompt ?? '');
-          }}>
-            <option value={-1}>End of conversation</option>
-            {points.map((point) => <option value={point.messageId} key={point.messageId}>
-              Before · {new Date(point.createdAt * 1000).toLocaleString()} · {point.prompt.slice(0, 90)}
-            </option>)}
-          </PickerControl>
-        </label>
-        {selected && <>
-          <label className="fork-edit-toggle"><input type="checkbox" checked={send} disabled={!!busy}
-            onChange={(e) => setSend(e.target.checked)} /> Send this message in the branch</label>
-          {send && <textarea className="fork-edit-prompt" rows={5} value={text} disabled={!!busy}
-            onChange={(e) => setText(e.target.value)} />}
-        </>}
-        {/* One choice per declared backend (§14.102): the transports table
-            already covers every pair, so the modal must offer every target or
-            a backend silently becomes un-forkable-to. */}
-        <div className="fork-choices">
-          {destinations.map(({ target, profile }, i) => {
-            const row = profile.id !== 'default' ? { ...vps, ...providerLoginPatch(target, profile.loggedIn ? 1 : 0) } : vps;
-            const av = row ? backendAvailability(row as any, target) : { ok: true, reason: '' };
-            const unavailable = !av.ok;
-            return (
-              <button
-                key={`${target}:${profile.id}`}
-                type="button"
-                className="fork-choice"
-                autoFocus={i === 0}
-                disabled={!!busy || unavailable}
-                onClick={() => choose(target, profile.id)}
-              >
-                <AgentLogo kind={target} profileNumber={profile.number} size={28} />
-                <span className="fork-choice-copy">
-                  <b>{profileLabel(providerName(target), profile)}</b>
-                  <small>{unavailable
-                    ? `${av.reason}${vpsName ? ` on ${vpsName}` : ' on this machine'}`
-                    : providerText.forkChoice(sourceKind, target)}</small>
-                </span>
-                <span className="fork-choice-go">{busy === target ? '…' : '→'}</span>
-              </button>
-            );
-          })}
-        </div>
-        <p className="fork-note">The current session keeps running untouched. The branch inherits its
-          notification rules, plus the model and effort the chosen agent can still honour.</p>
-        {error && <p className="confirm-err">{error}</p>}
+  return (
+    <Modal title="Fork conversation" sub={sourceName} icon={<IconGitBranch />} locked={!!busy} onClose={onClose}
+      note="This session keeps running. The branch takes its notification rules, and the model and effort the agent can honour.">
+      <label className="st-field"><span>Branch point</span>
+        <PickerControl value={pointId ?? -1} disabled={!!busy} onValueChange={(nextValue) => {
+          const id = Number(nextValue);
+          const point = id >= 0 ? points.find((p) => p.messageId === id) : null;
+          setPointId(point ? point.messageId : null); setSend(false);
+          setText(point?.prompt ?? '');
+        }}>
+          <option value={-1}>End of conversation</option>
+          {points.map((point) => <option value={point.messageId} key={point.messageId}>
+            Before · {new Date(point.createdAt * 1000).toLocaleString()} · {point.prompt.slice(0, 90)}
+          </option>)}
+        </PickerControl>
+      </label>
+      {selected && <>
+        <label className="st-check"><input type="checkbox" checked={send} disabled={!!busy}
+          onChange={(e) => setSend(e.target.checked)} /> Send this message in the branch</label>
+        {send && <textarea className="st-input" rows={5} value={text} disabled={!!busy} aria-label="Message to send"
+          onChange={(e) => setText(e.target.value)} />}
+      </>}
+      {/* One choice per declared backend (§14.102): the transports table
+          already covers every pair, so the modal must offer every target or
+          a backend silently becomes un-forkable-to. */}
+      <div className="st-picks">
+        {destinations.map(({ target, profile }, i) => {
+          const row = profile.id !== 'default' ? { ...vps, ...providerLoginPatch(target, profile.loggedIn ? 1 : 0) } : vps;
+          const av = row ? backendAvailability(row as any, target) : { ok: true, reason: '' };
+          const unavailable = !av.ok;
+          return (
+            <button
+              key={`${target}:${profile.id}`}
+              type="button"
+              className="st-pick"
+              autoFocus={i === 0}
+              disabled={!!busy || unavailable}
+              onClick={() => choose(target, profile.id)}
+            >
+              <AgentLogo kind={target} profileNumber={profile.number} size={22} />
+              <span className="st-pick-tx">
+                <b>{profileLabel(providerName(target), profile)}</b>
+                <small>{busy === target ? 'Forking…' : unavailable
+                  ? `${av.reason}${vpsName ? ` on ${vpsName}` : ' on this machine'}`
+                  : providerText.forkChoice(sourceKind, target)}</small>
+              </span>
+              <IconChevronRight />
+            </button>
+          );
+        })}
       </div>
-    </div>
+      {error && <ModalError>{error}</ModalError>}
+    </Modal>
   );
-
-  if (typeof document === 'undefined') return null;
-  return createPortal(body, document.body);
 }

@@ -4,7 +4,7 @@ import { codexSpeedOf, useCodexSpeeds } from './codexModelsCache';
 import { SpeedRow, SwitchRow } from './EffortSwitches';
 import { CLAUDE_FAST_BILLING, CLAUDE_FAST_HINT } from '@/lib/speedCosts';
 import PickerControl, { PickerOption } from './PickerControl';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, sessionApi } from '@/lib/api';
 import type { Vps, VpsFolder, VpsPath } from '@/lib/db/schema';
 import type { ShellInfo } from '@/lib/server/shell/shellSession';
@@ -13,7 +13,9 @@ import { useAccountProfiles } from './accountProfileStore';
 import { DEFAULT_ACCOUNT_PROFILE, profileLabel, type AccountProfile } from '@/lib/accountProfiles';
 import { AccountChoiceMark, AccountChoiceMenu, accountChoices, launcherTip, useAccountChoice, vpsForProfile } from './AccountChoice';
 import { MODE_LABELS, providerName, providerText } from '@/lib/providerText';
-import { IconRobot, IconTerminal } from './icons';
+import { IconFolder } from './fileIcons';
+import { IconChevronRight, IconRobot, IconSearch, IconTerminal, IconTick, IconXLg } from './icons';
+import Modal from './Modal';
 import type {
   AgentKind, CodexSessionConfig, ProviderSessionConfig, SessionPathResponse,
 } from '@/lib/types/api';
@@ -23,7 +25,7 @@ import {
   type SessionMode,
 } from '@/lib/sessionCapabilities';
 import { PROVIDER_CATALOGS } from './modelPickers';
-import { agentAvailability, backendAvailability, backendLauncher, type BackendLauncher, type VpsFix, type VpsFixAction } from './vpsHealth';
+import { agentAvailability, backendAvailability, backendLauncher, plainLabel, type BackendLauncher, type VpsFix, type VpsFixAction } from './vpsHealth';
 import { ALL_BACKENDS_ENABLED, enabledKinds, type EnabledBackends } from './enabledBackends';
 import { useSearchAutoFocus, useVpsSearch } from './vpsSearch';
 import { machineAddress } from './machine';
@@ -151,7 +153,7 @@ export default function NewSessionWizard({
   const [pathError, setPathError] = useState<string | null>(null);
   // Step 2's input and its autocomplete live in PathChooser (shared with the
   // explorer's "open a folder"); what a submitted path MEANS stays here.
-  const [checking, setChecking] = useState(false);      // existence check on "Use ›"
+  const [checking, setChecking] = useState(false);      // existence check on "Use"
   const [allowForce, setAllowForce] = useState(false);  // "use anyway" after a failed check
   const [pathPreview, setPathPreview] = useState<{ key: string; result: SessionPathResponse } | null>(null);
   const [step, setStep] = useState<Step>(
@@ -237,22 +239,17 @@ export default function NewSessionWizard({
     };
   });
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { onClose(); return; }
-      if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
-      // A focused control answers Enter on its own (inputs submit, a button
-      // activates, a <select> opens) — firing on top of it would double-act.
-      const t = e.target as HTMLElement | null;
-      const tag = t?.tagName?.toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || tag === 'button' || tag === 'select') return;
-      if (t?.isContentEditable) return;
-      e.preventDefault();
-      enterActionRef.current();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+    // A focused control answers Enter on its own (inputs submit, a button
+    // activates, a <select> opens) — firing on top of it would double-act.
+    const t = e.target as HTMLElement | null;
+    const tag = t?.tagName?.toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'button' || tag === 'select') return;
+    if (t?.isContentEditable) return;
+    e.preventDefault();
+    enterActionRef.current();
+  };
 
   useEffect(() => {
     if (kind !== 'agent') return;
@@ -317,11 +314,10 @@ export default function NewSessionWizard({
   const choosingKind = shellOffered && step === 'backend';
   const agentLabel = backendChosen ? providerText.agentNoun(selKind) : 'agent';
   const kindLabel = choosingKind ? 'agent or shell' : kind === 'agent' ? agentLabel : 'SSH shell';
-  const KindIcon = choosingKind
-    ? () => <IconRobot />
-    : kind !== 'agent'
-    ? () => <IconTerminal />
-    : backendChosen ? () => <AgentLogo kind={selKind} profileNumber={selectedProfile?.number} size={15} /> : () => <IconRobot />;
+  // The title bar's mark: the chosen agent's logo, else the plain glyph.
+  const mark = !choosingKind && kind === 'agent' && backendChosen
+    ? { lead: <AgentLogo kind={selKind} profileNumber={selectedProfile?.number} size={26} title="" /> }
+    : { icon: kind === 'shell' ? <IconTerminal /> : <IconRobot /> };
 
   // VPSes grouped by folder ("default" folder last), only non-empty folders.
   const buckets = useMemo(() => {
@@ -390,10 +386,10 @@ export default function NewSessionWizard({
     (action === 'refresh' && !!refreshingAgentVpsIds?.has(v.id)) ||
     (action === 'update' && !!updatingAgentVpsIds?.has(v.id));
   const fixButton = (v: Vps, fix: VpsFix | undefined) => onFix && fix && (
-    <button type="button" className="wiz-fix-btn"
+    <button type="button" className="st-btn sm"
       disabled={fixBusy(v, fix.action)} title={fix.title}
       onClick={(e) => { e.stopPropagation(); onFix(v, fix.action); }}
-    >{fixBusy(v, fix.action) ? '⟳ …' : fix.label}</button>
+    >{fixBusy(v, fix.action) ? '…' : plainLabel(fix.label)}</button>
   );
 
   function pickVps(v: Vps, k?: AgentKind, chosen?: string) {
@@ -607,21 +603,10 @@ export default function NewSessionWizard({
     }
   }
 
-  // ONE size per page: the box opens each step at its natural height, then
-  // keeps it while that step lives — a filter, a listing, a verdict or an
-  // error never resizes it (they scroll, float or use a reserved line). Only a
-  // new page re-measures, and the advanced block counts as one: opening it is
-  // a request for room. Imperative on purpose: React never owns this style,
-  // and the layout effect runs before paint, so no frame shows the old size.
-  const modalRef = useRef<HTMLDivElement | null>(null);
+  // What opens a new page of the frame (Modal § page): the advanced block
+  // counts as one, opening it is a request for room.
   const multiAccount = !!vps && kind === 'agent' && choicesFor(vps, selKind).length > 1;
   const pageKey = `${step}|${kind}|${selKind}|${showAdv}|${multiAccount}|${noBackend}|${endpointChoices.length > 0}|${!!selectedEndpoint}`;
-  useLayoutEffect(() => {
-    const el = modalRef.current;
-    if (!el) return;
-    el.style.height = '';
-    el.style.height = `${Math.ceil(el.getBoundingClientRect().height)}px`;
-  }, [pageKey]);
 
   const pathLabel = pathChosen ? (path == null ? '~ (home)' : path) : 'Path';
 
@@ -632,41 +617,28 @@ export default function NewSessionWizard({
   // looking like a bug.
   if (noBackend) {
     return (
-      <div className="app-modal-bg" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-        <div className="app-modal wizard kind-agent">
-          <button className="modal-close" onClick={onClose}>✕</button>
-          <div className="wiz-head">
-            <span className="wiz-kind"><IconRobot /> New agent</span>
-          </div>
-          <div className="wiz-body">
-            <div className="wiz-no-backend">
-              <p>Every agent backend is turned off, so there is no agent to start.</p>
-              <p>Turn at least one back on in <b>Settings → Agents</b>.</p>
-              {onOpenSettings && (
-                <button type="button" className="wiz-btn primary" onClick={() => onOpenSettings('claude')}>
-                  Open Settings
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
+      <Modal title="New agent" icon={<IconRobot />} onClose={onClose} onKey={onKey}
+        foot={onOpenSettings && <button type="button" className="st-btn primary" onClick={() => onOpenSettings('claude')}>Open Settings</button>}>
+        <p className="am-text">Every agent is switched off: turn one back on in Settings.</p>
+      </Modal>
     );
   }
 
   return (
-    <div className="app-modal-bg" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={modalRef} className={`app-modal wizard kind-${kind}`}>
-        <button className="modal-close" onClick={onClose}>✕</button>
-        <div className="wiz-head">
-          <span className="wiz-kind"><KindIcon /> New {kindLabel}</span>
-        </div>
+    <Modal title={`New ${kindLabel}`} page={pageKey} onClose={onClose} onKey={onKey} bodyClass="wizard" {...mark}
+      foot={step === 'name' && vps ? <>
+        <button type="button" className="st-btn" onClick={() => setStep(showBackendStep ? 'backend' : 'path')} disabled={busy}>Back</button>
+        <button type="button" className="st-btn primary" onClick={launch} disabled={busy}>
+          {busy ? 'Launching…' : `Launch ${kind === 'agent' ? 'agent' : 'shell'}`}
+        </button>
+      </> : undefined}
+      note={step === 'name' && (err || previewNote) ? <span className={err || previewNote?.err ? 'err' : undefined} role="status">{err || previewNote?.text}</span> : undefined}>
 
         {showBackendStep ? (
           <div className="wiz-crumbs">
             <Crumb n={1} label={!backendChosen ? (shellOffered ? 'Agent or shell' : 'Agent') : kind === 'shell' ? 'Shell' : providerName(selKind)} active={step === 'backend'}
               done={backendChosen} onClick={() => setStep('backend')} />
-            <span className="wiz-crumb-sep">▸</span>
+            <IconChevronRight />
             <Crumb n={2} label="Name" active={step === 'name'} done={false}
               disabled={!backendChosen} onClick={() => backendChosen && setStep('name')} />
           </div>
@@ -674,11 +646,11 @@ export default function NewSessionWizard({
           <div className="wiz-crumbs">
             <Crumb n={1} label={vps ? vps.name : 'Machine'} active={step === 'vps'}
               done={!!vps && step !== 'vps'} onClick={() => setStep('vps')} />
-            <span className="wiz-crumb-sep">▸</span>
+            <IconChevronRight />
             <Crumb n={2} label={pathLabel} active={step === 'path'}
               done={pathChosen && step !== 'path'} disabled={!vps}
               onClick={() => vps && setStep('path')} />
-            <span className="wiz-crumb-sep">▸</span>
+            <IconChevronRight />
             <Crumb n={3} label="Name" active={step === 'name'} done={false}
               disabled={!pathChosen} onClick={() => pathChosen && setStep('name')} />
           </div>
@@ -688,27 +660,20 @@ export default function NewSessionWizard({
         {step === 'backend' && vps && (() => {
           const agentUp = agentAvailability(vps);
           return (
-            <div className="wiz-body">
-              <div className="wiz-label">{shellOffered ? 'Choose an agent or a shell' : 'Choose an agent'}</div>
-              <div className="wiz-where">
-                <span className={`wiz-pick-dot agent-${(vps as any).agentStatus ?? 'unknown'}`} />
-                <b>{vps.name}</b>
-                <span className="mono">{path}</span>
+            <>
+              <div className="confirm-target">
+                <span className="ct-name">{vps.name}</span>
+                <span className="ct-sub">{path}</span>
               </div>
               {/* The agent layer is common to every backend: ONE "reason [fix]"
                   line, not the same one repeated under each row. */}
               {!agentUp.ok && (
-                <div className="wiz-issue wiz-where-issue">
-                  <span className="wiz-issue-text">⚠ {agentUp.reason}</span>
-                  {onFix && agentUp.fix && (
-                    <button type="button" className="wiz-fix-btn"
-                      disabled={fixBusy(vps, agentUp.fix.action)} title={agentUp.fix.title}
-                      onClick={() => onFix(vps, agentUp.fix!.action)}
-                    >{fixBusy(vps, agentUp.fix.action) ? '⟳ …' : agentUp.fix.label}</button>
-                  )}
+                <div className="wiz-issue">
+                  <span>{agentUp.reason}</span>
+                  {fixButton(vps, agentUp.fix)}
                 </div>
               )}
-              <div className="wiz-pick-list">
+              <div className="st-picks">
                 {allowedKinds.map((k) => {
                   // Same launcher rule as the step-1 buttons (`vpsHealth §
                   // backendLauncher`): signed out ⇒ the row signs in; a missing
@@ -717,21 +682,11 @@ export default function NewSessionWizard({
                   if (!launcher.enabled) {
                     const av = backendAvailability(vps, k);
                     return (
-                      <div key={k} className="wiz-pick static disabled wiz-backend-row">
-                        <AgentLogo kind={k} size={20} />
-                        <span className="wiz-pick-main">
-                          <span className="wiz-pick-name">{providerName(k)}</span>
-                          {agentUp.ok && (
-                            <span className="wiz-issue">
-                              <span className="wiz-issue-text">⚠ {av.reason}</span>
-                              {onFix && av.fix && (
-                                <button type="button" className="wiz-fix-btn"
-                                  disabled={fixBusy(vps, av.fix.action)} title={av.fix.title}
-                                  onClick={() => onFix(vps, av.fix!.action)}
-                                >{fixBusy(vps, av.fix.action) ? '⟳ …' : av.fix.label}</button>
-                              )}
-                            </span>
-                          )}
+                      <div key={k} className="st-pick is-static wiz-off">
+                        <AgentLogo kind={k} size={20} title="" />
+                        <span className="st-pick-tx">
+                          <b>{providerName(k)}</b>
+                          {agentUp.ok && <span className="wiz-issue"><span>{av.reason}</span>{fixButton(vps, av.fix)}</span>}
                         </span>
                       </div>
                     );
@@ -749,56 +704,52 @@ export default function NewSessionWizard({
                 {/* A shell needs the agent only: its reason + repair is the
                     common line above. */}
                 {shellOffered && (
-                  <button type="button" className="wiz-pick wiz-backend-row wiz-shell-row"
+                  <button type="button" className="st-pick"
                     disabled={!agentUp.ok} onClick={pickShell}
-                    title={agentUp.ok ? 'New SSH shell in this folder' : agentUp.reason}>
+                    title={agentUp.ok ? undefined : agentUp.reason}>
                     <IconTerminal className="wiz-shell-glyph" />
-                    <span className="wiz-pick-main">
-                      <span className="wiz-pick-name">Shell</span>
-                      <span className="wiz-pick-sub">SSH terminal in this folder</span>
+                    <span className="st-pick-tx">
+                      <b>Shell</b>
+                      <small>SSH terminal in this folder</small>
                     </span>
-                    <span className="wiz-pick-go">›</span>
+                    <IconChevronRight />
                   </button>
                 )}
               </div>
-            </div>
+            </>
           );
         })()}
 
         {/* ── Step 1: VPS (+ backend, when the agent backend isn't fixed) ── */}
         {step === 'vps' && (
-          <div className="wiz-body">
-            <div className="wiz-label">
-              {kind === 'agent' && !backendFixed ? 'Choose a machine & backend' : 'Choose a machine'}
-            </div>
-            <div className="wiz-search">
-              <span className="wiz-search-glyph">⌕</span>
+          <>
+            <div className="st-search">
+              <IconSearch />
               <input
                 ref={vpsSearchRef}
-                placeholder="filter — name, ip or project path…"
+                className="st-input"
+                placeholder="Name, IP or project path"
+                aria-label="Filter the machines"
                 value={vpsQuery}
                 onChange={(e) => setVpsQuery(e.target.value)}
                 onKeyDown={onSearchKeyDown}
                 autoCapitalize="off" autoCorrect="off" spellCheck={false}
               />
-              {vpsSearch.active && (
-                <span className="wiz-search-count">{shownVps.length}/{vpsList.length}</span>
-              )}
+              {vpsSearch.active && <span className="st-card-aside">{shownVps.length}/{vpsList.length}</span>}
               {vpsQuery && (
-                <button type="button" className="wiz-search-clear"
-                  title="clear the filter (Esc)"
+                <button type="button" className="st-ib" title="Clear · Esc" aria-label="Clear the filter"
                   onClick={() => { setVpsQuery(''); vpsSearchRef.current?.focus(); }}
-                >✕</button>
+                ><IconXLg /></button>
               )}
             </div>
-            {buckets.length === 0 && <div className="wiz-error">no machine — add one in « manage machines »</div>}
+            {buckets.length === 0 && <p className="am-empty">No machine yet: add one in Machines &amp; paths.</p>}
             {buckets.length > 0 && shownBuckets.length === 0 && (
-              <div className="wiz-empty">no machine matches « {vpsQuery.trim()} »</div>
+              <p className="am-empty">No machine matches “{vpsQuery.trim()}”</p>
             )}
             {shownBuckets.map(({ folder, vps: list }) => (
               <div key={folder.id} className="wiz-folder">
-                <div className="wiz-folder-name">▤ {folder.name}</div>
-                <div className="wiz-pick-list wiz-machines">
+                <h3><IconFolder />{folder.name}</h3>
+                <div className="st-picks wiz-machines">
                   {list.map((v) => {
                     const status = (v as any).agentStatus ?? 'unknown';
                     const agentUp = agentAvailability(v);
@@ -814,29 +765,22 @@ export default function NewSessionWizard({
                     // ONE line per machine: its name, then ONE fact — what is
                     // wrong with it, else the path that matched, else its address.
                     const main = (
-                      <span className="wiz-pick-main">
-                        <span className="wiz-pick-line">
-                          <span className="wiz-pick-name">{v.name}</span>
+                      <span className="st-pick-tx">
+                        <span className="wiz-line">
+                          <b>{v.name}</b>
                           {!agentUp.ok || rowBlocked ? (
-                            <span className="wiz-pick-sub wiz-pick-why">⚠ {rowBlocked ? rowBlocked.title : agentUp.reason}</span>
+                            <small className="wiz-why">{rowBlocked ? rowBlocked.title : agentUp.reason}</small>
                           ) : matched.length > 0 ? (
-                            <span className="wiz-pick-sub mono wiz-pick-match" title={matched.join('\n')}>
-                              ▤ {matched[0]}{matched.length > 1 ? `  +${matched.length - 1}` : ''}
-                            </span>
+                            <small className="st-mono wiz-match" title={matched.join('\n')}>
+                              {matched[0]}{matched.length > 1 ? `  +${matched.length - 1}` : ''}
+                            </small>
                           ) : (
-                            <span className="wiz-pick-sub wiz-pick-addr">{machineAddress(v)}</span>
+                            <small className="wiz-addr">{machineAddress(v)}</small>
                           )}
                         </span>
-                        {issues.length > 0 && (
-                          <span className="wiz-pick-issues">
-                            {issues.map((it, i) => (
-                              <span key={i} className="wiz-issue">
-                                <span className="wiz-issue-text">⚠ {it.text}</span>
-                                {fixButton(v, it.fix)}
-                              </span>
-                            ))}
-                          </span>
-                        )}
+                        {issues.map((it, i) => (
+                          <span key={i} className="wiz-issue"><span>{it.text}</span>{fixButton(v, it.fix)}</span>
+                        ))}
                       </span>
                     );
                     const dot = <span className={`wiz-pick-dot agent-${status}`} />;
@@ -845,7 +789,7 @@ export default function NewSessionWizard({
                     // machine's own repair stands where its launchers would.
                     if (!agentUp.ok || (rowLauncher && !rowLauncher.enabled)) {
                       return (
-                        <div key={v.id} className="wiz-pick static disabled">
+                        <div key={v.id} className="st-pick is-static wiz-off">
                           {dot}{main}
                           {!agentUp.ok && fixButton(v, agentUp.fix)}
                         </div>
@@ -855,7 +799,7 @@ export default function NewSessionWizard({
                     // greyed by its own availability.
                     if (kind === 'agent' && !backendFixed) {
                       return (
-                        <div key={v.id} className="wiz-pick static">
+                        <div key={v.id} className="st-pick is-static">
                           {dot}{main}
                           <span className="wiz-kind-btns">
                             {allowedKinds.map((k) => (
@@ -874,7 +818,7 @@ export default function NewSessionWizard({
                     // Shell OR fixed-backend agent: the whole row is the button.
                     return (
                       <button key={v.id}
-                        className={`wiz-pick${rowBlocked ? ' needs-fix' : ''}`}
+                        type="button" className={`st-pick${rowBlocked ? ' needs-fix' : ''}`}
                         title={rowBlocked ? rowBlocked.title : undefined}
                         onClick={() => {
                           if (rowBlocked?.fix) onFix?.(v, rowBlocked.fix.action);
@@ -882,31 +826,26 @@ export default function NewSessionWizard({
                         }}
                       >
                         {dot}{main}
-                        <span className="wiz-pick-go">›</span>
+                        <IconChevronRight />
                       </button>
                     );
                   })}
                 </div>
               </div>
             ))}
-          </div>
+          </>
         )}
 
         {/* ── Step 2: Path ── */}
         {step === 'path' && vps && (
-          <div className="wiz-body">
             <PathChooser
               vpsId={vps.id}
-              label={<>Path on <b>{vps.name}</b></>}
               known={pickList}
               leading={kind === 'shell' && (
-                <button className="wiz-pick" onClick={() => choosePath(null)}>
-                  <span className="wiz-pick-glyph">~</span>
-                  <span className="wiz-pick-main">
-                    <span className="wiz-pick-name">home</span>
-                    <span className="wiz-pick-sub">the SSH user's home directory</span>
-                  </span>
-                  <span className="wiz-pick-go">›</span>
+                <button type="button" className="st-pick" onClick={() => choosePath(null)}>
+                  <IconFolder className="wiz-glyph" />
+                  <span className="st-pick-tx"><b>Home</b><small className="st-mono">~</small></span>
+                  <IconChevronRight />
                 </button>
               )}
               value={custom}
@@ -914,25 +853,22 @@ export default function NewSessionWizard({
               onChoose={choosePath}
               onSubmit={() => void submitCustom()}
               busy={checking}
-              // A failed "Use ›" outranks the live preview.
-              status={pathError ? <>⚠ {pathError}
+              // A failed "Use" outranks the live preview.
+              status={pathError ? <>{pathError}
                 {allowForce && (
-                  <button type="button" className="wiz-btn ghost" onClick={() => void submitCustom(true)}>use anyway ›</button>
+                  <button type="button" className="st-btn sm" onClick={() => void submitCustom(true)}>Use anyway</button>
                 )}
               </> : previewNote?.text}
               statusError={!!pathError || !!previewNote?.err}
               note={previewNote}
               error={pathError}
             />
-          </div>
         )}
 
-        {/* ── Step 3: Name + launch ── the summary and the buttons stay
-            pinned under the body, which scrolls once the advanced block is
-            taller than the screen allows. */}
+        {/* ── Step 3: Name + launch ── the buttons are the frame's foot, the
+            body scrolls once the advanced block is taller than the screen. */}
         {step === 'name' && vps && (<>
-          <div className="wiz-body">
-            {endpointChoices.length > 0 && <label className="nw-field profile-picker">
+            {endpointChoices.length > 0 && <label className="st-field">
               <span>Connection</span>
               <PickerControl value={endpointId} onValueChange={(id) => { setConnectionTouched(true); setEndpointId(String(id)); setEndpointModel(''); }}>
                 <option value="">
@@ -942,37 +878,39 @@ export default function NewSessionWizard({
                   <PickerOption title={e.name || e.baseUrl} sub={`Custom endpoint · ${e.baseUrl}`} />
                 </option>)}
               </PickerControl>
-              {!selectedEndpoint && !accountReady && choicesFor(vps, selKind).length === 1 && accountAvail?.fix && <button type="button" className="wiz-btn ghost"
+              {!selectedEndpoint && !accountReady && choicesFor(vps, selKind).length === 1 && accountAvail?.fix && <button type="button" className="st-btn sm wiz-signin"
                 onClick={() => {
                   const profile = choicesFor(vps, selKind)[0];
                   if (profile.id !== DEFAULT_ACCOUNT_PROFILE) onProfileLogin?.(vps, selKind, profile);
                   else onFix?.(vps, accountAvail.fix!.action);
-                }}>{accountAvail.fix.label}</button>}
+                }}>{plainLabel(accountAvail.fix.label)}</button>}
             </label>}
-            {kind === 'agent' && !selectedEndpoint && choicesFor(vps, selKind).length > 1 && <label className="nw-field profile-picker">
+            {kind === 'agent' && !selectedEndpoint && choicesFor(vps, selKind).length > 1 && <label className="st-field">
               <span>Account</span>
               <PickerControl value={selProfile} onValueChange={(id) => setSelProfile(String(id))}>
                 {choicesFor(vps, selKind).map((profile) => <option value={profile.id} key={profile.id}>
                   {profileLabel(providerName(selKind), profile)}{profile.loggedIn === false ? ' · Sign in required' : ''}
                 </option>)}
               </PickerControl>
-              {choicesFor(vps, selKind).find((p) => p.id === selProfile)?.loggedIn === false && <button type="button" className="wiz-btn ghost"
+              {choicesFor(vps, selKind).find((p) => p.id === selProfile)?.loggedIn === false && <button type="button" className="st-btn sm wiz-signin"
                 onClick={() => { const profile = choicesFor(vps, selKind).find((p) => p.id === selProfile); if (profile) onProfileLogin?.(vps, selKind, profile); }}>Sign in to this account</button>}
             </label>}
-            <div className="wiz-label">Name <span className="wiz-opt">(optional)</span></div>
-            <input
-              className="wiz-name-input"
-              autoFocus
-              placeholder={kind === 'agent' ? 'e.g. sidebar redesign' : 'e.g. tail logs'}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') launch(); }}
-            />
+            <label className="st-field">
+              <span>Name <small>optional</small></span>
+              <input
+                className="st-input"
+                autoFocus
+                placeholder={kind === 'agent' ? 'Sidebar redesign' : 'Tail logs'}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') launch(); }}
+              />
+            </label>
 
             {kind === 'agent' && (
-              <div className="wiz-adv">
-                <button className="wiz-adv-toggle" onClick={() => setShowAdv((v) => !v)}>
-                  {showAdv ? '▾' : '▸'} advanced · model, effort & instructions
+              <>
+                <button type="button" className="st-disclosure" aria-expanded={showAdv} onClick={() => setShowAdv((v) => !v)}>
+                  <IconChevronRight />Advanced<small>Model, effort, instructions</small>
                 </button>
                 {showAdv && (
                   <div className="wiz-adv-body">
@@ -983,11 +921,11 @@ export default function NewSessionWizard({
                         cannot run, with a green typecheck. */}
                     {selectedEndpoint ? (
                       // The endpoint's own catalog; blank = its saved model.
-                      <label className="wiz-adv-field">model
+                      <label className="st-field"><span>Model</span>
                         {endpointModels(selectedEndpoint, selKind).length > 0
                           ? <EndpointModelPicker endpoint={selectedEndpoint} kind={selKind}
                               value={endpointModel || selectedEndpoint.model} onChange={setEndpointModel} />
-                          : <input className="mono" value={endpointModel} onChange={(e) => setEndpointModel(e.target.value)}
+                          : <input className="st-input st-mono" value={endpointModel} onChange={(e) => setEndpointModel(e.target.value)}
                               placeholder={selectedEndpoint.model} autoComplete="off" spellCheck={false} />}
                       </label>
                     ) : (() => {
@@ -995,18 +933,18 @@ export default function NewSessionWizard({
                       const inherit = providerText.agentLabel(selKind) + ' default';
                       return (
                         <>
-                          <label className="wiz-adv-field">model
+                          <label className="st-field"><span>Model</span>
                             <Model accountProfile={selProfile} vpsId={vps.id} value={model} onChange={setModel}
                               inheritPlaceholder={globalDefaults?.model || inherit} />
                           </label>
                           {supportsSessionCapability(selKind, 'fallbackModel') && (
-                            <label className="wiz-adv-field">fallback model
+                            <label className="st-field"><span>Fallback model</span>
                               <Model accountProfile={selProfile} vpsId={vps.id} value={fallbackModel} onChange={setFallbackModel}
                                 inheritPlaceholder={globalDefaults?.fallbackModel || 'none'} />
                             </label>
                           )}
                           {hasEffortAxis(selKind) && (
-                            <label className="wiz-adv-field">effort
+                            <label className="st-field"><span>Effort</span>
                               <Effort accountProfile={selProfile} vpsId={vps.id} value={effort} onChange={setEffort} modelId={model}
                                 inheritPlaceholder={globalDefaults?.effort || inherit} />
                             </label>
@@ -1036,7 +974,7 @@ export default function NewSessionWizard({
                         MODE_LABELS. Offered only under `isCodex`, the third
                         backend had no per-session way to pick its freedom
                         rung, which for it IS the whole permission gate. */}
-                    <label className="wiz-adv-field">mode
+                    <label className="st-field"><span>Mode</span>
                       <PickerControl value={sessionMode} onValueChange={(nextValue) => setSessionMode(nextValue as SessionMode | '')}>
                         <option value="">
                           default — {globalDefaults?.modes?.[selKind] ?? defaultSessionMode(selKind, 'create')}
@@ -1048,39 +986,39 @@ export default function NewSessionWizard({
                     </label>
                     {selKind === 'codex' && (
                       <>
-                        <label className="wiz-adv-field">personality
+                        <label className="st-field"><span>Personality</span>
                           <PickerControl value={codexPersonality} onValueChange={(nextValue) => setCodexPersonality(nextValue as any)}>
                             <option value="friendly">friendly</option><option value="pragmatic">pragmatic</option><option value="none">none</option>
                           </PickerControl>
                         </label>
-                        <label className="wiz-adv-field">reasoning summary
+                        <label className="st-field"><span>Reasoning summary</span>
                           <PickerControl value={codexSummary} onValueChange={(nextValue) => setCodexSummary(nextValue as any)}>
                             <option value="auto">auto</option><option value="concise">concise</option>
                             <option value="detailed">detailed</option><option value="none">none</option>
                           </PickerControl>
                         </label>
-                        <label className="wiz-adv-field">base instructions
-                          <textarea value={baseInstructions} onChange={(e) => setBaseInstructions(e.target.value)} placeholder="system-level instructions for this thread" />
+                        <label className="st-field"><span>Base instructions</span>
+                          <textarea className="st-input" rows={3} value={baseInstructions} onChange={(e) => setBaseInstructions(e.target.value)} placeholder="system-level instructions for this thread" />
                         </label>
-                        <label className="wiz-adv-field">developer instructions
-                          <textarea value={developerInstructions} onChange={(e) => setDeveloperInstructions(e.target.value)} placeholder="project conventions and constraints" />
+                        <label className="st-field"><span>Developer instructions</span>
+                          <textarea className="st-input" rows={3} value={developerInstructions} onChange={(e) => setDeveloperInstructions(e.target.value)} placeholder="project conventions and constraints" />
                         </label>
-                        <label className="wiz-adv-field">config overrides <span className="wiz-opt">(one key=value per line)</span>
-                          <textarea className="mono" value={codexOverrides} onChange={(e) => setCodexOverrides(e.target.value)} placeholder={'features.foo=true\nmcp_servers.docs.enabled=true'} />
+                        <label className="st-field"><span>Config overrides <small>one key=value per line</small></span>
+                          <textarea className="st-input st-mono" rows={3} value={codexOverrides} onChange={(e) => setCodexOverrides(e.target.value)} placeholder={'features.foo=true\nmcp_servers.docs.enabled=true'} />
                         </label>
-                        <label className="wiz-adv-field">output schema <span className="wiz-opt">(JSON object)</span>
-                          <textarea className="mono" value={outputSchemaText} onChange={(e) => setOutputSchemaText(e.target.value)} placeholder={'{"type":"object","properties":{}}'} />
+                        <label className="st-field"><span>Output schema <small>JSON object</small></span>
+                          <textarea className="st-input st-mono" rows={3} value={outputSchemaText} onChange={(e) => setOutputSchemaText(e.target.value)} placeholder={'{"type":"object","properties":{}}'} />
                         </label>
-                        <label className="wiz-adv-field">model provider
-                          <input value={codexModelProvider} onChange={(e) => setCodexModelProvider(e.target.value)} placeholder="default provider" />
+                        <label className="st-field"><span>Model provider</span>
+                          <input className="st-input" value={codexModelProvider} onChange={(e) => setCodexModelProvider(e.target.value)} placeholder="default provider" />
                         </label>
-                        <label className="wiz-adv-field">environment <span className="wiz-opt">(KEY=value per line)</span>
-                          <textarea className="mono" value={sessionEnv} onChange={(e) => setSessionEnv(e.target.value)} />
+                        <label className="st-field"><span>Environment <small>KEY=value per line</small></span>
+                          <textarea className="st-input st-mono" rows={3} value={sessionEnv} onChange={(e) => setSessionEnv(e.target.value)} />
                         </label>
-                        <label className="wiz-adv-field">{providerText.binaryPath('codex')}
-                          <input className="mono" value={codexBin} onChange={(e) => setCodexBin(e.target.value)} placeholder="SDK bundled binary" />
+                        <label className="st-field"><span>{providerText.binaryPath('codex')}</span>
+                          <input className="st-input st-mono" value={codexBin} onChange={(e) => setCodexBin(e.target.value)} placeholder="SDK bundled binary" />
                         </label>
-                        <label className="wiz-adv-check">
+                        <label className="st-check">
                           <input type="checkbox" checked={codexEphemeral} onChange={(e) => setCodexEphemeral(e.target.checked)} />
                           ephemeral thread (not kept in ~/.codex)
                         </label>
@@ -1096,59 +1034,39 @@ export default function NewSessionWizard({
                         rather than inheriting someone else's block. */}
                     {selKind === 'claude' && (
                       <>
-                        <label className="wiz-adv-field">base instructions
-                          <textarea value={baseInstructions} onChange={(e) => setBaseInstructions(e.target.value)} placeholder="instructions appended to the backend's own system prompt" />
+                        <label className="st-field"><span>Base instructions</span>
+                          <textarea className="st-input" rows={3} value={baseInstructions} onChange={(e) => setBaseInstructions(e.target.value)} placeholder="instructions appended to the backend's own system prompt" />
                         </label>
-                        <label className="wiz-adv-field">developer instructions
-                          <textarea value={developerInstructions} onChange={(e) => setDeveloperInstructions(e.target.value)} placeholder="project conventions and constraints" />
+                        <label className="st-field"><span>Developer instructions</span>
+                          <textarea className="st-input" rows={3} value={developerInstructions} onChange={(e) => setDeveloperInstructions(e.target.value)} placeholder="project conventions and constraints" />
                         </label>
-                        <label className="wiz-adv-field">output schema <span className="wiz-opt">(JSON object)</span>
-                          <textarea className="mono" value={outputSchemaText} onChange={(e) => setOutputSchemaText(e.target.value)} placeholder={'{"type":"object","properties":{}}'} />
+                        <label className="st-field"><span>Output schema <small>JSON object</small></span>
+                          <textarea className="st-input st-mono" rows={3} value={outputSchemaText} onChange={(e) => setOutputSchemaText(e.target.value)} placeholder={'{"type":"object","properties":{}}'} />
                         </label>
                         {/* This backend's OWN mechanism: its skill filter and
                             its settings-file chain (§14.100), whose scope words
                             mean nothing to another runtime. */}
-                        <label className="wiz-adv-field">skills <span className="wiz-opt">(one name per line; blank = CLI defaults)</span>
-                          <textarea className="mono" value={skillsText} onChange={(e) => setSkillsText(e.target.value)} placeholder={'code-review\nfrontend-design'} />
+                        <label className="st-field"><span>Skills <small>one name per line; blank = CLI defaults</small></span>
+                          <textarea className="st-input st-mono" rows={3} value={skillsText} onChange={(e) => setSkillsText(e.target.value)} placeholder={'code-review\nfrontend-design'} />
                         </label>
-                        <div className="wiz-adv-field">settings files <span className="wiz-opt">(what this session reads)</span>
+                        <div className="st-field"><span>Settings files <small>what this session reads</small></span>
                           <SettingSourcesPicker
                             value={settingSources}
                             onChange={setSettingSources}
                             inherited={inheritedSettingSources}
                           />
                         </div>
-                        <label className="wiz-adv-field">environment <span className="wiz-opt">(KEY=value per line)</span>
-                          <textarea className="mono" value={sessionEnv} onChange={(e) => setSessionEnv(e.target.value)} />
+                        <label className="st-field"><span>Environment <small>KEY=value per line</small></span>
+                          <textarea className="st-input st-mono" rows={3} value={sessionEnv} onChange={(e) => setSessionEnv(e.target.value)} />
                         </label>
                       </>
                     )}
                   </div>
                 )}
-              </div>
+              </>
             )}
-          </div>
-          <div className="wiz-foot">
-            <div className="wiz-summary">
-              <KindIcon />
-              <span>{kindLabel} · <b>{vps.name}</b> · <span className="mono">{path == null ? '~ (home)' : path}</span>
-                {selectedEndpoint && <> · on <b>{selectedEndpoint.name || selectedEndpoint.baseUrl}</b></>}</span>
-            </div>
-            {/* Reserved like step 2's: the path check answers after the page
-                is measured. A launch failure outranks it. */}
-            <div className={`wiz-status${err || previewNote?.err ? ' is-error' : ''}`} role="status">
-              {err ? `⚠ ${err}` : previewNote?.text}
-            </div>
-            <div className="wiz-actions">
-              <button className="wiz-btn ghost" onClick={() => setStep(showBackendStep ? 'backend' : 'path')} disabled={busy}>Back</button>
-              <button className="wiz-btn primary big" onClick={launch} disabled={busy}>
-                {busy ? 'launching…' : `▸ Launch ${kind === 'agent' ? 'agent' : 'shell'}`}
-              </button>
-            </div>
-          </div>
         </>)}
-      </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -1156,13 +1074,13 @@ function Crumb({ n, label, active, done, disabled, onClick }: {
   n: number; label: string; active: boolean; done: boolean; disabled?: boolean; onClick: () => void;
 }) {
   return (
-    <button
+    <button type="button"
       className={`wiz-crumb${active ? ' active' : ''}${done ? ' done' : ''}`}
-      disabled={disabled}
+      disabled={disabled} aria-current={active ? 'step' : undefined}
       onClick={onClick}
     >
-      <span className="wiz-crumb-n">{done ? '✓' : n}</span>
-      <span className="wiz-crumb-label">{label}</span>
+      <i>{done ? <IconTick /> : n}</i>
+      <span>{label}</span>
     </button>
   );
 }
@@ -1209,20 +1127,20 @@ function WizardBackendRow({ vps, provider, profiles, onEndpoint, onLaunch }: {
   return (
     <>
       <button type="button" {...choice.trigger}
-        className={`wiz-pick wiz-backend-row${blocked ? ' needs-fix' : ''}${choice.multi ? ' has-accounts' : ''}`}
+        className={`st-pick${blocked ? ' needs-fix' : ''}${choice.multi ? ' has-accounts' : ''}`}
         title={choice.multi ? providerText.accountsLauncher(provider, profiles.length) : launcher.title}
         onClick={(e) => { if (!choice.takeClick(e)) onLaunch(profiles[0], launcher); }}>
         <span className="account-choice-anchor">
           {choice.multi && <AccountChoiceMark />}
-          <AgentLogo kind={provider} size={20} />
+          <AgentLogo kind={provider} size={20} title="" />
         </span>
-        <span className="wiz-pick-main">
-          <span className="wiz-pick-name">{providerName(provider)}</span>
+        <span className="st-pick-tx">
+          <b>{providerName(provider)}</b>
           {choice.multi
-            ? <span className="wiz-pick-sub">{profiles.length} accounts</span>
-            : !launcher.ready && <span className="wiz-pick-sub wiz-pick-blocked">⚠ {launcher.title}</span>}
+            ? <small>{profiles.length} accounts</small>
+            : !launcher.ready && <small>{launcher.title}</small>}
         </span>
-        <span className="wiz-pick-go">›</span>
+        <IconChevronRight />
       </button>
       <AccountChoiceMenu choice={choice} vps={vps} provider={provider} profiles={profiles} onPick={onLaunch} />
     </>

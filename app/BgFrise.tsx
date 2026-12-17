@@ -338,8 +338,8 @@ function BgFrise(props: Props) {
   return <div className="bgf">
     {loaders.map((i) => <WorkflowAgentsLoader key={i.key} sessionId={sessionId} taskId={i.key} running={i.end == null} onAgents={onAgents} />)}
     <section className="bgf-chart">
-      <div className="bgf-tools"><div className="bgf-range" role="group">
-        {(['auto', '1h', '6h', 'all'] as const).map((r) => <button type="button" key={r} aria-pressed={range === r} onClick={() => setRange(r)}>{text.ranges[r]}</button>)}
+      <div className="bgf-tools"><div className="st-seg" role="group" aria-label="Time range">
+        {(['auto', '1h', '6h', 'all'] as const).map((r) => <button type="button" key={r} className={range === r ? 'on' : ''} aria-pressed={range === r} onClick={() => setRange(r)}>{text.ranges[r]}</button>)}
       </div></div>
       <div className="bgf-row bgf-axis"><span /><div className="bgf-track" ref={track}>
         {tickLabels.map((t) => <span key={t} style={{ left: x(t) }}>{clock(t)}</span>)}
@@ -378,7 +378,7 @@ function Head({ st, kind, title, run, actions }: { st: FriseStatus; kind: string
 }
 
 function StopButton({ pending, onStop, hint = text.stopHint }: { pending: boolean; onStop: () => void; hint?: string }) {
-  return <button type="button" className="tm-stop" disabled={pending} onClick={onStop} title={hint}>{pending ? text.stopping : text.stop}</button>;
+  return <button type="button" className="st-btn sm danger" disabled={pending} onClick={onStop} title={hint}>{pending ? text.stopping : text.stop}</button>;
 }
 
 function Detail(props: DetailProps) {
@@ -461,7 +461,7 @@ function TaskDetail({ item, nowMs, provider, sessionId, vpsId, cwd, killing, onS
       : <BgTaskOutput key={`${t.taskId}:${t.startedAt}`} sessionId={sessionId} vpsId={vpsId} cwd={cwd} outputFile={t.outputFile}
         plain={isCommand} preview={isCommand ? preview : t.summary} running={running}
         emptyHint={isCommand ? (running ? text.noCommandOutput : text.noCommandOutputEnded) : undefined} />)}
-    {t?.outputFile && <div className="tm-path" title={t.outputFile}><span>output</span><code>{t.outputFile}</code></div>}
+    {t?.outputFile && <div className="tm-path" title={t.outputFile}><span>Output</span><code>{t.outputFile}</code></div>}
   </section>;
 }
 
@@ -472,7 +472,7 @@ function CharonDetail({ agent, nowMs, charon, charonUsage, onOpenSession, interr
   const state = interrupting[agent.id];
   const parent = agent.depth > 0 ? charon.find((a) => a.id === agent.parentId) : undefined;
   const actions = <>
-    {inTurn && <button type="button" className="tm-stop" disabled={state === 'pending'} onClick={() => onInterrupt(agent.id)}
+    {inTurn && <button type="button" className="st-btn sm danger" disabled={state === 'pending'} onClick={() => onInterrupt(agent.id)}
       title={text.interruptHint}>{state === 'pending' ? text.stopping : text.interrupt}</button>}
     {onOpenSession && <button type="button" className="bgf-open-btn" onClick={() => onOpenSession(agent.id)}>
       <IconBoxArrowUpRight />{text.open}</button>}

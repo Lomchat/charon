@@ -299,7 +299,6 @@ type Props = {
   onProviderLogin?: (vps: Vps, provider: AgentKind, profile?: AccountProfile) => void;
   onProviderContext?: (vps: Vps, provider: AgentKind, x: number, y: number, profile?: AccountProfile) => void;
   signingOutAccounts?: ReadonlySet<string>;
-  // Codex device-code sign-in (opens HubPanel's CodexLoginModal, §14.61).
   onUpdateAgent?: (vps: Vps) => void;
   // Re-establish the agent connection (for a VPS shown as 'error' that is
   // actually healthy — the SSH transport just dropped). See

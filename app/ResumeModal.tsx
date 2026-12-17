@@ -9,7 +9,8 @@ import AgentLogo, { agentKindLabel } from './AgentLogo';
 import { useAccountProfiles } from './accountProfileStore';
 import { backendAvailability } from './vpsHealth';
 import { fmtSize } from './sessionAttachments';
-import { IconSearch } from './icons';
+import { IconArrowClockwise, IconArrowDown, IconArrowUp, IconClockHistory, IconSearch, IconXLg } from './icons';
+import Modal, { ModalError } from './Modal';
 import type { EnabledBackends } from './enabledBackends';
 import { PROVIDERS, SESSION_PROVIDERS } from '@/lib/sessionCapabilities';
 import {
@@ -268,31 +269,26 @@ export default function ResumeModal({
   }, [shown, cur]);
   const stateRef = useRef({ open, cur, curItem, step, act });
   stateRef.current = { open, cur, curItem, step, act };
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
-      const s = stateRef.current;
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        if (s.open) setOpen(false); else onClose();
-        return;
-      }
-      const t = e.target as HTMLElement | null;
-      const inSearch = t === searchRef.current;
-      if (t && !inSearch && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        s.step(e.key === 'ArrowDown' ? 1 : -1);
-      } else if (e.key === 'Enter' && (inSearch || t === document.body || t?.classList.contains('rsm-card'))) {
-        e.preventDefault();
-        if (!s.cur) { s.step(1); return; }
-        if (!s.open) { setOpen(true); return; }
-        if (s.curItem) void s.act(s.curItem);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const onKey = (e: KeyboardEvent) => {
+    if (e.defaultPrevented) return;
+    const s = stateRef.current;
+    if (e.key === 'Escape') {
+      if (s.open) { e.preventDefault(); setOpen(false); }
+      return;
+    }
+    const t = e.target as HTMLElement | null;
+    const inSearch = t === searchRef.current;
+    if (t && !inSearch && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      s.step(e.key === 'ArrowDown' ? 1 : -1);
+    } else if (e.key === 'Enter' && (inSearch || t === document.body || t?.matches('.rsm-card, .app-modal'))) {
+      e.preventDefault();
+      if (!s.cur) { s.step(1); return; }
+      if (!s.open) { setOpen(true); return; }
+      if (s.curItem) void s.act(s.curItem);
+    }
+  };
   useEffect(() => {
     // A phone would pop its keyboard over the list.
     if (!window.matchMedia?.('(pointer: coarse)').matches) searchRef.current?.focus();
@@ -310,21 +306,21 @@ export default function ResumeModal({
   });
 
   // ── Render ────────────────────────────────────────────────────────────────
-  const status = index.error ? <span className="rsm-idx err" title={index.error}>could not read the history</span>
+  const status = index.error ? <span className="rsm-idx err" title={index.error}>Could not read the history</span>
     : index.loading ? (
       <span className="rsm-idx">
-        {index.total ? <>indexing transcripts <span className="rsm-bar"><i style={{ width: `${Math.round(100 * (index.total - index.pending) / index.total)}%` }} /></span> {index.total - index.pending}/{index.total} · newest first</>
-          : 'reading the history…'}
+        {index.total ? <>Indexing transcripts <span className="rsm-bar"><i style={{ width: `${Math.round(100 * (index.total - index.pending) / index.total)}%` }} /></span> {index.total - index.pending}/{index.total} · newest first</>
+          : 'Reading the history…'}
       </span>
     ) : (
       <span className="rsm-idx">
-        <span className="ok">●</span> {items.length} sessions{index.legacy ? ' · update the agent for previews' : ''}
-        <button type="button" className="rsm-x small" onClick={() => setReload((n) => n + 1)} title="Read the history again (only what changed)">⟳</button>
+        {items.length} sessions{index.legacy ? ' · update the agent for previews' : ''}
+        <button type="button" className="st-ib" onClick={() => setReload((n) => n + 1)} title="Read the history again" aria-label="Read the history again"><IconArrowClockwise /></button>
       </span>
     );
 
   const chip = (on: boolean, label: ReactNode, onClick: () => void, n?: number, title?: string) => (
-    <button type="button" className={`rsm-chip${on ? ' on' : ''}`} onClick={onClick} title={title}>
+    <button type="button" className={`st-chip rsm-chip${on ? ' tone-info' : ' tone-off'}`} aria-pressed={on} onClick={onClick} title={title}>
       {label}{n != null && <span className="n">{n}</span>}
     </button>
   );
@@ -351,7 +347,7 @@ export default function ResumeModal({
           {it.model && <span className="rsm-meta">{shortModel(it.model)}</span>}
           <span className="rsm-meta" title={new Date(it.mtimeMs).toLocaleString()}>{ago(it.mtimeMs)}</span>
           <span className="sp" />
-          <button type="button" className={`rsm-act${it.state === 'new' ? '' : ' prim'}`} disabled={busy === it.key}
+          <button type="button" className="st-btn sm" disabled={busy === it.key}
                   onClick={(e) => { e.stopPropagation(); void act(it); }}>
             {busy === it.key ? '…' : actionLabel(it)}
           </button>
@@ -361,24 +357,24 @@ export default function ResumeModal({
   };
 
   return (
-    <div className="rsm-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="rsm" role="dialog" aria-modal="true" aria-label="Resume a session">
-        <header className="rsm-head">
-          <h2>Resume a session</h2>
-          <PickerControl className="rsm-vps" value={vpsId} onValueChange={selectVps}>
-            {vpsList.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-          </PickerControl>
-          {status}
-          <span className="sp" />
-          <button type="button" className="rsm-x" onClick={onClose} title="Close (Esc)">✕</button>
-        </header>
-
+    <Modal title="Resume a session" icon={<IconClockHistory />} size="full" fill bare className="rsm" onKey={onKey} onClose={onClose}
+      actions={<>
+        {status}
+        <PickerControl className="rsm-vps" value={vpsId} onValueChange={selectVps} aria-label="Machine">
+          {vpsList.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+        </PickerControl>
+      </>}
+      note={<span className="st-keys">
+        <span><kbd>↑</kbd><kbd>↓</kbd>session</span>
+        <span><kbd>↵</kbd>{open && curItem ? actionLabel(curItem).toLowerCase() : 'show the exchanges'}</span>
+        {hideNoise && noiseCount > 0 && <span>{noiseCount} empty or /tmp sessions hidden</span>}
+      </span>}>
         <div className="rsm-body">
           <aside className="rsm-rail">
-            <label className="rsm-search">
+            <label className="st-search rsm-search">
               <IconSearch />
-              <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)}
-                     placeholder="Search title, prompt, folder, branch…" spellCheck={false} autoComplete="off" />
+              <input ref={searchRef} className="st-input" aria-label="Search the sessions" value={q} onChange={(e) => setQ(e.target.value)}
+                     placeholder="Title, prompt, folder, branch" spellCheck={false} autoComplete="off" />
             </label>
             <div className="rsm-pjs">
               <button type="button" className={`rsm-pj${scope === ALL ? ' on' : ''}`} onClick={() => { setProject(ALL); setBranch(null); }}>
@@ -409,7 +405,7 @@ export default function ResumeModal({
               </div>
               {branches.length > 0 && (
                 <div className="rsm-chips">
-                  {chip(!shownBranch, 'all branches', () => setBranch(null))}
+                  {chip(!shownBranch, 'All branches', () => setBranch(null))}
                   {branches.map((b) => <span key={b}>{chip(shownBranch === b, `⎇ ${b}`, () => setBranch(b))}</span>)}
                 </div>
               )}
@@ -457,15 +453,7 @@ export default function ResumeModal({
           )}
         </div>
 
-        <footer className="rsm-foot">
-          <span><kbd>↑</kbd> <kbd>↓</kbd> session</span>
-          <span><kbd>↵</kbd> show the exchanges, then {curItem ? actionLabel(curItem).toLowerCase() : 'resume / import'}</span>
-          <span><kbd>esc</kbd> {open ? 'close the panel' : 'close'}</span>
-          <span className="sp" />
-          {hideNoise && noiseCount > 0 && <span>{noiseCount} empty or /tmp sessions hidden</span>}
-        </footer>
-      </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -498,9 +486,9 @@ function Drawer({ it, vps, preview, canPreview, legacy, busy, error, accounts, o
     <aside className="rsm-drawer" aria-label={it.title}>
       <div className="rsm-ph">
         <div className="nav">
-          <button type="button" className="rsm-x" onClick={() => onStep(-1)} title="Previous session (↑)">↑</button>
-          <button type="button" className="rsm-x" onClick={() => onStep(1)} title="Next session (↓)">↓</button>
-          <button type="button" className="rsm-x" onClick={onClose} title="Close the panel (Esc)">✕</button>
+          <button type="button" className="st-ib" onClick={() => onStep(-1)} title="Previous session · ↑" aria-label="Previous session"><IconArrowUp /></button>
+          <button type="button" className="st-ib" onClick={() => onStep(1)} title="Next session · ↓" aria-label="Next session"><IconArrowDown /></button>
+          <button type="button" className="st-ib" onClick={onClose} title="Close the panel · Esc" aria-label="Close the panel"><IconXLg /></button>
         </div>
         <h3>
           <AgentLogo kind={it.kind} size={16} title={agentKindLabel(it.kind)} />
@@ -570,23 +558,23 @@ function Drawer({ it, vps, preview, canPreview, legacy, busy, error, accounts, o
       </div>
 
       <div className="rsm-pa">
-        {error && <div className="rsm-err">{error}</div>}
+        {error && <ModalError>{error}</ModalError>}
         <div className="row">
           {fresh ? (
             <>
-              <button type="button" className="rsm-act prim big" disabled={busy} onClick={() => onAct('primary')}>
-                {busy ? 'importing…' : it.archivedNative ? 'Import, unarchive & open' : 'Import & open'}
+              <button type="button" className="st-btn primary" disabled={busy} onClick={() => onAct('primary')}>
+                {busy ? 'Importing…' : it.archivedNative ? 'Import, unarchive & open' : 'Import & open'}
               </button>
-              <button type="button" className="rsm-act big" disabled={busy} onClick={() => onAct('secondary')}
+              <button type="button" className="st-btn" disabled={busy} onClick={() => onAct('secondary')}
                       title="Import it into the sidebar and keep browsing">Import only</button>
               {accounts}
             </>
           ) : (
             <>
-              <button type="button" className="rsm-act prim big" disabled={busy} onClick={() => onAct('primary')}>
+              <button type="button" className="st-btn primary" disabled={busy} onClick={() => onAct('primary')}>
                 Unarchive &amp; resume
               </button>
-              <button type="button" className="rsm-act big" disabled={busy} onClick={() => onAct('secondary')}
+              <button type="button" className="st-btn" disabled={busy} onClick={() => onAct('secondary')}
                       title="Back in the sidebar, asleep">Unarchive only</button>
             </>
           )}

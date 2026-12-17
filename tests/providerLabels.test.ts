@@ -52,7 +52,6 @@ const OWNERS = ['lib/sessionCapabilities.ts', 'lib/providerText.ts', 'app/AgentL
  * Each entry is a file whose whole reason to exist is that backend.
  */
 const PROVIDER_OWNED = [
-  'app/CodexLoginModal.tsx', 'app/CursorLoginModal.tsx',
   'app/CodexModelPicker.tsx', 'app/CodexEffortPicker.tsx',
   'app/CursorModelPicker.tsx', 'app/CursorEffortPicker.tsx',
   'server/api/vps/[id]/codex/', 'server/api/vps/[id]/cursor/',
@@ -72,7 +71,7 @@ const PROVIDER_OWNED = [
   'server/api/sessions/[id]/review/route.ts',
   // Claude-specific auth-expiry prose detection (§14.65) and its bubble copy.
   'lib/authExpired.ts', 'lib/server/agent/loginSession.ts',
-  'lib/server/agent/claudeLoginCheck.ts', 'app/ClaudeLoginModal.tsx',
+  'lib/server/agent/claudeLoginCheck.ts',
   'server/api/vps/[id]/claude/account/route.ts',
   // The providers' own OAuth endpoints, driven by the hub (§14.115).
   'lib/server/accounts/oauth.ts',

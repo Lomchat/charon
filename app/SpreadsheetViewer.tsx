@@ -1,4 +1,5 @@
 'use client';
+import { IconDownload } from './icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { WorkBook, WorkSheet } from 'xlsx';
 import { api } from '@/lib/api';
@@ -319,13 +320,15 @@ export default function SpreadsheetViewer({ vpsId, root, path, url, name, rev, a
       {confirmSave && (
         <ConfirmModal
           title="Save this workbook?"
+          tone="neutral"
+          icon={<IconDownload />}
           confirmLabel="Save"
-          busyLabel="saving…"
+          busyLabel="Saving…"
           confirmOnEnter
           onConfirm={async () => { setWarned(true); setConfirmSave(false); await save(); }}
           onClose={() => setConfirmSave(false)}
         >
-          <p>
+          <p className="confirm-text">
             The edited cells are written into <code>{name}</code>. Values, formulas, merged cells,
             column widths{ext === 'xlsm' ? ' and macros' : ''} are kept; <b>colours, fonts and borders are not</b>{' '}
             (the spreadsheet library cannot write them).

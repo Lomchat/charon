@@ -1,5 +1,6 @@
 // Settings › commands: the user's own `/` commands (§14.121) — a name, what
 // it is for, and the prompt it expands to. Each one saves on its own.
+import { ModalError } from './Modal';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import type { UserCommand } from '@/lib/types/api';
@@ -49,26 +50,26 @@ export default function UserCommandsSettings() {
   }
 
   const editor = form && (
-    <div className="uc-form" role="group" aria-label={form.id ? `Edit /${form.name}` : 'New command'}>
-      <label className="uc-name">name
+    <div className="st-card uc-form" role="group" aria-label={form.id ? `Edit /${form.name}` : 'New command'}>
+      <label className="st-field"><span>Name</span>
         <span className="uc-name-field"><span aria-hidden>/</span>
-          <input value={form.name} autoFocus={!form.id} spellCheck={false} autoCapitalize="off" autoCorrect="off"
+          <input className="st-input st-mono" value={form.name} autoFocus={!form.id} spellCheck={false} autoCapitalize="off" autoCorrect="off"
             placeholder="security-check" maxLength={40}
             onChange={(e) => setForm({ ...form, name: e.target.value.toLowerCase().replace(/^\//, '') })} />
         </span>
       </label>
-      <label>what it does <span className="set-meta">(shown in the menu)</span>
-        <input value={form.description} maxLength={200} placeholder="Security review of a file or folder"
+      <label className="st-field"><span>What it does <small>in the menu</small></span>
+        <input className="st-input" value={form.description} maxLength={200} placeholder="Security review of a file or folder"
           onChange={(e) => setForm({ ...form, description: e.target.value })} />
       </label>
-      <label>prompt
-        <textarea value={form.prompt} rows={6} placeholder={EXAMPLE}
+      <label className="st-field"><span>Prompt</span>
+        <textarea className="st-input st-mono" value={form.prompt} rows={6} placeholder={EXAMPLE}
           onChange={(e) => setForm({ ...form, prompt: e.target.value })} />
       </label>
-      <p className="set-meta"><code>$ARGUMENTS</code> takes what you type after the name; without it, that text is added at the end.</p>
+      <p className="am-hint"><code>$ARGUMENTS</code> takes what you type after the name; without it, that text is added at the end.</p>
       <div className="uc-form-actions">
-        <button type="button" className="endpoint-btn" onClick={() => { setForm(null); setError(null); }} disabled={!!busy}>Cancel</button>
-        <button type="button" className="endpoint-btn is-primary" onClick={() => void save()}
+        <button type="button" className="st-btn" onClick={() => { setForm(null); setError(null); }} disabled={!!busy}>Cancel</button>
+        <button type="button" className="st-btn primary" onClick={() => void save()}
           disabled={!!busy || !form.name.trim() || !form.prompt.trim()}>{busy === 'save' ? 'Saving…' : 'Save'}</button>
       </div>
     </div>
@@ -83,9 +84,9 @@ export default function UserCommandsSettings() {
           onClick={() => { setError(null); setForm({ id: null, name: '', description: '', prompt: '' }); }}>
           <IconPlusSquare />Add command
         </button>} />
-      {error && <p className="uc-error" role="alert">{error}</p>}
+      {error && <ModalError>{error}</ModalError>}
       {form && !form.id && editor}
-      {!loaded ? <p className="set-meta" role="status">Loading…</p>
+      {!loaded ? <p className="am-hint" role="status">Loading…</p>
         : !commands.length && !form ? (
           <div className="uc-empty">
             <strong>No command yet</strong>
@@ -94,19 +95,19 @@ export default function UserCommandsSettings() {
         ) : (
           <div className="uc-list">
             {commands.map((c) => (form?.id === c.id ? <div key={c.id}>{editor}</div> : (
-              <article className="uc-card" key={c.id} aria-label={`/${c.name}`} aria-busy={busy === c.id}>
+              <article className="st-card uc-card" key={c.id} aria-label={`/${c.name}`} aria-busy={busy === c.id}>
                 <div className="uc-card-text">
                   <strong>/{c.name}</strong>
                   {c.description && <span>{c.description}</span>}
                   <p>{c.prompt}</p>
                 </div>
                 <div className="uc-card-actions">
-                  <button type="button" className="endpoint-btn is-icon" aria-label={`Edit /${c.name}`} title="Edit"
+                  <button type="button" className="st-ib" aria-label={`Edit /${c.name}`} title="Edit"
                     disabled={!!busy || !!form}
                     onClick={() => { setError(null); setForm({ id: c.id, name: c.name, description: c.description, prompt: c.prompt }); }}>
                     <IconPencil />
                   </button>
-                  <button type="button" className="endpoint-btn is-icon is-danger" aria-label={`Delete /${c.name}`} title="Delete"
+                  <button type="button" className="st-ib danger" aria-label={`Delete /${c.name}`} title="Delete"
                     disabled={!!busy || !!form}
                     onClick={() => void act(c.id, () => api.deleteUserCommand(c.id))}>
                     <IconTrash />

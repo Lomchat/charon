@@ -1,8 +1,9 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import type { LspLocation } from '@/lib/types/api';
+import { IconSearch } from './icons';
 import { SYMBOL_KIND, type FlatSymbol } from './lspClient';
+import Modal from './Modal';
 
 /**
  * The chooser the editor puts up when there is more than one answer (§14.90).
@@ -15,10 +16,6 @@ import { SYMBOL_KIND, type FlatSymbol } from './lspClient';
  *     the whole reason a picker beats jumping blind: a list of file names is
  *     not something anyone can choose from.
  *   * SYMBOLS — go-to-symbol in this file, indented by nesting.
- *
- * Portaled to <body>: the editor lives inside panes that are `transform`ed on
- * narrow screens, and a transform is the containing block for `position:
- * fixed` (§14.80).
  */
 type Props =
   | {
@@ -73,8 +70,7 @@ export default function LspPicker(props: Props) {
     else props.onPick(row.item as LspLocation);
   };
 
-  const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); props.onClose(); return; }
+  const onKey = (e: KeyboardEvent) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setI((n) => Math.min(rows.length - 1, n + 1)); return; }
     if (e.key === 'ArrowUp') { e.preventDefault(); setI((n) => Math.max(0, n - 1)); return; }
     if (e.key === 'Enter') { e.preventDefault(); take(i); }
@@ -88,24 +84,24 @@ export default function LspPicker(props: Props) {
     return p.length > 54 ? '…' + p.slice(-53) : p;
   };
 
-  return createPortal(
-    <div className="app-modal-bg" onClick={(e) => { if (e.target === e.currentTarget) props.onClose(); }}>
-      <div className="app-modal lsp-picker" role="dialog" aria-modal="true" aria-label={props.title}
-        onKeyDown={onKey}>
-        <div className="lp-head">
-          <span className="lp-title">{props.title}</span>
-          <span className="lp-count">{rows.length}</span>
+  return (
+    <Modal title={props.title} sub={`${rows.length} result${rows.length === 1 ? '' : 's'}`} icon={<IconSearch />} size="md" bodyClass="lsp-picker"
+      onKey={onKey} onClose={props.onClose}
+      note={<span className="st-keys"><span><kbd>↑</kbd><kbd>↓</kbd>move</span><span><kbd>↵</kbd>open</span></span>}>
+        <div className="st-search">
+          <IconSearch />
+          <input
+            ref={inputRef}
+            className="st-input"
+            placeholder={props.kind === 'symbols' ? 'Filter symbols' : 'Filter results'}
+            aria-label="Filter"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            autoCapitalize="off" autoCorrect="off" spellCheck={false}
+          />
         </div>
-        <input
-          ref={inputRef}
-          className="bm-search"
-          placeholder={props.kind === 'symbols' ? 'filter symbols…' : 'filter results…'}
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          autoCapitalize="off" autoCorrect="off" spellCheck={false}
-        />
         {rows.length === 0 ? (
-          <div className="tp-empty">nothing matches « {q} »</div>
+          <p className="am-empty">Nothing matches “{q}”</p>
         ) : (
           <ul className="lp-list" ref={listRef}>
             {rows.map((row, n) => {
@@ -113,7 +109,7 @@ export default function LspPicker(props: Props) {
                 const s = row.item as FlatSymbol;
                 return (
                   <li key={row.key + n} className={n === i ? 'on' : ''}>
-                    <button className="lp-row" onMouseEnter={() => setI(n)} onClick={() => take(n)}>
+                    <button type="button" className="lp-row" onMouseEnter={() => setI(n)} onClick={() => take(n)}>
                       <span className="lp-kind">{SYMBOL_KIND[s.kind] ?? ''}</span>
                       <span className="lp-name" style={{ paddingLeft: s.depth * 12 }}>{s.name}</span>
                       {s.detail && <span className="lp-detail">{s.detail}</span>}
@@ -126,7 +122,7 @@ export default function LspPicker(props: Props) {
               const l = row.item as LspLocation;
               return (
                 <li key={row.key + n} className={n === i ? 'on' : ''}>
-                  <button className="lp-row" onMouseEnter={() => setI(n)} onClick={() => take(n)} title={`${l.path}:${l.line}`}>
+                  <button type="button" className="lp-row" onMouseEnter={() => setI(n)} onClick={() => take(n)} title={`${l.path}:${l.line}`}>
                     <span className="lp-where">{rel(l.path)}<span className="lp-line">:{l.line}</span></span>
                     {l.preview && <span className="lp-preview">{l.preview}</span>}
                   </button>
@@ -135,9 +131,6 @@ export default function LspPicker(props: Props) {
             })}
           </ul>
         )}
-        <div className="lp-foot">↑↓ to move · Enter to open · Esc to close</div>
-      </div>
-    </div>,
-    document.body,
+    </Modal>
   );
 }

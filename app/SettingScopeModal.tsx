@@ -8,8 +8,9 @@
 //     not a selection among existing files, and it has to stay changeable
 //     without reinstalling an agent.
 // The confirm label differs accordingly (`onConfirm` may chain the install).
-import { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useState } from 'react';
+import Modal, { ModalError } from './Modal';
+import { IconGear } from './icons';
 import SettingSourcesPicker from './SettingSourcesPicker';
 import { providerText } from '@/lib/providerText';
 import { parseSettingSources, type ClaudeSettingSource } from '@/lib/settingSources';
@@ -34,24 +35,6 @@ export default function SettingScopeModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (busy) return;
-      if (e.key === 'Escape') { onClose(); return; }
-      // Enter validates, like every other dialog here (§14.80). Nothing
-      // destructive is behind it, and this sits on the install path — a
-      // keyboard flow that must not need the mouse. Skipped on a focused
-      // button, which the browser already turns into a click.
-      if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) {
-        e.preventDefault();
-        void confirm();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onClose, busy, value]);
-
   async function confirm() {
     if (busy) return;
     setBusy(true);
@@ -64,25 +47,26 @@ export default function SettingScopeModal({
     setBusy(false);
   }
 
-  const body = (
-    <div className="app-modal-bg" onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
-      <div className="app-modal scope-modal" role="dialog" aria-modal="true" aria-label={providerText.settingScopeAria()}>
-        <h2 className="scope-title">{providerText.settingScopeHeading()} <b>{vpsName}</b></h2>
-        <p className="scope-lead">{providerText.settingScopeLead()}</p>
-        <SettingSourcesPicker value={value} onChange={setValue} inherited={hubDefault} />
-        {error && <p className="confirm-err">{error}</p>}
-        <div className="confirm-actions">
-          <button type="button" className="confirm-btn ghost" disabled={busy} onClick={onClose}>cancel</button>
-          <button type="button" className="confirm-btn primary" autoFocus disabled={busy} onClick={confirm}>
-            {busy ? (busyLabel ?? confirmLabel) : confirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>
+  return (
+    <Modal title={providerText.settingScopeHeading()} sub={vpsName} icon={<IconGear />} locked={busy} onClose={onClose}
+      onKey={(e) => {
+        // Enter validates, like every other dialog here (§14.80). Nothing
+        // destructive is behind it, and this sits on the install path — a
+        // keyboard flow that must not need the mouse. Skipped on a focused
+        // button, which the browser already turns into a click.
+        if (e.key !== 'Enter' || e.target instanceof HTMLButtonElement) return;
+        e.preventDefault();
+        void confirm();
+      }}
+      foot={<>
+        <button type="button" className="st-btn" disabled={busy} onClick={onClose}>Cancel</button>
+        <button type="button" className="st-btn primary" autoFocus disabled={busy} onClick={() => void confirm()}>
+          {busy ? (busyLabel ?? confirmLabel) : confirmLabel}
+        </button>
+      </>}>
+      <p className="am-text">{providerText.settingScopeLead()}</p>
+      <SettingSourcesPicker value={value} onChange={setValue} inherited={hubDefault} />
+      {error && <ModalError>{error}</ModalError>}
+    </Modal>
   );
-
-  // Portaled like every other dialog (§14.80): DataModal and the sidebar both
-  // live under transformed ancestors at narrow widths.
-  if (typeof document === 'undefined') return null;
-  return createPortal(body, document.body);
 }

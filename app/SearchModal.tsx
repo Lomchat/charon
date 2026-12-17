@@ -1,4 +1,5 @@
 'use client';
+import Modal, { ModalClose } from './Modal';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '@/lib/api';
 import type { Vps, VpsPath } from '@/lib/db/schema';
@@ -283,14 +284,8 @@ export default function SearchModal({
     el?.scrollIntoView({ block: 'nearest' });
   }, [selIdx, sections]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); } };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.nativeEvent.isComposing) return;
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.isComposing) return;
     const n = flat.length;
     if (e.key === 'ArrowDown' || (e.key === 'n' && e.ctrlKey)) {
       e.preventDefault(); if (n) setSel((selIdx + 1) % n);
@@ -306,14 +301,14 @@ export default function SearchModal({
   const busy = filesBusy || msgsBusy;
   let idx = -1;
   return (
-    <div className="app-modal-bg sp-bg" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="app-modal search sp" role="dialog" aria-label="search" onKeyDown={onKeyDown}>
+    <Modal label="Search" size="md" bare className="sp" onKey={onKeyDown} onClose={onClose}
+      note={<span className="st-keys"><span><kbd>↑</kbd><kbd>↓</kbd>move</span><span><kbd>↵</kbd>open</span><span><kbd>Ctrl ↵</kbd>pin</span></span>}>
         <div className="sp-field">
           <IconSearch />
           <input
             autoFocus
             className="sp-input"
-            placeholder="sessions, projects, files, messages…  (> for actions)"
+            placeholder="Sessions, projects, files, messages  (> for actions)"
             value={q}
             onChange={(e) => { setQ(e.target.value); setSel(0); }}
             spellCheck={false}
@@ -323,8 +318,8 @@ export default function SearchModal({
             aria-expanded="true"
             aria-controls="sp-list"
           />
-          {busy && <span className="sp-busy">searching…</span>}
-          <button type="button" className="sp-close" aria-label="close search" onClick={onClose}>✕</button>
+          {busy && <span className="st-card-aside">Searching…</span>}
+          <ModalClose onClose={onClose} />
         </div>
         <div className="sp-list" id="sp-list" role="listbox" ref={listRef}>
           {sections.map((sec) => (
@@ -350,13 +345,9 @@ export default function SearchModal({
               {sec.note && <div className="sp-note">{sec.note}</div>}
             </Fragment>
           ))}
-          {flat.length === 0 && qTrim && !busy && <div className="sp-empty">no results</div>}
+          {flat.length === 0 && qTrim && !busy && <p className="am-empty">No result</p>}
         </div>
-        <div className="sp-foot">
-          <span>↑↓ move</span><span>↵ open</span><span>Ctrl/⌘ ↵ pin</span><span>esc close</span>
-        </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
 

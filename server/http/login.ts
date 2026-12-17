@@ -37,16 +37,16 @@ export async function loginPost(req: Request, peer: string | null = null): Promi
   if (!isAuthRequired()) return json({ ok: true, next });
 
   const password = String(form.get('password') ?? '');
-  if (!password) return json({ error: 'password required' }, 400);
+  if (!password) return json({ error: 'Password required' }, 400);
 
   const rlKey = clientKey(req.headers, peer);
   const gate = rateLimitCheck(rlKey);
   if (!gate.allowed) {
-    return json({ error: `too many attempts, retry in ${Math.ceil(gate.retryAfterMs / 1000)}s` }, 429);
+    return json({ error: `Too many attempts, retry in ${Math.ceil(gate.retryAfterMs / 1000)}s` }, 429);
   }
   if (!checkPassword(password)) {
     rateLimitFailure(rlKey);
-    return json({ error: 'invalid password' }, 401);
+    return json({ error: 'Wrong password' }, 401);
   }
   rateLimitSuccess(rlKey);
 

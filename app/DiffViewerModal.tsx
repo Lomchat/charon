@@ -3,6 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import type { GitFileEntry } from '@/lib/types/api';
 import { fileStatusLabel } from './gitStore';
+import { FileIcon } from './fileIcons';
+import { IconArrowDown, IconArrowUp } from './icons';
+import Modal from './Modal';
+import { Segmented } from './SettingsKit';
+import { DiffStats } from './SplitDiffModal';
 import SplitDiffView from './SplitDiffView';
 import { rowsFromPatch } from './diffRows';
 
@@ -84,43 +89,29 @@ export default function DiffViewerModal({ vpsId, cwd, repo, root, files, initial
     });
   }, [files]);
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') { onClose(); return; }
-      // Don't hijack arrows while the user is in a field somewhere behind us.
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-      if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); move(1); }
-      else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); move(-1); }
-    }
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose, move]);
+  const onKey = (e: KeyboardEvent) => {
+    // Don't hijack arrows while the user is in a field.
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); move(1); }
+    else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); move(-1); }
+  };
 
   const rel = (p: string) => (root && p.startsWith(root + '/') ? p.slice(root.length + 1) : p);
 
+  const shown = current?.path ?? path;
+  const name = shown.slice(shown.lastIndexOf('/') + 1);
   return (
-    <div className="split-diff-modal-backdrop" onClick={onClose}>
-      <div className="split-diff-modal dvm" onClick={(e) => e.stopPropagation()}>
-        <header className="sdm-head">
-          <span className="sdm-path" title={current ? `${root ?? ''}/${current.path}` : ''}>
-            {current?.path ?? path}
-          </span>
-          {current && (current.added != null || current.deleted != null) && (
-            <span className="sdm-stats">
-              <span className="add">+{current.added ?? 0}</span>
-              <span className="del">−{current.deleted ?? 0}</span>
-            </span>
-          )}
-          <button className="dvm-nav wide" onClick={() => setUnified((v) => !v)}
-            title={unified ? 'show the two sides' : 'show the raw unified patch'}>
-            {unified ? 'split' : 'unified'}
-          </button>
-          <span className="dvm-pos">{idx + 1}/{files.length}</span>
-          <button className="dvm-nav" onClick={() => move(-1)} disabled={idx <= 0} title="previous file (↑)">▲</button>
-          <button className="dvm-nav" onClick={() => move(1)} disabled={idx >= files.length - 1} title="next file (↓)">▼</button>
-          <button className="sdm-close" onClick={onClose} title="close (Esc)">✕</button>
-        </header>
+    <Modal title={name} sub={<span className="st-mono" title={`${root ?? ''}/${shown}`}>{shown}</span>} icon={<FileIcon name={name} />}
+      size="full" fill bare className="dvm" onKey={onKey} onClose={onClose}
+      actions={<>
+        {current && (current.added != null || current.deleted != null) && <DiffStats added={current.added ?? 0} deleted={current.deleted ?? 0} />}
+        <Segmented label="Diff view" value={unified ? 'unified' : 'split'} onChange={(v) => setUnified(v === 'unified')}
+          options={[{ id: 'split', label: 'Split', title: 'The two sides' }, { id: 'unified', label: 'Unified', title: "git's raw patch" }]} />
+        <span className="st-card-aside">{idx + 1}/{files.length}</span>
+        <button type="button" className="st-ib" onClick={() => move(-1)} disabled={idx <= 0} title="Previous file · ↑" aria-label="Previous file"><IconArrowUp /></button>
+        <button type="button" className="st-ib" onClick={() => move(1)} disabled={idx >= files.length - 1} title="Next file · ↓" aria-label="Next file"><IconArrowDown /></button>
+      </>}>
         <div className="sdm-body dvm-body">
           <nav className="dvm-rail">
             {files.map((f) => {
@@ -163,8 +154,7 @@ export default function DiffViewerModal({ vpsId, cwd, repo, root, files, initial
             )}
           </div>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
 

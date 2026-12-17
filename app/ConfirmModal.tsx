@@ -1,15 +1,11 @@
 'use client';
-// Small styled confirmation dialog — replaces the native `confirm()` for
-// destructive actions ("Delete permanently", …), consistent with the other
-// `app-modal` surfaces. Escape / backdrop click / cancel all dismiss;
-// the destructive button awaits `onConfirm` and shows a busy label while
-// the action runs (the PARENT closes the modal when done, so a failure can
-// keep its error banner visible underneath).
-//
-// Deliberately generic (title + free-form children + labels) so future
-// confirms (VPS delete, revert, …) can reuse it instead of `confirm()`.
-import { useEffect, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+// A yes/no question in THE modal frame: never the native `confirm()`
+// (`askConfirm` in dialogs.tsx opens one from any handler). Escape / backdrop /
+// cancel all dismiss; the main button awaits `onConfirm` and shows a busy
+// label while it runs (the PARENT closes when done; a throw keeps the dialog
+// open with its reason).
+import { useRef, useState, type ReactNode } from 'react';
+import Modal, { ModalError } from './Modal';
 import { IconTrash } from './icons';
 
 type Props = {
@@ -20,12 +16,12 @@ type Props = {
   // Label swapped in while `onConfirm` is running (defaults to confirmLabel).
   busyLabel?: string;
   cancelLabel?: string;
-  // Icon inside the tinted circle next to the title (defaults to a trash can).
+  // Icon beside the title (defaults to a trash can).
   icon?: ReactNode;
-  // 'neutral' for a reversible action (a move): accent circle and button
-  // instead of the destructive red. Default 'danger'.
+  // 'neutral' for a reversible action (a move): the accent instead of the
+  // destructive red. Default 'danger'.
   tone?: 'danger' | 'neutral';
-  // Opt-in: Enter validates and the destructive button takes the focus.
+  // Opt-in: Enter validates and the main button takes the focus.
   // OFF by default — for a session delete, reflexive Enter should cancel.
   // ON where the dialog is one step of a keyboard flow the user drives at
   // speed (the file explorer's menu), so every dialog there answers Enter.
@@ -33,78 +29,66 @@ type Props = {
   // Optional middle answer between cancel and confirm — e.g. "skip existing"
   // beside "replace". Runs like onConfirm (busy state, a throw keeps it open).
   secondary?: { label: string; onClick: () => void | Promise<void> };
+  // Nothing to decide, only to read: no cancel button.
+  notice?: boolean;
   onConfirm: () => void | Promise<void>;
   onClose: () => void;
 };
 
 export default function ConfirmModal({
-  title, children, confirmLabel, busyLabel, cancelLabel = 'cancel',
-  icon, tone = 'danger', confirmOnEnter = false, secondary, onConfirm, onClose,
+  title, children, confirmLabel, busyLabel, cancelLabel = 'Cancel',
+  icon, tone = 'danger', confirmOnEnter = false, secondary, notice = false, onConfirm, onClose,
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (busy) return;
-      if (e.key === 'Escape') { onClose(); return; }
-      // Enter from anywhere in the dialog. Skipped when a button has the
-      // focus: the browser already turns Enter into a click there, and
-      // handling it twice would confirm on top of a cancel.
-      if (confirmOnEnter && e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) {
-        e.preventDefault();
-        void handleConfirm();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onClose, busy, confirmOnEnter]);
+  const running = useRef(false);
 
   async function handleConfirm(action: () => void | Promise<void> = onConfirm) {
-    if (busy) return;
+    if (running.current) return;
+    running.current = true;
     setBusy(true);
     setError(null);
-    // A throwing `onConfirm` keeps the dialog open with its reason shown —
-    // the caller's own banner may be behind the backdrop, or scrolled away.
-    try { await action(); } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally { setBusy(false); }
+    const failed = await settle(action);
+    running.current = false;
+    setBusy(false);
+    if (failed) setError(failed);
   }
 
-  const body = (
-    <div className="app-modal-bg" onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
-      <div className={`app-modal confirm${tone === 'neutral' ? ' neutral' : ''}`} role="alertdialog" aria-modal="true" aria-label={title}>
-        <div className="confirm-head">
-          <span className="confirm-ico">{icon ?? <IconTrash />}</span>
-          <h2>{title}</h2>
-        </div>
-        {children}
-        {error && <p className="confirm-err">{error}</p>}
-        <div className="confirm-actions">
-          {/* Autofocus the SAFE button: Enter pressed reflexively cancels —
-              unless the caller asked for the opposite (confirmOnEnter). */}
-          <button type="button" className="confirm-btn ghost" autoFocus={!confirmOnEnter} disabled={busy} onClick={onClose}>
+  return (
+    <Modal title={title} icon={icon ?? (notice ? undefined : <IconTrash />)} tone={tone === 'danger' ? 'danger' : undefined} role="alertdialog"
+      locked={busy} onClose={onClose}
+      onKey={(e) => {
+        // Enter from anywhere in the dialog. Skipped when a button has the
+        // focus: the browser already turns Enter into a click there, and
+        // handling it twice would confirm on top of a cancel.
+        if (!confirmOnEnter || e.key !== 'Enter' || e.target instanceof HTMLButtonElement) return;
+        e.preventDefault();
+        void handleConfirm();
+      }}
+      foot={<>
+        {/* Autofocus the SAFE button: Enter pressed reflexively cancels —
+            unless the caller asked for the opposite (confirmOnEnter). */}
+        {!notice && (
+          <button type="button" className="st-btn" autoFocus={!confirmOnEnter} disabled={busy} onClick={onClose}>
             {cancelLabel}
           </button>
-          {secondary && (
-            <button type="button" className="confirm-btn ghost" disabled={busy} onClick={() => handleConfirm(secondary.onClick)}>
-              {secondary.label}
-            </button>
-          )}
-          <button type="button" className={`confirm-btn ${tone === 'neutral' ? 'primary' : 'danger'}`} autoFocus={confirmOnEnter} disabled={busy} onClick={() => handleConfirm()}>
-            {busy ? (busyLabel ?? confirmLabel) : confirmLabel}
+        )}
+        {secondary && (
+          <button type="button" className="st-btn" disabled={busy} onClick={() => void handleConfirm(secondary.onClick)}>
+            {secondary.label}
           </button>
-        </div>
-      </div>
-    </div>
+        )}
+        <button type="button" className={`st-btn ${tone === 'neutral' ? 'primary' : 'danger'}`} autoFocus={confirmOnEnter} disabled={busy} onClick={() => void handleConfirm()}>
+          {busy ? (busyLabel ?? confirmLabel) : confirmLabel}
+        </button>
+      </>}>
+      {children}
+      {error && <ModalError>{error}</ModalError>}
+    </Modal>
   );
+}
 
-  // Portaled to <body>: callers now include the file explorer, which lives
-  // inside `.tool-panel` — a `transform`ed drawer at ≤1100px, and a transform
-  // makes that element the containing block for `position: fixed` descendants,
-  // so the backdrop would cover the drawer instead of the page. Guarded for
-  // A dialog only ever renders after a click: the document exists.
-  if (typeof document === 'undefined') return null;
-  return createPortal(body, document.body);
+/** Why it failed, or null. (The React Compiler takes no `try…finally`.) */
+async function settle(action: () => void | Promise<void>): Promise<string | null> {
+  try { await action(); return null; } catch (e: unknown) { return e instanceof Error ? e.message : String(e); }
 }

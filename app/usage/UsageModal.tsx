@@ -1,8 +1,8 @@
 'use client';
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { DAY_MS, type UsageStats } from '@/lib/usageStats';
 import { IconArrowCounterclockwise } from '../icons';
+import Modal, { ModalNavGroup, ModalSplit } from '../Modal';
 import {
   currentWindow, INITIAL, level, metricOf, nowOf, resolveRange, windowsOf, type Dim, type Period, type UsageViewState, type View,
 } from './usageModel';
@@ -82,21 +82,17 @@ export default function UsageModal({ target, onClose, onOpenSession }: { target:
     const i = (st.win ?? (list?.length ?? 0) - 1) + n;
     if (list && i >= 0 && i < list.length) go({ win: i });
   };
-  const onKey = useEffectEvent((e: KeyboardEvent) => {
+  const onKey = (e: KeyboardEvent) => {
     if (e.defaultPrevented) return;
     if (e.key === 'Escape') {
-      e.preventDefault();
+      // Back one step; with none left the frame closes.
       const back = past.current.pop();
       hideTip();
-      if (back) setSt(back); else onClose();
+      if (back) { e.preventDefault(); setSt(back); }
     } else if (st.view === 'limits' && e.key === 'ArrowLeft') step(-1);
     else if (st.view === 'limits' && e.key === 'ArrowRight') step(1);
-  });
-  useEffect(() => {
-    const h = (e: KeyboardEvent) => onKey(e);
-    window.addEventListener('keydown', h);
-    return () => { window.removeEventListener('keydown', h); hideTip(); };
-  }, []);
+  };
+  useEffect(() => hideTip, []);
   const open = useCallback((id: string) => { onClose(); onOpenSession(id); }, [onClose, onOpenSession]);
 
   const account = st.filters.account;
@@ -143,43 +139,39 @@ export default function UsageModal({ target, onClose, onOpenSession }: { target:
   );
   const listed = d ? d.accounts.filter((a) => !limits || windowsOf(d, a.id)) : [];
 
-  return createPortal(
-    <div className="app-modal-bg us-bg" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="us-modal" role="dialog" aria-modal="true" aria-label="Usage">
-        <nav className="us-nav">
-          <h1>Usage</h1>
-          <div className="us-nav-g">
-            {VIEWS.map((v) => (
-              <button key={v.id} type="button" className={st.view === v.id ? 'on' : ''} aria-current={st.view === v.id ? 'page' : undefined}
-                onClick={() => {
-                  if (v.id === st.view) return;
-                  const filters = { ...st.filters };
-                  if (v.id === 'limits' && d && filters.account && !windowsOf(d, filters.account)) delete filters.account;
-                  go({ view: v.id, filters, win: null });
-                }}>{v.icon}{v.label}</button>
-            ))}
-          </div>
-          <hr />
-          <div className="us-nav-g">
-            <button type="button" className={account == null ? 'on' : ''} aria-pressed={account == null} onClick={() => pickAccount(null)}>{Icon.all}All</button>
-            {d && listed.map((a) => {
-              const list = windowsOf(d, a.id);
-              const w = list && currentWindow(list);
-              return (
-                <button key={a.id} type="button" className={`us-ac${account === a.id ? ' on' : ''}`} aria-pressed={account === a.id} onClick={() => pickAccount(a.id)}>
-                  <AccountMark d={d} id={a.id} />
-                  <span className="us-ac-t">
-                    <span><span>{a.name}</span>{w && <em>{level(w)}</em>}</span>
-                    {w && <span className="us-mb"><i className={w.pct >= 90 ? 'hot' : ''} style={{ width: `${Math.max(2, Math.min(100, w.pct))}%` }} /></span>}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </nav>
-        <button type="button" className="us-x" aria-label="Close" onClick={onClose}>{Icon.close}</button>
-        <main className="us-main">
-          {!d || !range ? <div className="us-none">{error ?? 'Reading…'}</div> : <>
+  return (
+    <>
+    <Modal label="Usage" size="full" fill bare className="us-modal" onKey={onKey} onClose={onClose}>
+      <ModalSplit icon={Icon.bars} title="Usage" onClose={onClose} paneClass="us-main" nav={<>
+        <ModalNavGroup>
+          {VIEWS.map((v) => (
+            <button key={v.id} type="button" className={st.view === v.id ? 'on' : ''} aria-current={st.view === v.id ? 'page' : undefined}
+              onClick={() => {
+                if (v.id === st.view) return;
+                const filters = { ...st.filters };
+                if (v.id === 'limits' && d && filters.account && !windowsOf(d, filters.account)) delete filters.account;
+                go({ view: v.id, filters, win: null });
+              }}>{v.icon}<span>{v.label}</span></button>
+          ))}
+        </ModalNavGroup>
+        <ModalNavGroup label="Accounts">
+          <button type="button" className={account == null ? 'on' : ''} aria-pressed={account == null} onClick={() => pickAccount(null)}>{Icon.all}<span>All</span></button>
+          {d && listed.map((a) => {
+            const list = windowsOf(d, a.id);
+            const w = list && currentWindow(list);
+            return (
+              <button key={a.id} type="button" className={`us-ac${account === a.id ? ' on' : ''}`} aria-pressed={account === a.id} onClick={() => pickAccount(a.id)}>
+                <AccountMark d={d} id={a.id} />
+                <span className="us-ac-t">
+                  <span><span>{a.name}</span>{w && <em>{level(w)}</em>}</span>
+                  {w && <span className="us-mb"><i className={w.pct >= 90 ? 'hot' : ''} style={{ width: `${Math.max(2, Math.min(100, w.pct))}%` }} /></span>}
+                </span>
+              </button>
+            );
+          })}
+        </ModalNavGroup>
+      </>}>
+          {!d || !range ? <p className="am-empty">{error ?? 'Reading…'}</p> : <>
             <div className="us-top">
               <div className="us-ttl">{account ? <><AccountMark d={d} id={account} size={26} />{nameOf(d, 'account', account)}</> : 'All accounts'}</div>
               {limits && windows && (
@@ -215,9 +207,10 @@ export default function UsageModal({ target, onClose, onOpenSession }: { target:
                 onBy={(limitBy) => go({ limitBy })} onPick={(key) => drill(st.limitBy, key)} onWindow={(win) => { if (win !== index) go({ win }); }} onOpenSession={open} />
             ) : <LimitsAll d={d} onPick={(id) => go({ filters: { account: id }, win: null })} />)}
           </>}
-        </main>
-      </div>
-      <UsageTip />
-    </div>, document.body);
+      </ModalSplit>
+    </Modal>
+    <UsageTip />
+    </>
+  );
 }
 

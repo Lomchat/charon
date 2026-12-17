@@ -1,12 +1,14 @@
 import '@/app/themes.css';
 import '@/app/globals.css';
 import '@/app/agent-ui.css';
+import '@/app/modal.css';
 import { Component, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import AppError from '@/app/AppError';
 import ChunkReloadGuard from '@/app/ChunkReloadGuard';
 import NotificationClickHandler from '@/app/NotificationClickHandler';
 import { TooltipLayer } from '@/app/HoverTip';
+import DialogHost from '@/app/dialogs';
 import { reloadOnceForChunkError } from '@/app/chunkReload';
 
 // What every page shares (the old root layout): the theme sheets (themes.css
@@ -42,6 +44,8 @@ export function mount(page: ReactNode): void {
       {page}
       <ChunkReloadGuard />
       <NotificationClickHandler />
+      {/* Questions asked from handlers (app/dialogs.tsx): no native dialog. */}
+      <DialogHost />
       {/* Every `title` on every page, as a themed tooltip (app/HoverTip.tsx). */}
       <TooltipLayer />
     </Boundary>,
