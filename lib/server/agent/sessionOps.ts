@@ -3295,7 +3295,12 @@ export class SessionStream {
           })
             .where(eq(agentSessions.id, this.id)).run();
         } catch {}
-        this._broadcast({ type: 'stop', subtype: ev.subtype, finalAssistantId, ...(turnUsage ? { turnUsage } : {}) });
+        this._broadcast({
+          type: 'stop', subtype: ev.subtype, finalAssistantId, ...(turnUsage ? { turnUsage } : {}),
+          // How it ended, as the hub judged it (the subtype alone says `success`
+          // for some Claude failures and interrupts): read by `POST …/ask`.
+          ...(interrupted ? { interrupted: true } : {}), ...(typedFailure ? { failed: true } : {}),
+        });
         if (writtenStatus) {
           this._broadcast({ type: 'status', status: writtenStatus });
         }

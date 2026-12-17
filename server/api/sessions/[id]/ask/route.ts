@@ -101,7 +101,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (frame.replay === true) return;
     switch (frame.type) {
       case 'stop':
-        finish(answerStatus(frame.subtype), finalRowText(frame.finalAssistantId));
+        finish(answerStatus(frame.subtype, frame), finalRowText(frame.finalAssistantId));
         return;
       case 'error':
         if (frame.fatal === true) finish('error');

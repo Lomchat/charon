@@ -96,5 +96,8 @@ describe('answerStatus', () => {
     expect(answerStatus('interrupted')).toBe('interrupted');
     expect(answerStatus('cancelled')).toBe('interrupted');
     expect(answerStatus('error_during_execution')).toBe('error');
+    // The hub's verdict wins: Claude says `error_during_execution` / `success`.
+    expect(answerStatus('error_during_execution', { interrupted: true })).toBe('interrupted');
+    expect(answerStatus('success', { failed: true })).toBe('error');
   });
 });

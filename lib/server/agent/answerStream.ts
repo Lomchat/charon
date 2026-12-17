@@ -104,8 +104,12 @@ export class AnswerFold {
   }
 }
 
-/** How a turn ended, from its `stop.subtype`. */
-export function answerStatus(subtype: unknown): 'completed' | 'interrupted' | 'error' {
+/** How a turn ended, from its `stop` frame (the hub's own verdict first:
+ *  Claude reports some interrupts and failures with subtype `success`). */
+export function answerStatus(subtype: unknown, flags: { interrupted?: unknown; failed?: unknown } = {}):
+  'completed' | 'interrupted' | 'error' {
+  if (flags.interrupted === true) return 'interrupted';
+  if (flags.failed === true) return 'error';
   if (subtype === 'success' || subtype == null) return 'completed';
   if (subtype === 'interrupted' || subtype === 'cancelled') return 'interrupted';
   return 'error';
