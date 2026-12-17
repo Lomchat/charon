@@ -111,6 +111,30 @@
 }
 .app-head .head-btn.reload-chip svg { width: 13px; height: 13px; transition: transform 0.25s ease; }
 .app-head .head-btn.reload-chip:hover svg { transform: rotate(120deg); }
+/* A newer Charon is out (app/HubUpdate.tsx): an arrow on the logo, and the
+   whole brand opens the popover through a button laid over it. On the phone,
+   the arrow rides ⋮ and the popover unfolds in its menu. */
+.hub-brand { position: relative; display: inline-flex; align-items: center; gap: inherit; flex: none; }
+.hub-brand-logo { position: relative; display: inline-flex; }
+.app-head button.hub-brand-btn { all: unset; position: absolute; inset: -5px -5px -5px -8px; border-radius: var(--radius-md); cursor: pointer; }
+.app-head button.hub-brand-btn:is(:hover, .is-open) { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.app-head button.hub-brand-btn:focus-visible { outline: 1px solid var(--accent); }
+.hub-up-badge {
+  position: absolute; top: -3px; right: -4px; display: grid; place-items: center; width: 15px; height: 15px;
+  border-radius: 50%; background: var(--accent-strong); color: var(--bg);
+  box-shadow: 0 0 0 2.5px var(--bg-raised); pointer-events: none;
+}
+.app-head .hub-up-badge svg { width: 10px; height: 10px; stroke-width: 2.4; }
+.menu-toggle > .hub-up-badge { top: -5px; right: -5px; }
+/* ⋮ has one corner: what is waiting to be acknowledged goes first. */
+.menu-toggle > .model-notice-dot + .hub-up-badge { display: none; }
+.hub-up-pop { position: absolute; top: calc(100% + 12px); left: -4px; z-index: 70; width: 330px; cursor: default; text-align: left; }
+.hub-up-pop .pop-action svg { width: 10px; height: 10px; }
+.hub-up-pop .pop-tile.hub-up-cmd { flex-direction: row; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; }
+.hub-up-cmd code { flex: 1; min-width: 0; font: 11.5px/1.5 var(--mono); color: var(--text); overflow-wrap: anywhere; user-select: all; }
+.hub-up-cmd .pop-icon-btn svg { width: 12px; height: 12px; }
+.hub-up-pop .hub-up-then { margin-top: -2px; }
+.hub-up-row { display: none; }
 /* ── Header session navigation ─────────────────────────────────────────────
    A trigger carrying the two counts that decide whether to look (working, and
    finished-unread), and a panel: what runs, what just finished, everything
@@ -437,7 +461,7 @@
     display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto;
     min-width: 0;
   }
-  .app-head .brand-logo, .app-head .head-desk { display: none; }
+  .app-head .hub-brand, .app-head .head-desk { display: none; }
   .app-head > .nav-toggle { grid-row: 1; grid-column: 1; }
   .app-head > .hnav { grid-row: 1; grid-column: 2; justify-self: start; max-width: 100%; }
   .app-head > .head-toggles { grid-row: 1; grid-column: 4; }
@@ -5775,6 +5799,8 @@ button.mem-by:hover { color: var(--accent-strong); text-decoration: underline; }
     white-space: nowrap;
     min-width: 0; overflow: hidden; text-overflow: ellipsis;
   }
+  .app-head .head-right .hub-up-row { display: flex; flex-direction: column; gap: 8px; }
+  .app-head .head-right .hub-up-pop { position: static; width: auto; box-shadow: none; }
   /* The reload chip's own word would sit beside its data-label: one label. */
   .app-head .head-right .head-btn.reload-chip .reload-chip-label { display: none; }
   .app-head .head-right .head-btn.reload-chip svg { width: 16px; height: 16px; }

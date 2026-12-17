@@ -244,8 +244,6 @@ export const api = {
   // ── VPS ────────────────────────────────────────────────────────────────────
   getHubRelease: () =>
     send<HubRelease | null>('GET', '/api/hub-release'),
-  updateHub: () =>
-    send<OkResponse>('POST', '/api/hub-release'),
   getLocalMachine: () =>
     send<LocalMachineInfo>('GET', '/api/local-machine'),
   createVps: (data: CreateVpsBody) =>

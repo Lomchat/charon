@@ -14,13 +14,17 @@ import { sshExec, shQuote } from '@/lib/server/hub/sshExec';
 // local by its `transport`, never by its address: another hub's account or a
 // container can answer on the same IP without being this user on this disk.
 
+export function inContainer(): boolean {
+  return fs.existsSync('/.dockerenv') || fs.existsSync('/run/.containerenv');
+}
+
 /** Why this hub cannot offer its own computer, or null when it can. */
 export function localUnavailableReason(): string | null {
   const forced = (process.env.CHARON_LOCAL_MACHINE ?? '').trim().toLowerCase();
   if (['0', 'false', 'no', 'off'].includes(forced)) return 'turned off on this hub (CHARON_LOCAL_MACHINE)';
   if (['1', 'true', 'yes', 'on'].includes(forced)) return null;
   // A container is thrown away with everything an agent would put in it.
-  if (fs.existsSync('/.dockerenv') || fs.existsSync('/run/.containerenv')) return 'this hub runs in a container';
+  if (inContainer()) return 'this hub runs in a container';
   if (process.platform !== 'linux' && process.platform !== 'darwin') return `${process.platform} needs WSL2`;
   // A service sandbox (systemd ProtectHome=read-only): a local shell would live
   // in it too, and could neither install nor update the agent. SSH leaves it.

@@ -351,7 +351,6 @@ async function serve() {
   process.env.NODE_ENV = 'production';
   process.env.DATABASE_URL ??= DB;
   process.env.CHARON_LAUNCHER = LAUNCHER;
-  process.env.CHARON_VERSION = VERSION;
   process.chdir(APP);
   if (manager() !== 'systemd') {
     // Nobody rotates this one for us.

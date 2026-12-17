@@ -53,7 +53,7 @@ import { applyFileIcons } from './fileIconStyle';
 import SessionContextMenu from './SessionContextMenu';
 import ProviderAccountMenu from './ProviderAccountMenu';
 import { useAccountList } from './accountsStore';
-import HubUpdateNotice from './HubUpdateNotice';
+import { HubBrand, HubUpdateBadge, HubUpdateRow, useHubRelease } from './HubUpdate';
 import AccountsBanner, { accountsNeedAttention } from './AccountsBanner';
 const AccountsModal = dynamic(() => import('./AccountsModal'), { ssr: false });
 const AccountLoginModal = dynamic(() => import('./AccountLoginModal'), { ssr: false });
@@ -94,7 +94,6 @@ import {
   IconAlarm, IconArrowClockwise, IconBarChart, IconBellFill, IconBellSlash, IconGear, IconSearch,
   IconServers, IconVolumeMute, IconVolumeUp, IconTelegram, IconPeople,
   IconMenu, IconPanelRight, IconRobot, IconThreeDotsVertical,
-  BrandLogo,
 } from './icons';
 import { SHOW_TOOLS_STORAGE_KEY } from './chatVisibility';
 import { canResumeSession, canSleepSession } from './sessionBulkActions';
@@ -541,6 +540,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
   // buttons. Left drawer = sessions. Account usage is not in it — on a phone
   // it is the rings beside the session title (`UsageRings`).
   const [menuOpen, setMenuOpen] = useState(false);
+  const hubRelease = useHubRelease();
   const closeDrawers = useCallback(() => { setNavOpen(false); setToolsOpen(false); setMenuOpen(false); }, []);
   // A file opened from the tools drawer (≤1100px) lands ON the file: the
   // drawer closes by itself, whichever panel or link opened it.
@@ -2134,8 +2134,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
         >
           <IconMenu />
         </button>
-        <BrandLogo className="brand-logo" />
-        <h1>CHARON</h1>
+        <HubBrand release={hubRelease} />
         {/* The desk: the same sessions, the same engines, read as a game
             board. It is a PLACE, not a panel — it has its own route
             and its own tab, so it renders on its own while you keep reading a
@@ -2176,6 +2175,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
           onOpen={openFromNav}
         />
         <div className="head-right">
+          {hubRelease && <HubUpdateRow release={hubRelease} />}
           {/* Mobile only (CSS ≤820px): head-right becomes the right menu
               drawer; the toggle that opens it lives OUTSIDE head-right (below)
               so it stays visible. Desktop: the buttons flow inline. */}
@@ -2305,15 +2305,13 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
         >
           <IconThreeDotsVertical />
           {hasNewModels ? <span className="model-notice-dot" aria-hidden="true" /> : <ResetNoticeDot enabled={backends} />}
+          {hubRelease && <HubUpdateBadge />}
         </button>
         </div>
       </header>
       <Sidebar
-        noticeSlot={(<>
-          <HubUpdateNotice />
-          <AccountsBanner data={accountsState.data} loaded={accountsState.loaded} enabled={backends} hasVps={vpsList.length > 0}
-            onLogin={(provider, accountId) => setHubLogin({ provider, accountId })} />
-        </>)}
+        noticeSlot={<AccountsBanner data={accountsState.data} loaded={accountsState.loaded} enabled={backends} hasVps={vpsList.length > 0}
+          onLogin={(provider, accountId) => setHubLogin({ provider, accountId })} />}
         toolbarSlot={(
           <SidebarPathFilter
             groups={knownFilterGroups}

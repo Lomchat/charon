@@ -94,12 +94,16 @@ export type CodexModelsResponse = {
 
 // ── VPS ──────────────────────────────────────────────────────────────────────
 
-/** GET /api/hub-release: a hub set up by the installer (hubRelease.ts). */
+/** GET /api/hub-release: a release newer than this hub (hubRelease.ts). */
 export type HubRelease = {
+  /** What runs now. */
   version: string;
-  /** A newer release, or null. */
-  latest: string | null;
-  updating: boolean;
+  latest: string;
+  notesUrl: string;
+  /** What the owner types to install it, for this hub's kind of install. */
+  command: string;
+  /** The command leaves the old hub running. */
+  thenRestart: boolean;
 };
 
 /** GET /api/local-machine: the hub's own computer as a machine (§14.139). */

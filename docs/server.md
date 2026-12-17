@@ -21,6 +21,9 @@ As a service: [charon.service.example](./charon.service.example).
 **Update:** stop the hub, `git pull && npm ci && npm run build`, start it.
 Sessions keep running meanwhile.
 
+Whatever the install, Charon asks GitHub once an hour for a newer release: an
+arrow on the logo then gives the command. It never updates itself.
+
 ## With Docker
 
 ```bash
@@ -29,6 +32,8 @@ cp .env.example .env                                # filled as above
 install -m 600 ~/.ssh/id_ed25519 docker/ssh/        # the key to your servers, no passphrase
 docker compose up -d --build                        # http://127.0.0.1:10556
 ```
+
+**Update:** `git pull && docker compose up -d --build`.
 
 The database is in `./data`. `HOST` from `.env` is ignored: the `ports:` line of
 `docker-compose.yml` decides who can reach it. A key with an unusual name goes
