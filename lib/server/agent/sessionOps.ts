@@ -48,6 +48,7 @@ import {
 } from '@/lib/terminalClaudeError';
 import { classifySessionError, interruptedSessionError, type SessionErrorPayload } from '@/lib/sessionError';
 import { isRenderedRow } from '@/lib/transcriptRows';
+import { isChosenModelNotice } from '@/lib/providerNotice';
 import { pickVpsRuntimeFields } from '@/lib/vpsRuntimeFields';
 import { normalizeResetAtMs, resolveResetAtMs } from '@/lib/rateLimitReset';
 import { purgeSessionBlobs } from '@/lib/server/hub/attachments';
@@ -2822,7 +2823,7 @@ export class SessionStream {
       case 'provider_notice': {
         if (this._replayAlreadyPersisted(ev)) break;
         const summary = typeof ev.summary === 'string' ? ev.summary.trim().slice(0, 500) : '';
-        if (!summary) break;
+        if (!summary || isChosenModelNotice(summary, this.model)) break;
         if (!this.providerNotices) {
           this.providerNotices = new Set();
           try {

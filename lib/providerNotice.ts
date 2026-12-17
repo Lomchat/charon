@@ -15,6 +15,14 @@ export function providerNoticeContent(ev: Record<string, unknown>): string {
   return JSON.stringify(notice);
 }
 
+/** Codex questions a resume on another model than the one the thread was
+ *  recorded with. When that model is the one picked in Charon, it only repeats
+ *  the user's own choice; any other model (a config.toml default) is news. */
+export function isChosenModelNotice(summary: string, model: string | null): boolean {
+  const resumed = /^This session was recorded with model `[^`]+` but is resuming with `([^`]+)`/.exec(summary)?.[1];
+  return !!resumed && resumed === model;
+}
+
 export function parseProviderNotice(content: string): ProviderNotice | null {
   try {
     const v = JSON.parse(content) as ProviderNotice;
