@@ -21,6 +21,7 @@
 // hub without the feature.
 
 import type { HeldInputState } from '@/lib/heldInputs';
+import { applyPreview } from '@/lib/assistantPreview';
 import type { WaitingInput } from '@/lib/server/hub/types';
 import type { RuntimeVersions } from '@/lib/runtimeUpdate';
 import type { LiveActivity } from '@/lib/liveActivity';

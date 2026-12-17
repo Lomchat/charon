@@ -47,7 +47,7 @@ const API_TOKEN_ROUTES: ReadonlyArray<readonly [method: string, path: RegExp]> =
   ['POST', /^\/api\/sessions$/],
   ['GET', new RegExp(`^/api/sessions/${ID}$`)],
   ['GET', new RegExp(`^/api/sessions/${ID}/endpoint$`)],
-  ['POST', new RegExp(`^/api/sessions/${ID}/(input|endpoint|effort|sleep|force-stop|archive|hidden)$`)],
+  ['POST', new RegExp(`^/api/sessions/${ID}/(input|ask|endpoint|effort|sleep|force-stop|archive|hidden)$`)],
   ['GET', /^\/api\/accounts$/],
   ['GET', /^\/api\/custom-endpoints$/],
   ['GET', /^\/api\/(claude|codex|antigravity|cursor)\/models$/],

@@ -2202,3 +2202,12 @@ export type SessionTranscriptSearchResponse = {
   cap: number;
   mode: 'phrase' | 'words' | 'none';
 };
+
+// ── POST /api/sessions/[id]/ask (automation API, docs/api.md) ──────────────
+export type AskRequest = { content: string; clientMessageId?: string };
+/** The Server-Sent Events of an ask (`event:` name = `type`). */
+export type AskEvent =
+  | { type: 'accepted'; clientMessageId: string; rowId: number | null }
+  | { type: 'text'; delta: string }
+  | { type: 'reset'; text: string }
+  | { type: 'done'; status: 'completed' | 'interrupted' | 'error' | 'ended' | 'timeout'; text: string; final: string };
