@@ -1,7 +1,10 @@
 'use client';
 import { useState } from 'react';
 import { api } from '@/lib/api';
-import { AUTO_SLEEP_HOURS, autoSleepHours, autoSleepLabel, isDozing } from '@/lib/autoSleep';
+import {
+  AUTO_SLEEP_HOURS, SUB_DELETE_HOURS, SUB_SLEEP_HOURS, autoSleepHours, autoSleepLabel, isDozing,
+  isRetiredSubSession, subDeleteHours, subSleepHours,
+} from '@/lib/autoSleep';
 import { useSessionList } from './sync/summaryStore';
 import { Segmented, SetCard, SetRow } from './SettingsKit';
 
@@ -26,12 +29,17 @@ async function wakeEach(ids: string[], onProgress: (done: number) => void): Prom
 
 /** Settings › General: auto-sleep of idle sessions (§14.137). `value` is the
  *  form's `sessions.auto_sleep_hours`, saved with the rest of the form; "Wake
- *  all" acts at once. */
-export default function AutoSleepSettings({ value, onChange }: {
+ *  all" acts at once. `subSleep`/`subDelete`: the
+ *  `sessions.sub_*_hours` of the same form. */
+export default function AutoSleepSettings({ value, onChange, subSleep, onSubSleep, subDelete, onSubDelete }: {
   value: string | undefined;
   onChange: (next: string) => void;
+  subSleep: string | undefined;
+  onSubSleep: (next: string) => void;
+  subDelete: string | undefined;
+  onSubDelete: (next: string) => void;
 }) {
-  const dozing = useSessionList().filter(isDozing);
+  const dozing = useSessionList().filter((s) => isDozing(s) && !isRetiredSubSession(s));
   const [waking, setWaking] = useState<{ done: number; total: number } | null>(null);
   const [failed, setFailed] = useState(0);
 
@@ -60,6 +68,20 @@ export default function AutoSleepSettings({ value, onChange }: {
         <button type="button" className="st-btn" onClick={() => void wakeAll()} disabled={!!waking || dozing.length === 0}>
           Wake all
         </button>
+      </SetRow>
+      <SetRow label="Hide sub-sessions after" hint="Finished, nothing from you · a message from the parent wakes them">
+        <Segmented label="Hide sub-sessions after" value={String(subSleepHours(subSleep))} onChange={onSubSleep}
+          options={SUB_SLEEP_HOURS.map((h) => ({
+            id: String(h), label: autoSleepLabel(h),
+            title: h === 0 ? 'Like any other session' : `Asleep, behind the moon, after ${autoSleepLabel(h)} idle`,
+          }))} />
+      </SetRow>
+      <SetRow label="Delete them after">
+        <Segmented label="Delete sub-sessions after" value={String(subDeleteHours(subDelete))} onChange={onSubDelete}
+          options={SUB_DELETE_HOURS.map((h) => ({
+            id: String(h), label: autoSleepLabel(h),
+            title: h === 0 ? 'Never delete a finished sub-session' : `Deleted after ${autoSleepLabel(h)} idle`,
+          }))} />
       </SetRow>
     </SetCard>
   );

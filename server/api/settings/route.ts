@@ -13,7 +13,7 @@ import { isFileIconStyle } from '@/app/fileIconStyle';
 import { NOTIFICATION_SOUND_KEYS, isNotificationSoundId } from '@/lib/notificationSounds';
 import { SETTINGS_WRITE_ALLOWLIST } from '@/lib/server/hub/settingsKeys';
 import { isServiceTierId } from '@/lib/providerConfigFlags';
-import { AUTO_SLEEP_SETTING, isAutoSleepHours } from '@/lib/autoSleep';
+import { AUTO_SLEEP_SETTING, SUB_DELETE_SETTING, SUB_SLEEP_SETTING, isAutoSleepHours, isSubDeleteHours, isSubSleepHours } from '@/lib/autoSleep';
 
 
 // Secrets are never returned in full to the browser. Two display shapes:
@@ -136,6 +136,10 @@ export async function POST(req: Request) {
       continue;
     }
     if (k === AUTO_SLEEP_SETTING && !isAutoSleepHours(val)) {
+      rejected.push(k);
+      continue;
+    }
+    if ((k === SUB_SLEEP_SETTING && !isSubSleepHours(val)) || (k === SUB_DELETE_SETTING && !isSubDeleteHours(val))) {
       rejected.push(k);
       continue;
     }

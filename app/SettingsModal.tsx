@@ -412,7 +412,11 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                       </SetRow>
                     </SetCard>
                     <AutoSleepSettings value={s['sessions.auto_sleep_hours']}
-                      onChange={(v) => set('sessions.auto_sleep_hours', v)} />
+                      onChange={(v) => set('sessions.auto_sleep_hours', v)}
+                      subSleep={s['sessions.sub_sleep_hours']}
+                      onSubSleep={(v) => set('sessions.sub_sleep_hours', v)}
+                      subDelete={s['sessions.sub_delete_hours']}
+                      onSubDelete={(v) => set('sessions.sub_delete_hours', v)} />
                     <SetCard title="Connection">
                       <SetRow label="SSH key" hint="Path on the hub server">
                         <input className="st-input st-mono" aria-label="SSH key path" value={s['ssh.private_key_path'] ?? ''}

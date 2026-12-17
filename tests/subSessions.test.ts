@@ -7,7 +7,12 @@ import { eq } from 'drizzle-orm';
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/server/seed', () => ({ seedInitialData: () => {} }));
 vi.mock('@/lib/server/hub/webPush', () => ({ sendPushToAll: vi.fn(async () => {}) }));
+const agent = vi.hoisted(() => ({ busy: new Set<string>(), hello: { sub_wake: true } as { sub_wake?: boolean } }));
 vi.mock('@/lib/server/agent/AgentClientPool', () => ({
+  listAgentClients: () => [{
+    status: 'connected', vps: { id: 'subvps' }, hello: agent.hello,
+    call: async (_m: string, p: { session_id: string }) => (agent.busy.has(p.session_id) ? { busy: true } : { ok: true }),
+  }],
   getAgentClientForVpsId: () => ({
     setAfterSeq: () => {}, subscribe: () => {}, unsubscribe: () => {}, resubscribe: () => {},
     call: vi.fn(async () => ({ ok: true })), status: 'connected',
@@ -130,6 +135,80 @@ describe('kill_sub_session', () => {
     });
     expect(order).toEqual(['grandkid', 'late', 'kid']);
     expect(db.select().from(schema.agentSessions).all()).toEqual([]);
+  });
+});
+
+describe('finished sub-sessions (§14.137)', () => {
+  it('deletes the idle ones, children first; never one at work, in use, paused or written in', async () => {
+    const { sweepFinishedSubSessions } = await import('@/lib/server/hub/autoSleep');
+    const now = Date.now();
+    const old = Math.floor(now / 1000) - 25 * 3600;
+    const kid = (id: string, extra: Record<string, unknown> = {}) =>
+      insert(id, { parentSessionId: 'root', createdAt: old, ...extra });
+    insert('root', { createdAt: old - 10 });
+    kid('done');
+    kid('done-grandchild', { parentSessionId: 'done', createdAt: old + 5 });
+    kid('dozing', { status: 'sleeping', autoSleptAt: now - 1000 });
+    const kept = ['root', 'recent', 'viewed', 'paused', 'exempt', 'archived', 'working', 'raced', 'mine', 'waiting', 'waiting-child'];
+    kid('recent', { createdAt: Math.floor(now / 1000) - 3600 });
+    kid('viewed', { lastViewedMs: now - 60_000 });
+    kid('paused', { status: 'sleeping' });
+    kid('exempt', { autoSleepExempt: 1 });
+    kid('archived', { archived: 1 });
+    kid('working', { status: 'thinking' });
+    kid('raced');
+    kid('mine');
+    kid('waiting');
+    kid('waiting-child', { parentSessionId: 'waiting', status: 'thinking', createdAt: old + 5 });
+    db.insert(schema.sessionMessages).values({ sessionId: 'mine', role: 'user', content: 'hi', createdAt: old, tsMs: old * 1000 }).run();
+    agent.busy.add('raced');
+
+    const ids = () => db.select().from(schema.agentSessions).all().map((r: any) => r.id).sort();
+    const { setSetting } = await import('@/lib/server/hub/settings');
+    setSetting('sessions.sub_delete_hours', '0');
+    expect(await sweepFinishedSubSessions(now)).toEqual([]);
+    setSetting('sessions.sub_delete_hours', '24');
+    expect((await sweepFinishedSubSessions(now)).length).toBe(3);
+    expect(ids()).toEqual([...kept].sort());
+  });
+
+  it('sleep after an hour out of sight, only where a message from the parent wakes them', async () => {
+    const { sweepAutoSleep } = await import('@/lib/server/hub/autoSleep');
+    const { isPausedSession } = await import('@/app/pausedCleanup');
+    const now = Date.now();
+    const old = Math.floor(now / 1000) - 2 * 3600;
+    insert('root', { createdAt: old });
+    insert('idle', { parentSessionId: 'root', createdAt: old });
+    insert('fresh', { parentSessionId: 'root', createdAt: old + 3600 + 60 });
+    insert('mine', { parentSessionId: 'root', createdAt: old });
+    db.insert(schema.sessionMessages).values({ sessionId: 'mine', role: 'user', content: 'hi', createdAt: old, tsMs: old * 1000 }).run();
+
+    agent.hello.sub_wake = undefined;
+    expect(await sweepAutoSleep(now)).toEqual([]);
+    agent.hello.sub_wake = true;
+    expect(await sweepAutoSleep(now)).toEqual(['idle']);
+
+    const dozing = { status: 'sleeping', liveStatus: 'sleeping', autoSleptAt: now } as const;
+    expect(isPausedSession({ ...dozing, parentSessionId: 'root', firstUserMessage: null })).toBe(true);
+    expect(isPausedSession({ ...dozing, parentSessionId: 'root', firstUserMessage: 'hi' })).toBe(false);
+    expect(isPausedSession({ ...dozing, parentSessionId: null })).toBe(false);
+  });
+
+  it('a parent\'s message wakes its own sub-session, never one paused by hand or a stranger\'s', async () => {
+    const ops = await import('@/lib/server/agent/sessionOps');
+    const resume = vi.spyOn(ops, 'resumeSession').mockResolvedValue(undefined as any);
+    insert('root');
+    insert('other');
+    insert('kid', { parentSessionId: 'root', status: 'sleeping', autoSleptAt: 1 });
+    insert('grandkid', { parentSessionId: 'kid', status: 'sleeping', autoSleptAt: 1 });
+    insert('paused', { parentSessionId: 'root', status: 'sleeping' });
+    await sub.wakeForParentMessage('root', 'paused');
+    await sub.wakeForParentMessage('other', 'kid');
+    expect(resume).not.toHaveBeenCalled();
+    await sub.wakeForParentMessage('root', 'kid');
+    await sub.wakeForParentMessage('root', 'grandkid');
+    expect(resume.mock.calls.map((c) => c[0])).toEqual(['kid', 'grandkid']);
+    resume.mockRestore();
   });
 });
 

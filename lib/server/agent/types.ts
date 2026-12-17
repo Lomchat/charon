@@ -93,6 +93,8 @@ export type AgentHelloResult = {
   cursor_available?: boolean;
   // Hub-owned accounts (§14.115): the agent takes `accounts_set` (>= 0.120.0).
   global_accounts?: boolean;
+  // A parent's message wakes its own sub-session asleep (agent >= 0.182.0, §14.137).
+  sub_wake?: boolean;
   cursor_error?: string | null;
   cursor_sdk_version?: string | null;
   // Antigravity: the managed `agy` binary (same no-null-clobber contract).
@@ -461,7 +463,8 @@ export type AgentEvent = (
     }
   // TRANSIENT (agent >= 0.144.0): a peer answer waits for this SLEEPING
   // session, which ended its turn to wait for it: the hub wakes it (§14.93).
-  | { event: 'peer_wake'; session_id: string; message_id?: string }
+  // With `target_session_id`: this session wrote to its own sub-session asleep.
+  | { event: 'peer_wake'; session_id: string; message_id?: string; target_session_id?: string }
   // TRANSIENT (never logged): the parent's agent asks the hub to create a
   // sub-session (charon_peer `start_sub_session`). Hub-internal, never persisted.
   | {

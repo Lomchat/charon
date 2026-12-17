@@ -27,6 +27,8 @@ export const SETTINGS_WRITE_ALLOWLIST = [
   'app.file_icons',
   // Auto-sleep after N hours idle (lib/autoSleep.ts), validated below.
   'sessions.auto_sleep_hours',
+  'sessions.sub_sleep_hours',
+  'sessions.sub_delete_hours',
   // In-app notification sounds (lib/notificationSounds.ts), validated below.
   ...Object.values(NOTIFICATION_SOUND_KEYS),
   // Hub-wide backend switches + per-provider defaults, DERIVED from the

@@ -13,10 +13,11 @@ import {
   PROVIDERS, asSessionProvider, isSessionMode, providerBackendState, sessionModes,
 } from '@/lib/sessionCapabilities';
 import { getAgentClientForVpsId } from '@/lib/server/agent/AgentClientPool';
+import { noteSessionViewed, settleAutoSleep } from './autoSleepState';
 import { isBackendEnabled } from './settings';
 
 export const MAX_SUBSESSION_DEPTH = 3;
-export const MAX_LIVE_SUBSESSIONS = 10;
+export const MAX_LIVE_SUBSESSIONS = 15;
 /** Child statuses that still count against the parent's budget. */
 export const LIVE_CHILD_STATUSES = ['starting', 'active', 'thinking', 'background', 'failed'] as const;
 
@@ -112,7 +113,7 @@ export function spawnLimitError(parentId: string): string | null {
     return `sub-session depth limit reached (max ${MAX_SUBSESSION_DEPTH} levels)`;
   }
   if (liveChildCount(parentId) + (pending.get(parentId) ?? 0) >= MAX_LIVE_SUBSESSIONS) {
-    return `too many live sub-sessions for this session (max ${MAX_LIVE_SUBSESSIONS})`;
+    return `too many live sub-sessions for this session (max ${MAX_LIVE_SUBSESSIONS}): delete the finished ones with kill_sub_session first`;
   }
   return null;
 }
@@ -301,6 +302,19 @@ export async function wakeForPeerAnswer(sessionId: string): Promise<void> {
   } finally {
     waking.delete(sessionId);
   }
+}
+
+/** A parent wrote to its own sub-session asleep: resume it, the daemon then
+ *  delivers (§14.137). Only one the HUB put to sleep: a pause by hand holds. */
+export async function wakeForParentMessage(parentId: string, childId: string): Promise<void> {
+  const parentOf = (id: string) => db.select({ p: agentSessions.parentSessionId }).from(agentSessions)
+    .where(eq(agentSessions.id, id)).get()?.p;
+  let up = parentOf(childId);
+  for (let hops = 0; up && up !== parentId && hops < MAX_ANCESTOR_WALK; hops++) up = parentOf(up);
+  if (up !== parentId || !(await settleAutoSleep(childId))) return;
+  // Its idle clock restarts: the next sweep must not beat the message.
+  noteSessionViewed(childId, true);
+  await wakeForPeerAnswer(childId);
 }
 
 /** `rootId` and every descendant, deepest first (a child goes before its

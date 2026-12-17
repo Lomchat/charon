@@ -103,6 +103,10 @@ const DEFAULTS = {
   // Hours of silence before the hub puts a session to sleep, '0' = off
   // (lib/autoSleep.ts, §14.137). One of AUTO_SLEEP_HOURS.
   'sessions.auto_sleep_hours': '48',
+  // Hours of silence before a finished sub-session sleeps out of sight, then
+  // is deleted; '0' = off (§14.137). SUB_SLEEP_HOURS / SUB_DELETE_HOURS.
+  'sessions.sub_sleep_hours': '1',
+  'sessions.sub_delete_hours': '24',
   // How file icons are drawn hub-wide: 'colored' | 'mono' | 'classic'.
   'app.file_icons': 'colored',
   // The in-app notification sounds, ids from lib/notificationSounds.ts.

@@ -22,7 +22,7 @@ import {
 import type { PermissionMode } from '@/lib/server/hub/types';
 import type { WorkerEvent, WorkerStatus, AccountUsage, WaitingInput } from '@/lib/server/hub/types';
 import { getAgentClientForVpsId } from './AgentClientPool';
-import { deleteSubtree, handlePeerKillRequest, handlePeerSpawnRequest, wakeForPeerAnswer } from '@/lib/server/hub/subSessions';
+import { deleteSubtree, handlePeerKillRequest, handlePeerSpawnRequest, wakeForParentMessage, wakeForPeerAnswer } from '@/lib/server/hub/subSessions';
 import { peerPendingFromWire } from '@/lib/peerPending';
 import type { AgentSessionInfo } from './types';
 import { sendPushToAll } from '@/lib/server/hub/webPush';
@@ -2943,7 +2943,12 @@ export class SessionStream {
       case 'peer_wake': {
         // Hub-internal and transient: an answer awaits this sleeping session,
         // which ended its turn to wait for it (§14.93). A replay never wakes.
-        if (!this.isReplaying) void wakeForPeerAnswer(this.id);
+        if (this.isReplaying) break;
+        if (ev.target_session_id) {
+          void wakeForParentMessage(this.id, ev.target_session_id).catch((e) => {
+            console.warn(`[sub-sessions] wake failed: ${(e as Error)?.message ?? e}`);
+          });
+        } else void wakeForPeerAnswer(this.id);
         break;
       }
       case 'peer_message_status': {
