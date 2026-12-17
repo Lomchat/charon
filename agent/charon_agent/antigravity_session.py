@@ -34,6 +34,7 @@ from typing import Any, Callable, Optional
 
 from .acp_client import AcpClient, AcpError
 from . import antigravity_runtime as rt
+from . import antigravity_usage
 
 # Charon's freedom ladder → agy's session mode + who answers its tool gates.
 # agy's own modes are `default` (asks before edits and commands), `accept-edits`
@@ -425,6 +426,7 @@ class AntigravitySession:
         self._launches: list[dict[str, Any]] = []
         self._child_watch: Optional[asyncio.Task] = None
         self._turn_step_start = -1
+        self._turn_request_start: Optional[int] = None
         self._compacting = False
 
     # ── plumbing ────────────────────────────────────────────────────────────
@@ -778,6 +780,7 @@ class AntigravitySession:
     def _open_turn(self, *, peer_request_id: Optional[str] = None, unprompted: bool = False) -> None:
         # Where this turn's steps start in the session log (`_turn_failure`).
         self._turn_step_start = self._last_step_index()
+        self._turn_request_start = antigravity_usage.last_request(self._conversation_db())
         self._cancel_quiet()
         self._turn_open = True
         self._unprompted = unprompted
@@ -826,7 +829,7 @@ class AntigravitySession:
         result = result if isinstance(result, dict) else {}
         usage = result.get("usage") if isinstance(result.get("usage"), dict) else None
         if usage:
-            self._emit_usage(usage)
+            await self._emit_usage(usage)
         reason = str(result.get("stopReason") or "end_turn")
         if reason == "cancelled":
             self._end_turn(subtype="cancelled")
@@ -885,7 +888,7 @@ class AntigravitySession:
             return None
         return _classify_failure(text, reason)
 
-    def _emit_usage(self, usage: dict[str, Any]) -> None:
+    async def _emit_usage(self, usage: dict[str, Any]) -> None:
         def num(key: str) -> int:
             v = usage.get(key)
             return int(v) if isinstance(v, (int, float)) else 0
@@ -900,6 +903,11 @@ class AntigravitySession:
         }
         if self._turn_started_at:
             payload["duration_ms"] = int((time.monotonic() - self._turn_started_at) * 1000)
+        turn_cache = await asyncio.to_thread(
+            antigravity_usage.turn_cache, self._conversation_db(), self._turn_request_start,
+            reported_input=payload["input_tokens"], reported_read=payload["cache_read_tokens"])
+        if turn_cache:
+            payload["turn_cache"] = turn_cache
         self._emit("usage", **payload)
 
     def _end_turn(self, *, subtype: Optional[str] = None, stop_reason: Optional[str] = None) -> None:

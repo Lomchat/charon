@@ -520,9 +520,19 @@ export const PROVIDERS: Readonly<Record<SessionProvider, ProviderDescriptor>> = 
     usageDashboardUrl: null,
     // A Google AI subscription: quota, never money; agy reports no cost.
     turnCost: 'none',
-    // Cache read/write counters arrive per turn, but no TTL and no per-request
-    // ledger the indicator could trust.
-    promptCache: null,
+    // Counted per request from agy's own log (antigravity_usage.py); no
+    // countdown for its Claude/GPT-OSS models. Google promises no TTL ("up to 24 h",
+    // best effort): 1 h is what real pauses survived, hence "≈". Gemini 4
+    // reads 0.05×; writes free until 2027-01-12, then 1.25×.
+    promptCache: {
+      ttlS: 3600, defaultTtlS: 3600, approx: true, inputExcludesCache: true,
+      multipliers: (model) => (/^claude/.test(model ?? '')
+        ? { read: claudeCacheReadMultiplier(model), write: 1.25 }
+        : {
+          read: /^gemini-(4|pro)/.test(model ?? '') ? 0.05 : 0.1,
+          write: Date.now() >= Date.UTC(2027, 0, 12) ? 1.25 : 1,
+        }),
+    },
     // `thought_level`, a fixed vocabulary each model offers a subset of
     // (`session_info.model_efforts` narrows the picker).
     efforts: ANTIGRAVITY_EFFORTS,

@@ -6,6 +6,7 @@ finished while agy still works (a second `stop`, and inputs read twice).
 """
 import asyncio
 import os
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -13,6 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from charon_agent import antigravity_runtime as rt
+from charon_agent import antigravity_usage
 from charon_agent.antigravity_session import AntigravitySession, _classify_failure
 
 FAKE = os.path.join(os.path.dirname(__file__), 'fixtures', 'fake_agy.py')
@@ -97,6 +99,46 @@ class AntigravityFailureTest(unittest.TestCase):
         self.assertEqual((kind, reset), ('rate_limit', 1893456000))
         self.assertEqual(_classify_failure('Error 503, Message: overloaded, Status: UNAVAILABLE', 'end_turn')[:2],
                          ('turn_failed', 'overloaded'))
+
+
+class AntigravityTurnCacheTest(unittest.TestCase):
+    """agy's log format is undocumented: a turn counting another turn's requests,
+    or a field that moved, would show a wrong cache state with confidence."""
+
+    @staticmethod
+    def row(uncached, read, output, model=b'gemini-4-neon'):
+        def varint(n):
+            out = b''
+            while n > 0x7F:
+                out, n = out + bytes([n & 0x7F | 0x80]), n >> 7
+            return out + bytes([n])
+
+        def blob(field, data):
+            return varint(field << 3 | 2) + varint(len(data)) + data
+        usage = b''.join(varint(f << 3) + varint(v) for f, v in ((2, uncached), (3, output), (5, read)))
+        return blob(1, blob(4, usage) + blob(19, model)) + blob(4, b'run')
+
+    def test_counts_only_this_turn_and_refuses_what_does_not_add_up(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'c.db'
+            self.assertEqual(antigravity_usage.last_request(path), -1)
+            db = sqlite3.connect(path)
+            db.execute('CREATE TABLE gen_metadata (idx integer, data blob)')
+            rows = [self.row(90_000, 0, 5), self.row(120_000, 0, 10), self.row(2_000, 119_000, 20)]
+            db.executemany('INSERT INTO gen_metadata VALUES (?, ?)', list(enumerate(rows)))
+            db.commit()
+            self.assertEqual(antigravity_usage.last_request(path), 2)
+            tc = antigravity_usage.turn_cache(path, 0, reported_input=122_000, reported_read=119_000)
+            self.assertEqual((tc['requests'], tc['hits'], tc['misses'], tc['miss_write_tokens']), (2, 1, 1, 120_000))
+            self.assertEqual((tc['read_tokens'], tc['write_tokens'], tc['last_prompt_tokens']), (119_000, 122_000, 121_000))
+            self.assertTrue(tc['last_request_at'])
+            # More than agy reported (a moved field, a wrong start), or no start: nothing.
+            self.assertIsNone(antigravity_usage.turn_cache(path, -1, reported_input=122_000, reported_read=119_000))
+            self.assertIsNone(antigravity_usage.turn_cache(path, None, reported_input=10**9, reported_read=10**9))
+            db.execute('INSERT INTO gen_metadata VALUES (3, ?)', (b'\x0f\x01garbage',))
+            db.commit()
+            db.close()
+            self.assertIsNone(antigravity_usage.turn_cache(path, 0, reported_input=10**9, reported_read=10**9))
 
 
 if __name__ == '__main__':

@@ -5722,8 +5722,11 @@ export class SessionStream {
           model: row.model ?? null, account: accountProfileId(row.providerConfig),
         };
       }
-      if (state) {
-        db.update(agentSessions).set({ promptCacheJson: JSON.stringify(state) })
+      // Counted, but with no request time: this model's cache lifetime is
+      // unknown (agy's Claude), and an earlier model's countdown is void.
+      const voided = !state && !!ev.turn_cache && !!previous;
+      if (state || voided) {
+        db.update(agentSessions).set({ promptCacheJson: state ? JSON.stringify(state) : null })
           .where(eq(agentSessions.id, this.id)).run();
         markSummaryDirty(this.id);
       }
