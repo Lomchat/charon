@@ -22,6 +22,9 @@ updates:
       # better-sqlite3 majors often need a Node bump — review manually.
       - dependency-name: better-sqlite3
         update-types: [version-update:semver-major]
+      # Follows the Node we run on (24), not the latest one.
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: github-actions
     directory: /

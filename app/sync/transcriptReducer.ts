@@ -231,16 +231,6 @@ export function reduceFlushFrame(messages: Msg[], buf: LiveBuffers,
   return { messages: applyFlushFrame(messages, buf, ev, ctx), buf: out.buf, effects: out.effects };
 }
 
-/** A preview frame on the previewed text: `offset` 0 restarts it, a delta at
- *  its end extends it; one past a gap (a frame missed while reconnecting) is
- *  dropped — the block's `assistant_text` brings the whole text anyway. */
-export function applyPreview(preview: string, ev: { delta?: string; offset?: number; clear?: boolean }): string {
-  if (ev.clear === true) return '';
-  const delta = typeof ev.delta === 'string' ? ev.delta : '';
-  if (ev.offset === 0) return delta;
-  return ev.offset === preview.length && preview ? preview + delta : preview;
-}
-
 /** The live assistant bubble: `__streaming` after the history, or — after an
  *  `assistant_reopened` — row `m<streamingInto>` itself, its content followed
  *  by the buffer (no second bubble). Null when there is nothing to show (an

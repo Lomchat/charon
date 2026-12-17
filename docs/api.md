@@ -46,7 +46,7 @@ data: {"status":"completed","text":"TCP is a reliable…","final":"TCP is a reli
   (after an hour; the turn goes on).
 - A `: ping` comment every 15 s keeps proxies from closing a quiet stream.
 
-Claude's text arrives as it is written (word by word with agent ≥ 0.172.0,
+Claude's text arrives as it is written (word by word with agent ≥ 0.185.0,
 or message by message when **Settings → Claude → Live text** is off); Codex,
 Cursor and Antigravity stream as they always do. Thinking and tool calls are
 not sent.

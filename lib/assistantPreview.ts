@@ -1,4 +1,4 @@
-// The live text preview of a Claude block (`assistant_preview`, agent >= 0.172.0):
+// The live text preview of a Claude block (`assistant_preview`, agent >= 0.185.0):
 // how a frame lands on the previewed text. Shared by the browser's transcript
 // reducer and the hub's answer stream (`POST /api/sessions/[id]/ask`).
 // Browser-safe, no imports.

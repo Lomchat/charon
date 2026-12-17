@@ -3,7 +3,7 @@
 //
 // The hub publishes a turn's text as durable `assistant_text` deltas (every
 // provider), cut into bubbles by `assistant_flushed`, plus — Claude, agent
-// >= 0.172.0 — transient `assistant_preview` frames that the block's own
+// >= 0.185.0 — transient `assistant_preview` frames that the block's own
 // `assistant_text` later replaces, or that a `clear` takes back (a retried or
 // cut request). A script must not have to know any of that, so the fold keeps
 // the turn's text as the hub sees it (durable bubbles + the open preview) and
