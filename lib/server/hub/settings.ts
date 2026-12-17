@@ -289,6 +289,12 @@ const DEFAULTS = {
   // "these numbers are N minutes old" instead. Never authoritative — the next
   // successful poll overwrites it.
   'usage.snapshots': '',
+  // The public price list behind the Usage view (usage/service.ts): last read, ms.
+  'usage.prices_at': '',
+  'usage.hub_turns_done': '',
+  // Account ids (comma-separated) that own the requests whose transcript names
+  // no login; without one they show as "Other login".
+  'usage.unnamed_login': '',
   // Internal, written by accountProfiles only (stripped from the settings
   // GET): JSON `{ "<vps>:<provider>:default": accountKey }` — the last probed
   // login identity of each VPS's DEFAULT profile (extra profiles keep theirs

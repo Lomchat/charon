@@ -43,6 +43,7 @@ import { useCacheTick } from '@/app/PromptCacheMarks';
 import { useStableCallback } from '@/app/useStable';
 import PromptModal from '@/app/PromptModal';
 import ResetsModalHost from '@/app/ResetsModalHost';
+import UsageModalHost from '@/app/usage/UsageModalHost';
 import SessionContextMenu from '@/app/SessionContextMenu';
 import TabNotificationBadge from '@/app/TabNotificationBadge';
 import { writeWorkspacePanelTab } from '@/app/workspacePanelState';
@@ -1183,6 +1184,7 @@ export default function Desk({ vpsList, folders, vpsPaths = [], initialSummaries
       {help && <Help onClose={() => setHelp(false)} />}
       {/* The drawer's usage popover opens Charon's resets modal (§14.126). */}
       <ResetsModalHost />
+      <UsageModalHost onOpenSession={goTo} />
     </div>
     </FileLinkContext.Provider>
   );

@@ -168,6 +168,10 @@ METHODS = {
     # largest branches, files and extensions in one bounded walk - the
     # explorer's size line and its disk-usage map.
     "fs_usage",
+    # Token usage read from the CLIs' own transcripts (agent >= 0.183.0,
+    # usage_scan.py): one compact row per API request, counters only, in
+    # bounded steps the next call acknowledges - the hub's Usage view.
+    "usage_scan",
     # Source control for the hub's git panel (agent >= 0.24.0, git.py). Scoped
     # to the repo containing a path, not to a session - the hub polls
     # git_status while a session is on screen, so it rides the persistent pipe

@@ -8,6 +8,7 @@ import { autoConnectAgentsIfNeeded } from './agent/autoConnect';
 import { addFirstMachine } from './agent/firstMachine';
 import { startTelegramBot } from './hub/telegram';
 import { armSdkAutoUpdate } from './hub/sdkWatch';
+import { armUsageLedger } from './usage/service';
 import { encryptSecretsAtRest, seedSettingsFromEnv } from './hub/settings';
 import { reconcileTabs, seedTabsIfEmpty } from '@/lib/server/hub/tabs';
 import { validateConfigAtBoot } from './configCheck';
@@ -118,6 +119,8 @@ const STEPS: Step[] = [
   { name: 'routines', run: () => armRoutineScheduler() },
   // Auto-sleep (§14.137): idle sessions doze to free their processes.
   { name: 'autoSleep', run: () => armAutoSleep() },
+  // The usage ledger (§14.141): what every machine's transcripts gained.
+  { name: 'usageLedger', run: () => armUsageLedger() },
 ];
 
 const stepOk = new Set<string>();

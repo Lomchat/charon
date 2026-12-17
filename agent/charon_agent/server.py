@@ -34,6 +34,7 @@ from .fsnav import (
     fs_search as _fs_search,
 )
 from .fsusage import fs_usage as _fs_usage
+from .usage_scan import usage_scan as _usage_scan
 from .lsp import (
     lsp_status as _lsp_status,
     lsp_open as _lsp_open,
@@ -2553,7 +2554,7 @@ class Server:
         "lsp_status", "lsp_open", "lsp_close", "lsp_diagnostics", "lsp_request",
         "lsp_apply_edit", "lsp_stop",
         "fs_list", "fs_read", "fs_stat", "fs_write", "fs_mkdir", "fs_rename", "fs_symlink", "fs_delete",
-        "fs_search", "fs_search_cancel", "fs_usage",
+        "fs_search", "fs_search_cancel", "fs_usage", "usage_scan",
         "claude_memory", "claude_memory_forget", "claude_memory_search",
         "history_index", "history_preview",
         "history_edit_read", "history_edit_apply", "history_edit_finish",
@@ -2801,6 +2802,10 @@ class Server:
             return await asyncio.to_thread(
                 _fs_usage, str(params.get("root") or ""), str(params.get("path") or ""),
             )
+
+        if method == "usage_scan":
+            # One bounded step in a niced child process (usage_scan.py).
+            return await asyncio.to_thread(_usage_scan, params)
 
         if method == "fs_read":
             return await asyncio.to_thread(

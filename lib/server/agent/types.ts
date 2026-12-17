@@ -622,6 +622,9 @@ export type AgentMethodName =
   // Disk usage of one folder (agent >= 0.165.0, fsusage.py): total, largest
   // branches, files and extensions, one bounded walk. cf. CLAUDE.md §14.136.
   | 'fs_usage'
+  // Token usage read from the CLIs own transcripts (agent >= 0.183.0,
+  // usage_scan.py): counters only, in bounded acknowledged steps. §14.141
+  | 'usage_scan'
   // Source control for the hub's git panel (agent >= 0.24.0, git.py). Scoped
   // to the repo containing a cwd, NOT to a session. No ssh fallback exists on
   // purpose - duplicating the porcelain-v2 parser hub-side is the real cost,

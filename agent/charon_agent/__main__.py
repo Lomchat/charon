@@ -72,6 +72,8 @@ def main(argv: list[str] | None = None) -> int:
     # survives agent restarts. Spawned BY the agent, never by hand.
     p.add_argument("--usage-worker", action="store_true",
                    help="internal: walk disk-usage batches read from stdin (fsusage.py)")
+    p.add_argument("--usage-scan-worker", action="store_true",
+                   help="internal: one step of the token-usage scan (usage_scan.py)")
     p.add_argument("--runtime", metavar="GENERATION", default=None,
                    help="internal: run as the detached session runtime of a generation")
     p.add_argument("--shell-holder", metavar="SHELL_ID", default=None,
@@ -85,6 +87,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.usage_worker:
         from .fsusage import worker_main
         return worker_main()
+
+    if args.usage_scan_worker:
+        from .usage_scan import worker_main as scan_worker_main
+        return scan_worker_main()
 
     state_dir = _default_state_dir()
     socket_path = args.socket or _default_socket(state_dir)

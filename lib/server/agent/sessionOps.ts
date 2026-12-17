@@ -53,6 +53,7 @@ import { pickVpsRuntimeFields } from '@/lib/vpsRuntimeFields';
 import { normalizeResetAtMs, resolveResetAtMs } from '@/lib/rateLimitReset';
 import { purgeSessionBlobs } from '@/lib/server/hub/attachments';
 import { deleteSessionDetached } from '@/lib/server/hub/messagePurge';
+import { recordHubTurn, rememberUsageSession } from '@/lib/server/usage/store';
 import { noteSessionRuntime } from '@/lib/server/hub/sessionRuntimes';
 import { dropTabsForRef } from '@/lib/server/hub/tabs';
 import {
@@ -2766,7 +2767,17 @@ export class SessionStream {
             ...(ev.turn_cache ? { cache: ev.turn_cache } : {}),
           });
           // turn_usage rows count in the session totals too (legacy turns).
-          if (turnUsageRow !== false) this._scheduleTokenUsageBroadcast();
+          if (turnUsageRow !== false) {
+            this._scheduleTokenUsageBroadcast();
+            // The usage ledger (§14.141): the providers no transcript scan reads.
+            try {
+              recordHubTurn({ id: this.id, kind: this.kind, accountProfile: this.accountProfile, model: this.effectiveModel ?? this.model, cwd: this.cwd ?? '' },
+                turnUsageRow, this.currentEventTs ?? Date.now(), {
+                  inputTokens: ev.input_tokens, outputTokens: ev.output_tokens, cacheReadTokens: ev.cache_read_tokens,
+                  cacheWriteTokens: ev.cache_write_tokens, costUsd: ev.cost_usd,
+                });
+            } catch (e) { console.warn('[usage] turn not recorded:', e); }
+          }
           this._recordPromptCache(ev);
         }
         // Fan every frame to the focused SSE connection so ThinkingBar can
@@ -6983,6 +6994,8 @@ async function deleteOneSession(
   const announce = opts.announce ?? true;
   const [row] = db.select().from(agentSessions).where(eq(agentSessions.id, sessionId)).all();
   if (!row) return { deleted: false, tabsDropped: false };
+  // What it used outlives it, under its name (§14.141).
+  try { rememberUsageSession(sessionId); } catch (e) { console.warn('[usage] name not kept:', e); }
   emitGlobalSession({ type: 'status', sessionId, status: 'killed' } as GlobalSessionEvent);
   const stream = streams.get(sessionId);
   if (stream) {

@@ -19,6 +19,7 @@ import {
   codexConsumeReset, codexDevicePoll, codexDeviceStart, codexIdentity, codexRefresh, codexResetCredits, codexUsage,
   type ClaudeAuthorize, type CodexDevice,
 } from './oauth';
+import { recordAccountGauges, recordAccountReset } from '@/lib/server/usage/store';
 import { claudeClaimOutcome, claudeResets, codexClaimOutcome, codexResets, spendGrant } from './resets';
 
 /**
@@ -587,7 +588,9 @@ export function stampAccountUsage(row: Pick<AccountRow, 'id' | 'provider' | 'acc
 
 /** ONE frame per reading: every tab stores it under the account, never per VPS
  *  (a frame per VPS row re-rendered every tab N times per reading). */
-function fan(row: Pick<AccountRow, 'id' | 'provider' | 'accountKey'>, usage: AccountUsage): AccountUsage {
+function fan(row: AccountRow, usage: AccountUsage): AccountUsage {
+  // The gauge's history: which session filled the limit (§14.141).
+  try { recordAccountGauges(row, usage); } catch (e) { console.warn('[usage] gauge not recorded:', e); }
   const out = stampAccountUsage(row, usage);
   try { emitGlobalHubAccountUsage(out); } catch { /* best-effort */ }
   return out;
@@ -815,6 +818,9 @@ export function claimAccountReset(id: string, grantId: string): Promise<ResetCla
       verdict = { outcome: 'error', reason: (e instanceof Error ? e.message : String(e)).slice(0, 120) };
     }
     console.log(`[accounts] reset claim ${row.provider}:${id} grant=${grantId} → ${verdict.outcome}${verdict.reason ? ` (${verdict.reason})` : ''}`);
+    if (verdict.outcome === 'reset') {
+      try { recordAccountReset(row); } catch (e) { console.warn('[usage] reset not recorded:', e); }
+    }
     if (verdict.outcome === 'reset' && st.last?.resets) {
       st.last = { ...st.last, resets: spendGrant(st.last.resets, grantId, verdict.left) };
       fan(row, st.last);
