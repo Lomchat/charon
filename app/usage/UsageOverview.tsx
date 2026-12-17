@@ -19,8 +19,8 @@ const DIMS: Array<{ id: Dim; label: string }> = [
 ];
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** A number that runs to its new value. `live` = follow at once (a drag). */
-function Figure({ value, format, prefix, live }: { value: number; format: (v: number) => string; prefix: string; live: boolean }) {
+/** A number that runs to its new value. */
+function Figure({ value, format, prefix }: { value: number; format: (v: number) => string; prefix: string }) {
   const ref = useRef<HTMLElement>(null);
   const shown = useRef(0);
   useEffect(() => {
@@ -28,7 +28,7 @@ function Figure({ value, format, prefix, live }: { value: number; format: (v: nu
     if (!el) return;
     const from = shown.current;
     shown.current = value;
-    if (live || reducedMotion() || from === value) { el.textContent = prefix + format(value); return; }
+    if (reducedMotion() || from === value) { el.textContent = prefix + format(value); return; }
     const t0 = performance.now();
     let raf = 0;
     const tick = (t: number) => {
@@ -38,12 +38,12 @@ function Figure({ value, format, prefix, live }: { value: number; format: (v: nu
     };
     raf = requestAnimationFrame(tick);
     return () => { cancelAnimationFrame(raf); el.textContent = prefix + format(value); };
-  }, [value, format, prefix, live]);
+  }, [value, format, prefix]);
   return <strong ref={ref} />;
 }
 
-function Tiles({ d, filters, range, series, metric, live, onMetric }: {
-  d: UsageStats; filters: Filters; range: Range; series: Series; metric: Metric; live: boolean; onMetric: (m: Metric) => void;
+function Tiles({ d, filters, range, series, metric, onMetric }: {
+  d: UsageStats; filters: Filters; range: Range; series: Series; metric: Metric; onMetric: (m: Metric) => void;
 }) {
   const now = totalsOf(d, filters, range.from, range.to);
   const before = previousTotals(d, filters, range);
@@ -62,7 +62,7 @@ function Tiles({ d, filters, range, series, metric, live, onMetric }: {
               <path d={`M${line}L100 44L0 44Z`} fill="currentColor" opacity=".16" />
               <path d={`M${line}`} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
             </svg>
-            <Figure value={now[m.id]} format={m.format} prefix={m.id === 'cost' && now.approx && now.cost > 0 ? '≈ ' : ''} live={live} />
+            <Figure value={now[m.id]} format={m.format} prefix={m.id === 'cost' && now.approx && now.cost > 0 ? '≈ ' : ''} />
           </button>
         );
       })}
@@ -345,21 +345,26 @@ type Drag = {
   part: 'from' | 'to' | 'zone'; x: number;
   /** Pointer time minus the time of what it holds. */
   grip: number; from: number; to: number;
+  /** Where the zone is now; `to` = Infinity: up to now. */
+  zone: Extent | null;
 };
 
-function HistoryStrip({ d, filters, metric, range, width, onRange, onGrab }: {
-  d: UsageStats; filters: Filters; metric: Metric; range: Range; width: number;
-  onRange: (from: number, to: number) => void; onGrab: () => void;
+/** The zone moves here alone: the period follows once it is let go, so nothing
+ *  above changes under the pointer. */
+function HistoryStrip({ d, filters, metric, range, width, onRange }: {
+  d: UsageStats; filters: Filters; metric: Metric; range: Range; width: number; onRange: (from: number, to: number) => void;
 }) {
   const strip = useRef<HTMLDivElement>(null);
   const art = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [moved, setMoved] = useState<Extent | null>(null);
   /** The stretch a drag started on: it stays put under the pointer, and after
    *  it as long as it still frames the zone. */
   const [held, setHeld] = useState<Extent | null>(null);
   const [pan, setPan] = useState<-1 | 0 | 1>(0);
   const first = startOf(d); const now = nowOf(d);
+  const zone = moved ? { from: moved.from, to: Math.min(now, moved.to) } : range;
   const view = held && (dragging || (range.period === null && stripFits(d, held, range))) ? held : stripExtent(d, range);
   const length = view.to - view.from;
   const { t0, step, bars } = stripBars(d, filters, metric, view);
@@ -408,7 +413,8 @@ function HistoryStrip({ d, filters, metric, range, width, onRange, onGrab }: {
       from = Math.max(first, v.from, Math.min(now - span, v.to - span, from));
       to = from + span;
     }
-    onRange(from, to);
+    q.zone = { from, to: to >= now ? Infinity : to };
+    setMoved(q.zone);
     const moment = q.part === 'to' ? to : from;
     showTip(<TipHead label={q.part === 'zone' ? `${weekdayTime(from)} – ${to >= now ? 'now' : weekdayTime(to)}` : moment >= now ? 'now' : `${day(moment)} ${time(moment)}`}
       value={on ? `${one ? '' : `${nameOf(d, 'account', on.account)} · `}${RESET_TEXT[on.kind]}` : undefined} />, e, box.top);
@@ -431,7 +437,20 @@ function HistoryStrip({ d, filters, metric, range, width, onRange, onGrab }: {
     return () => clearInterval(timer);
   }, [pan]);
 
-  const drop = () => { drag.current = null; setDragging(false); setPan(0); hideTip(); };
+  const drop = (keep: boolean) => {
+    const end = drag.current?.zone;
+    drag.current = null;
+    setDragging(false); setMoved(null); setPan(0); hideTip();
+    if (keep && end && (end.from !== range.from || Math.min(now, end.to) !== range.to)) onRange(end.from, end.to);
+  };
+  // Escape lets go without moving anything, before the modal steps back.
+  const onEscape = useEffectEvent((e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); drop(false); } });
+  useEffect(() => {
+    if (!dragging) return;
+    const h = (e: KeyboardEvent) => onEscape(e);
+    window.addEventListener('keydown', h, true);
+    return () => window.removeEventListener('keydown', h, true);
+  }, [dragging]);
   return <>
     <div className={`us-strip${dragging ? ' dragging' : ''}`} ref={strip}
       onPointerDown={(e) => {
@@ -442,8 +461,7 @@ function HistoryStrip({ d, filters, metric, range, width, onRange, onGrab }: {
         const t = view.from + ((e.clientX - box.left) / box.width) * length;
         let { from, to } = range;
         if (!edge && !onZone) { const span = to - from; from = Math.max(first, Math.min(now - span, t - span / 2)); to = from + span; }
-        const q: Drag = { part: edge ?? 'zone', x: e.clientX, grip: t - (edge === 'to' ? to : from), from, to };
-        onGrab();
+        const q: Drag = { part: edge ?? 'zone', x: e.clientX, grip: t - (edge === 'to' ? to : from), from, to, zone: null };
         drag.current = q;
         setHeld(view);
         setDragging(true);
@@ -459,13 +477,13 @@ function HistoryStrip({ d, filters, metric, range, width, onRange, onGrab }: {
         setPan(e.clientX < box.left + PAN_PX ? -1 : e.clientX > box.right - PAN_PX ? 1 : 0);
         follow(q, e.clientX, view, e);
       }}
-      onPointerUp={drop} onPointerCancel={drop}>
+      onPointerUp={() => drop(true)} onPointerCancel={() => drop(false)}>
       <svg ref={art} viewBox={`0 0 ${length / step} 100`} preserveAspectRatio="none" aria-hidden="true">
         <path fill="currentColor" d={Array.from(bars, (v, i) => (v ? `M${((t0 - view.from) / step + i).toFixed(2)} 100V${(100 - Math.max(5, (Math.sqrt(v) / max) * 88)).toFixed(1)}h.8V100Z` : '')).join('')} />
       </svg>
       {/* Every reset while dragging: what the edges hold on to. At rest, as the chart. */}
       {resets.filter((r) => dragging || one || r.kind === 'you').map((r) => <b key={`${r.account}.${r.t}`} className={`us-tick ${r.kind}`} style={{ left: at(r.t) }} />)}
-      <div className="us-window" data-window="" style={{ left: at(range.from), width: `${((range.to - range.from) / length) * 100}%` }}>
+      <div className="us-window" data-window="" style={{ left: at(zone.from), width: `${((zone.to - zone.from) / length) * 100}%` }}>
         <i data-edge="from" /><i data-edge="to" />
       </div>
     </div>
@@ -477,13 +495,11 @@ function HistoryStrip({ d, filters, metric, range, width, onRange, onGrab }: {
 
 // ── The view ─────────────────────────────────────────────────────────────────
 
-export default function UsageOverview({ d, range, filters, metric, by, live, chips, showLimits, onLimits, onMetric, onBy, onPick, onZoom, onSlide, onGrab, onWindow, onOpenSession }: {
-  d: UsageStats; range: Range; filters: Filters; metric: Metric; by: Dim;
-  /** The range is being dragged: no running figures, no entrance. */
-  live: boolean; chips: ReactNode;
+export default function UsageOverview({ d, range, filters, metric, by, chips, showLimits, onLimits, onMetric, onBy, onPick, onZoom, onRange, onWindow, onOpenSession }: {
+  d: UsageStats; range: Range; filters: Filters; metric: Metric; by: Dim; chips: ReactNode;
   showLimits: boolean; onLimits: (on: boolean) => void;
   onMetric: (m: Metric) => void; onBy: (d: Dim) => void; onPick: (key: string) => void;
-  onZoom: (from: number, to: number) => void; onSlide: (from: number, to: number) => void; onGrab: () => void;
+  onZoom: (from: number, to: number) => void; onRange: (from: number, to: number) => void;
   onWindow: (account: string, w: number) => void; onOpenSession: (id: string) => void;
 }) {
   const [plotRef, box] = useBox<HTMLDivElement>();
@@ -500,7 +516,7 @@ export default function UsageOverview({ d, range, filters, metric, by, live, chi
   const total = series.slices.reduce((s, x) => s + x.value, 0) || 1;
   const slot = Math.max(1, box.w - X0) / series.n;
   return <>
-    <Tiles d={d} filters={filters} range={range} series={series} metric={metric} live={live} onMetric={onMetric} />
+    <Tiles d={d} filters={filters} range={range} series={series} metric={metric} onMetric={onMetric} />
     <section className="us-duo">
       <div className="us-pic">
         <div className="us-pic-h">
@@ -520,7 +536,7 @@ export default function UsageOverview({ d, range, filters, metric, by, live, chi
           <Lanes d={d} lanes={lanes} filters={filters} range={range} width={box.w} perHour={slot / (series.step / HOUR_MS)}
             x={(t) => X0 + ((t - series.t0) / series.step) * slot} onBand={setBand} onOpen={onWindow} />
         )}
-        <HistoryStrip d={d} filters={filters} metric={metric} range={range} width={box.w - X0} onRange={onSlide} onGrab={onGrab} />
+        <HistoryStrip d={d} filters={filters} metric={metric} range={range} width={box.w - X0} onRange={onRange} />
       </div>
       <UsageRank key={`${by}|${metric}`} d={d} dim={by} colors={colors} format={format} childrenOf={series.children} onOpenSession={onOpenSession}
         rows={series.slices.map((s) => ({

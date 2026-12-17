@@ -175,12 +175,12 @@ svg.hl .us-s:not(.hi), .us-tank.hl .us-g:not(.hi) { opacity: .16; }
 .us-tick { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px dotted var(--text-faint); pointer-events: none; }
 .us-tick.early { border-color: var(--us-muted); }
 .us-tick.you { border-color: var(--accent); }
-.us-window i { position: absolute; top: 0; bottom: 0; width: 12px; cursor: ew-resize; }
+.us-window i { position: absolute; top: 0; bottom: 0; width: 15px; cursor: ew-resize; }
 .us-window i:first-child { left: -13px; }
 .us-window i:last-child { right: -13px; }
 .us-window i::after { content: ''; position: absolute; top: 11px; bottom: 11px; width: 3px; border-radius: var(--radius-sm); background: var(--accent); pointer-events: none; }
-.us-window i:first-child::after { right: -2px; }
-.us-window i:last-child::after { left: -2px; }
+.us-window i:first-child::after { right: 1px; }
+.us-window i:last-child::after { left: 1px; }
 .us-strip-x { flex: none; position: relative; height: 14px; margin-left: 44px; font: 10.5px/14px var(--body); color: var(--text-faint); }
 .us-strip-x span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 

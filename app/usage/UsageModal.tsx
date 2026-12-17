@@ -68,15 +68,13 @@ const initial = (t: UsageTarget): UsageViewState => ({ ...INITIAL, view: t.view,
 export default function UsageModal({ target, onClose, onOpenSession }: { target: UsageTarget; onClose: () => void; onOpenSession: (id: string) => void }) {
   const { stats: d, error } = useUsageStats();
   const [st, setSt] = useState(() => initial(target));
-  const [live, setLive] = useState(false);
   const [showLimits, setShowLimits] = useState(readShowLimits);
   const past = useRef<UsageViewState[]>([]);
 
-  /** Every step can be undone by Escape. `sliding` = a drag in progress. */
-  const go = (patch: Partial<UsageViewState>, sliding = false) => {
-    if (!sliding) past.current = [...past.current.slice(-80), st];
+  /** Every step can be undone by Escape. */
+  const go = (patch: Partial<UsageViewState>) => {
+    past.current = [...past.current.slice(-80), st];
     hideTip();
-    setLive(sliding);
     setSt({ ...st, ...patch });
   };
   const step = (n: number) => {
@@ -90,7 +88,7 @@ export default function UsageModal({ target, onClose, onOpenSession }: { target:
       e.preventDefault();
       const back = past.current.pop();
       hideTip();
-      if (back) { setLive(false); setSt(back); } else onClose();
+      if (back) setSt(back); else onClose();
     } else if (st.view === 'limits' && e.key === 'ArrowLeft') step(-1);
     else if (st.view === 'limits' && e.key === 'ArrowRight') step(1);
   });
@@ -108,14 +106,14 @@ export default function UsageModal({ target, onClose, onOpenSession }: { target:
   const range = d ? resolveRange(d, st) : null;
 
   /** A period chosen by hand: dragged, or on the calendar. */
-  const setRange = (from: number, to: number, sliding = false) => {
+  const setRange = (from: number, to: number) => {
     if (!d || !range) return;
     // From the account's last reset up to now: that IS its current window.
     const cycle = range.cycle && currentWindow(windowsOf(d, range.cycle)!);
     const untilNow = to >= nowOf(d);
     go(cycle && untilNow && Math.abs(cycle.start * 1000 - from) < 1000
       ? { period: 'current', last: range.period && range.period !== 'current' ? range.period : st.last }
-      : { period: null, from, to: untilNow ? null : to }, sliding);
+      : { period: null, from, to: untilNow ? null : to });
   };
   const pickAccount = (id: string | null) => {
     const filters = limits ? {} : { ...st.filters };
@@ -195,18 +193,17 @@ export default function UsageModal({ target, onClose, onOpenSession }: { target:
               <span className="us-sp" />
               {!!d.reading && <span className="us-reading"><IconArrowCounterclockwise />Reading the history…</span>}
               {!limits && <>
-                <UsageRangePicker d={d} range={range} label={rangeLabel(d, range)} filters={st.filters} metric={st.metric} onRange={(from, to) => setRange(from, to)} />
+                <UsageRangePicker d={d} range={range} label={rangeLabel(d, range)} filters={st.filters} metric={st.metric} onRange={setRange} />
                 <Seg label="Period" value={range.period} options={range.cycle ? [{ id: 'current' as Period, label: 'Current' }, ...PERIODS] : PERIODS}
                   onPick={(id) => go(id === 'current' ? { period: id, last: range.period && range.period !== 'current' ? range.period : st.last } : { period: id })} />
               </>}
             </div>
             {st.view === 'overview' && (
-              <UsageOverview d={d} range={range} filters={st.filters} metric={st.metric} by={st.by} live={live} chips={chips}
+              <UsageOverview d={d} range={range} filters={st.filters} metric={st.metric} by={st.by} chips={chips}
                 showLimits={showLimits} onLimits={(on) => { setShowLimits(on); writeShowLimits(on); }}
                 onMetric={(metric) => { if (metric !== st.metric) go({ metric: metricOf(metric).id }); }} onBy={(by) => go({ by })} onPick={(key) => drill(st.by, key)}
                 onZoom={(from, to) => go({ period: null, from, to: to >= nowOf(d) ? null : to })}
-                onGrab={() => go({})}
-                onSlide={(from, to) => setRange(from, to, true)}
+                onRange={setRange}
                 onWindow={(id, win) => go({ view: 'limits', filters: { ...st.filters, account: id }, win })} onOpenSession={open} />
             )}
             {st.view === 'habits' && (
