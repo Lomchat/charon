@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { startDragAutoScroll } from './dragAutoScroll';
 
 /**
@@ -79,10 +79,11 @@ export function insertRelative(
 }
 
 /** Which side of an item a drop at `pos` takes, measured on its anchor's
- *  [lo, hi] span: true = after, false = before, null = outside an anchor
- *  that is not the whole item (no slot there). Pure (tested). */
+ *  [lo, hi] span: true = after, false = before, null = past an anchor that is
+ *  not the whole item (a folder's sessions: no slot there). Above the anchor
+ *  — the item's own top margin — still means "before". Pure (tested). */
 export function dropSide(pos: number, lo: number, hi: number, anchored: boolean): boolean | null {
-  if (anchored && (pos < lo || pos > hi)) return null;
+  if (anchored && pos > hi) return null;
   return pos > lo + (hi - lo) / 2;
 }
 
@@ -129,6 +130,7 @@ export function useReorder(
   preferBeforeRef.current = opts.preferBefore === true;
   // The list scrolls near its edges while one of its rows is dragged.
   const stopScrollRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => { stopScrollRef.current?.(); }, []);
 
   const finish = useCallback(() => {
     stopScrollRef.current?.();
@@ -176,8 +178,9 @@ export function useReorder(
         onDragOver: (e: React.DragEvent) => {
           if (!draggingRef.current) return;
           const after = isAfter(e);
-          if (after == null) {
-            // Not a slot: no indicator, and (no preventDefault) no drop.
+          if (after == null || insertRelative(idsRef.current, draggingRef.current, id, after) == null) {
+            // Not a slot, or one that moves nothing (right beside the dragged
+            // row): no indicator, and (no preventDefault) no drop.
             if (overRef.current) { overRef.current = null; setOver(null); }
             return;
           }

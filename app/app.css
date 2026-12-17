@@ -1365,7 +1365,10 @@
    sub-session tab hanging under a card; the bright rule marks the active
    tab-row path without recolouring cards. */
 .cs-path-group { margin-top: 12px; padding-top: 1px; }
-.cs-path-group + .cs-path-group { margin-top: 17px; }
+/* The gap between two folders is the next one's PADDING, not a margin: a
+   folder dropped there lands before it (a margin belongs to no folder, so the
+   bar shown there led to a drop that silently did nothing). */
+.cs-path-group + .cs-path-group { margin-top: 0; padding-top: 18px; }
 .cs-path-head {
   display: flex; align-items: center; gap: 7px;
   width: calc(100% - 20px); min-width: 0; margin: 0 10px 3px; padding: 4px 2px;

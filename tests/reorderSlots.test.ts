@@ -2,7 +2,7 @@
 // (app/useReorder.ts), and the edge auto-scroll step (app/dragAutoScroll.ts).
 import { describe, expect, it } from 'vitest';
 import { dropSide, insertRelative, shownSlot } from '@/app/useReorder';
-import { edgeScrollDelta } from '@/app/dragAutoScroll';
+import { autoScrollStep, edgeScrollDelta } from '@/app/dragAutoScroll';
 
 describe('dropSide', () => {
   it('whole-item target: before/after its midpoint', () => {
@@ -15,7 +15,7 @@ describe('dropSide', () => {
     expect(dropSide(105, 100, 124, true)).toBe(false);   // upper half: before the folder
     expect(dropSide(120, 100, 124, true)).toBe(true);    // lower half: after it
     expect(dropSide(160, 100, 124, true)).toBeNull();    // over a session of the folder
-    expect(dropSide(90, 100, 124, true)).toBeNull();
+    expect(dropSide(90, 100, 124, true)).toBe(false);    // the gap above it: before
   });
 });
 
@@ -34,6 +34,21 @@ describe('shownSlot', () => {
   it('the slot shown and the drop agree', () => {
     // Dragging /c: "after /a" (shown as "before /b") puts /c second either way.
     expect(insertRelative(ids, '/c', '/a', true)).toEqual(insertRelative(ids, '/c', '/b', false));
+  });
+});
+
+describe('autoScrollStep', () => {
+  const sidebar = { left: 0, top: 100, right: 300, bottom: 700 };
+  it('scrolls only for a pointer over the list', () => {
+    expect(autoScrollStep(150, 690, sidebar, 'y')).toBeGreaterThan(0);
+    expect(autoScrollStep(900, 690, sidebar, 'y')).toBe(0);     // the main pane, same height
+    expect(autoScrollStep(150, 30, sidebar, 'y')).toBe(0);      // far above: the header
+    expect(autoScrollStep(150, 80, sidebar, 'y')).toBeLessThan(0); // just past the top
+  });
+  it('horizontal lists check the other axis too', () => {
+    const strip = { left: 300, top: 0, right: 1200, bottom: 36 };
+    expect(autoScrollStep(310, 20, strip, 'x')).toBeLessThan(0);
+    expect(autoScrollStep(310, 400, strip, 'x')).toBe(0);       // below the strip
   });
 });
 
