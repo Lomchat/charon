@@ -88,7 +88,7 @@ Set the **public URL** in Settings so notifications link to it.
 | `DATABASE_URL` | Default `./data/charon.db`. |
 | `VAPID_SUBJECT` | `mailto:` or `https:` contact for Web Push. |
 | `CHARON_SESSION_DAYS` | Days a browser stays signed in without use. Default 1. |
-| `CHARON_API_TOKEN` | 32+ characters. Lets a program create and drive sessions with `Authorization: Bearer`. As powerful as an SSH key. |
+| `CHARON_API_TOKEN` | 32+ characters. Lets a program create and drive sessions with `Authorization: Bearer` ([automation API](./api.md)). As powerful as an SSH key. |
 | `CHARON_INSTANCE` | A name, when two hubs manage the same machine: each gets its own agent. |
 | `CHARON_LOCAL_MACHINE` | `false` hides "this computer". |
 | `CHARON_CLAUDE_SETTING_SOURCES` | First default for the [settings files](#claude-settings-files), on a new database only. |

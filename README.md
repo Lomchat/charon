@@ -134,6 +134,7 @@ under a user that holds nothing else. More in [SECURITY.md](./SECURITY.md).
 ## More
 
 [Server, Docker, configuration](./docs/server.md) ·
+[Automation API](./docs/api.md) ·
 [Contributing](./CONTRIBUTING.md) ·
 [Architecture](./docs/adr-001-charon-agent.md) ·
 [Security](./SECURITY.md) ·

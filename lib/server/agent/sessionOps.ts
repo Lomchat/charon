@@ -3839,6 +3839,12 @@ export class SessionStream {
     return this.compacting || this.compactRequestedAt > 0 || this.retractHold || this.forkHold;
   }
 
+  /** A message sent now would not open its own turn: it would join the
+   *  running one or wait behind others (`POST …/ask` refuses it, 409). */
+  busyForAsk(): boolean {
+    return this.status === 'thinking' || this.holdsInputs() || this.held.length > 0 || this.waiting.length > 0;
+  }
+
   /** The branch can talk (§14.94): what waited leaves, behind `first` (a
    *  handoff's own opening message). `release: false`: it was paused
    *  meanwhile, its next start releases them. */
