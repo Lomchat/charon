@@ -9,7 +9,8 @@ import { supportsSessionCapability, type SessionProvider } from '@/lib/sessionCa
  * Claude: one button per "don't ask again" option the CLI itself offered,
  * labelled with its scope, exactly the choices its terminal dialog lists; none
  * when it offered none (its safety checks, for one). Elsewhere: the provider's
- * native session grant (Codex).
+ * native session grant (`sessionGrant`: Codex, agy); none where it cannot be
+ * kept (Cursor).
  */
 export default function PermissionActions({ kind, suggestions, onRespond }: {
   kind: SessionProvider | undefined;
@@ -17,6 +18,7 @@ export default function PermissionActions({ kind, suggestions, onRespond }: {
   onRespond: (allow: boolean, always: boolean, suggestion?: number) => void;
 }) {
   const cliOptions = kind != null && supportsSessionCapability(kind, 'permissionSuggestions');
+  const sessionGrant = kind != null && supportsSessionCapability(kind, 'sessionGrant');
   return (
     <>
       <button type="button" className="allow" onClick={() => onRespond(true, false)}>allow once</button>
@@ -27,7 +29,7 @@ export default function PermissionActions({ kind, suggestions, onRespond }: {
               onClick={() => onRespond(true, false, o.index)}
             >{o.label}</button>
           ))
-        : <button type="button" className="always" onClick={() => onRespond(true, true)}>allow always (session)</button>}
+        : sessionGrant && <button type="button" className="always" onClick={() => onRespond(true, true)}>allow always (session)</button>}
       <button type="button" className="deny" onClick={() => onRespond(false, false)}>deny</button>
     </>
   );

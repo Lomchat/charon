@@ -86,6 +86,9 @@ export type SessionCapability =
   // it, "always" is the provider's native session grant (Codex). Broad
   // provider-authored labels ("Codex command") are never remembered (§14.8).
   | 'permissionSuggestions'
+  // Without suggestions, the card's "allow always (session)" is HONOURED: the
+  // provider grants it natively (Codex, agy). Cursor cannot keep one.
+  | 'sessionGrant'
   // An input sent mid-turn WAITS until the CLI reads it (its bubble says so,
   // `inputs_taken`), and can be read NOW (the running step stops). Claude.
   | 'sendNow'
@@ -387,7 +390,7 @@ export const PROVIDERS: Readonly<Record<SessionProvider, ProviderDescriptor>> = 
       safeFileRevert: 'adapted', autoReviewer: 'none', permissionProfiles: 'none',
       apps: 'none', slashCommands: 'native', mcpToggle: 'native', mcpOauth: 'none',
       permissionSuggestions: 'native',
-      goal: 'native', sideQuestion: 'native', sendNow: 'native', inputWhileGated: 'native', historyEdit: 'adapted', autoMemory: 'native',
+      goal: 'native', sideQuestion: 'native', sendNow: 'native', inputWhileGated: 'native', sessionGrant: 'none', historyEdit: 'adapted', autoMemory: 'native',
     },
     // Claude's archive is Charon-side only (capability `adapted`) and its fork
     // anchors are the `cliUuid`s already in our rows — no RPC to name.
@@ -460,7 +463,7 @@ export const PROVIDERS: Readonly<Record<SessionProvider, ProviderDescriptor>> = 
       permissionSuggestions: 'none',
       goal: 'native', sideQuestion: 'none',
       // Mid-turn input is steered in at once (`turn/steer`): it never waits.
-      sendNow: 'none', inputWhileGated: 'none',
+      sendNow: 'none', inputWhileGated: 'none', sessionGrant: 'native',
       // The rollout is the history a resume rebuilds (agent history_edit.py).
       historyEdit: 'adapted', autoMemory: 'none',
     },
@@ -567,7 +570,7 @@ export const PROVIDERS: Readonly<Record<SessionProvider, ProviderDescriptor>> = 
       slashCommands: 'native', mcpToggle: 'none', mcpOauth: 'none',
       permissionSuggestions: 'none', goal: 'none', sideQuestion: 'none',
       // A prompt sent mid-run is steered into it at once.
-      sendNow: 'none', inputWhileGated: 'none',
+      sendNow: 'none', inputWhileGated: 'none', sessionGrant: 'native',
       // Its conversation store is an undocumented binary log.
       historyEdit: 'none', autoMemory: 'none',
     },
@@ -662,7 +665,7 @@ export const PROVIDERS: Readonly<Record<SessionProvider, ProviderDescriptor>> = 
       permissionSuggestions: 'none',
       goal: 'none', sideQuestion: 'none',
       // Mid-run input is steered in (`run.steer`) or queued as the next turn.
-      sendNow: 'none', inputWhileGated: 'none',
+      sendNow: 'none', inputWhileGated: 'none', sessionGrant: 'none',
       // The model's context comes from opaque SDK checkpoints.
       historyEdit: 'none', autoMemory: 'none',
     },
