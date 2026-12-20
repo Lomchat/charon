@@ -39,6 +39,25 @@ type Props = {
  * the terminal resets on `replay_begin`, so the user sees the latest screen
  * with no duplication. 1000 = terminal (shell ended / 'gone') → no reconnect.
  */
+const OPEN_URL_MAX = 4096;
+
+/** `open;<url>` from OSC 7707 → a safe http(s) URL, else null. */
+function parseBrowserOsc(data: string): string | null {
+  if (!data.startsWith('open;')) return null;
+  const raw = data.slice(5);
+  if (!raw || raw.length > OPEN_URL_MAX || /[\x00-\x1f\x7f]/.test(raw)) return null;
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null;
+  } catch { return null; }
+}
+
+function shortUrl(url: string): { host: string; rest: string } {
+  const u = new URL(url);
+  const rest = u.pathname + u.search;
+  return { host: u.host, rest: rest.length > 48 ? `${rest.slice(0, 47)}…` : rest };
+}
+
 export default function ShellTerminal({ shellId, vpsName, cwd, onKilled, active = true }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<any>(null);
@@ -51,6 +70,7 @@ export default function ShellTerminal({ shellId, vpsName, cwd, onKilled, active 
   const themeRef = useRef(theme);
   themeRef.current = theme;
   const wsRef = useRef<WebSocket | null>(null);
+  const [openUrl, setOpenUrl] = useState<string | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const reconnectAttemptsRef = useRef(0);
   const closedByUserRef = useRef(false);
@@ -197,6 +217,14 @@ export default function ShellTerminal({ shellId, vpsName, cwd, onKilled, active 
         const text = osc52Text(data);
         if (text != null && !replaying && activeRef.current
           && Date.now() - gestureAt <= OSC52_GESTURE_WINDOW_MS) void copyText(text);
+        return true;
+      });
+      // OSC 7707 ; open ; <url> — the agent's $BROWSER shim. Offered, never
+      // auto-opened (any `cat` can emit it); ignored during log replay.
+      term.parser.registerOscHandler(7707, (data: string) => {
+        if (replaying) return true;
+        const url = parseBrowserOsc(data);
+        if (url) setOpenUrl(url);
         return true;
       });
 
@@ -420,6 +448,18 @@ export default function ShellTerminal({ shellId, vpsName, cwd, onKilled, active 
         </button>
       </header>
       <div className="shell-xterm-wrap">
+        {openUrl && (() => {
+          const { host, rest } = shortUrl(openUrl);
+          return (
+            <div className="shell-open-url" role="status">
+              <span className="url" title={openUrl}><b>{host}</b>{rest !== '/' && rest}</span>
+              <button type="button" className="st-btn primary"
+                onClick={() => { window.open(openUrl, '_blank', 'noopener,noreferrer'); setOpenUrl(null); }}>Open</button>
+              <button type="button" className="st-btn" aria-label="Dismiss" title="Dismiss"
+                onClick={() => setOpenUrl(null)}>×</button>
+            </div>
+          );
+        })()}
         <div ref={containerRef} className="shell-xterm" />
         {restoring && (
           <div className="shell-restoring" aria-hidden>

@@ -969,5 +969,29 @@ class TestAppServerStart(unittest.TestCase):
         asyncio.run(main())
 
 
+def _payload(name, **fields):
+    """An SDK notification/item: `_translate` dispatches on the class name."""
+    return type(name, (), fields)()
+
+
+class TestCodexAbandonedMessage(unittest.TestCase):
+    """Codex ≥0.178 retries a broken stream inside the turn: the abandoned
+    agentMessage got deltas but never item/completed. Seen on chalco: its
+    fragment was written before the full answer, in one bubble."""
+
+    def test_abandoned_fragment_never_reaches_the_answer(self):
+        s = _make_session(THREAD_ID)
+        s._async_question_items = set()
+        s._pv_reset()
+        out = []
+        for item_id, delta in (("a", "Tout est en ligne, avec"), ("b", "Tout est en ligne.")):
+            out += s._translate(_payload("AgentMessageDeltaNotification", delta=delta, item_id=item_id, turn_id="t1"))
+        done = _payload("AgentMessageThreadItem", id="b", text="Tout est en ligne.", questions=None)
+        out += s._translate(_payload("ItemCompletedNotification", item=done, turn_id="t1"))
+        written = [e["delta"] for e in out if e["event"] == "assistant_text"]
+        self.assertEqual(written, ["Tout est en ligne."])
+        self.assertIn({"event": "assistant_preview", "clear": True}, out)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -201,7 +201,7 @@ export const providerText = {
  * Permission-mode labels, per provider.
  *
  * Each backend's ladder means something different — Claude asks per tool,
- * Codex sandboxes, Cursor has no card at all and the mode IS the gate — so the
+ * Codex sandboxes, Cursor asks only in its ask, sandbox and agent rungs — so the
  * wording has to be per provider, and it belongs with the other words.
  */
 export const MODE_LABELS: Record<string, string> = {
@@ -216,9 +216,10 @@ export const MODE_LABELS: Record<string, string> = {
   'read-only': 'read only — asks to edit or go online',
   'workspace-write': 'default — edits the project, asks for the rest',
   'accept-all': 'full access — anywhere, never asks',
-  // Cursor: no per-request card, so each rung must say what it costs.
-  sandbox: 'sandbox — writes confined to a sandbox',
-  agent: 'agent — its own reviewer vets risky calls',
+  // Cursor: each rung says what it costs.
+  ask: 'ask — every action asks first',
+  sandbox: 'sandbox — writes confined to a sandbox, the rest asks',
+  agent: 'agent — its own reviewer vets risky calls, the rest asks',
   force: 'force — every tool call runs unreviewed',
   // Antigravity — agy's own modes, plus Charon answering every gate.
   default: 'default — asks before edits and commands',
@@ -250,8 +251,9 @@ export const MODE_SWITCH_META: Record<string, { glyph: string; label: string; ti
   'workspace-write': { glyph: '✎', label: 'default', title: 'default — Codex edits the workspace and runs commands; approval is required for the internet or edits elsewhere', risk: 'medium' },
   'accept-all': { glyph: '⚡', label: 'full access', title: 'full access — Codex edits anywhere and uses the internet without asking (DANGER)', risk: 'danger' },
   // Cursor — the mode IS the gate here, so each tooltip says what it costs.
-  sandbox: { glyph: '⊡', label: 'sandbox', title: 'sandbox — writes are confined to the SDK sandbox; its own reviewer stays on', risk: 'safe' },
-  agent: { glyph: '✎', label: 'agent', title: 'agent — normal access, with the provider’s own reviewer vetting risky calls', risk: 'medium' },
+  ask: { glyph: '▷', label: 'ask', title: 'ask — every command, edit, delete, outside read and MCP call asks first', risk: 'safe' },
+  sandbox: { glyph: '⊡', label: 'sandbox', title: 'sandbox — writes are confined to the SDK sandbox; what it refuses asks', risk: 'safe' },
+  agent: { glyph: '✎', label: 'agent', title: 'agent — normal access, the provider’s own reviewer vets risky calls; what it refuses asks', risk: 'medium' },
   force: { glyph: '⚡', label: 'force', title: 'force — every tool call runs unreviewed, with no sandbox (DANGER)', risk: 'danger' },
   // Antigravity
   default: { glyph: '▷', label: 'default', title: 'default — Antigravity asks before every edit and command', risk: 'safe' },

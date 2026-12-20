@@ -59,6 +59,7 @@ from typing import Any, Awaitable, Callable
 
 from . import codex_compat
 from . import codex_subagent_activity
+from . import codex_subagent_inventory
 from . import codex_subagent_lifecycle
 from . import codex_thread_provider
 from . import prompt_cache
@@ -913,6 +914,7 @@ class CodexSession:
         self._effective_model: str | None = None
         self._streamed_items: set[str] = set()   # item ids that got text deltas
         self._async_question_items: set[str] = set()
+        self._pv_reset()
         # Sub-agent threads proven to descend from this one (a parent never
         # changes) → their model/effort: the activity reader polls without
         # re-listing the tree.
@@ -1399,6 +1401,13 @@ class CodexSession:
         """
         if self._client is None or not self.claude_session_id:
             return []
+        try:  # paginated threads are invisible to thread/list (§14.91)
+            found = await codex_subagent_inventory.inventory(
+                self._client._client, self._codex_home(), self.claude_session_id)
+        except Exception:
+            found = None
+        if found:
+            return found
         from openai_codex.generated.v2_all import ThreadListResponse
         rows: list[Any] = []
         cursor = None
@@ -3121,6 +3130,36 @@ class CodexSession:
         for event in events:
             self._emit_to_server(self._wire_event(event))
 
+    # ── Live text preview ────────────────────────────────────────────────────
+    # An agentMessage's deltas are `assistant_preview` frames (transient, as
+    # Claude's); its `item/completed` writes the durable `assistant_text`. So
+    # a message Codex abandons mid-stream (a retry inside the turn) never
+    # reaches a row, and the next one's preview replaces it.
+
+    def _pv_reset(self) -> None:
+        self._pv_item: str | None = None
+        self._pv_sent_u16 = 0   # UTF-16 units sent: the wire offset
+
+    def _pv_retract(self, out: list[dict[str, Any]]) -> None:
+        if getattr(self, "_pv_sent_u16", 0):
+            out.append({"event": "assistant_preview", "clear": True})
+        self._pv_reset()
+
+    def _pv_settle(self, turn: Any, out: list[dict[str, Any]]) -> None:
+        """Turn end with a preview open (its item never completed): the text
+        the turn lists for it is the answer, else it was abandoned."""
+        if getattr(self, "_pv_item", None) is None:
+            return
+        for wrapper in getattr(turn, "items", None) or []:
+            item = getattr(wrapper, "root", wrapper)
+            if getattr(item, "id", None) == self._pv_item and type(item).__name__ == "AgentMessageThreadItem":
+                text = getattr(item, "text", "") or ""
+                if text:
+                    self._pv_reset()
+                    out.append({"event": "assistant_text", "delta": text, "uuid": getattr(turn, "id", None)})
+                    return
+        self._pv_retract(out)
+
     def _translate(self, payload: Any) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
         try:
@@ -3134,8 +3173,19 @@ class CodexSession:
                 if delta:
                     if item_id:
                         self._streamed_items.add(item_id)
-                    out.append({"event": "assistant_text", "delta": delta,
-                                "uuid": getattr(payload, "turn_id", None)})
+                    # Live text is a PREVIEW; the item's completion writes it.
+                    # Another message starting before this one completed means
+                    # Codex retried a broken stream inside the turn (≥0.178:
+                    # no item/completed, no error): its fragment is retracted.
+                    open_item = getattr(self, "_pv_item", None)
+                    if open_item is not None and item_id and item_id != open_item:
+                        self._pv_retract(out)
+                        open_item = None
+                    if open_item is None:
+                        self._pv_item = item_id
+                    sent = getattr(self, "_pv_sent_u16", 0)
+                    out.append({"event": "assistant_preview", "offset": sent, "delta": delta})
+                    self._pv_sent_u16 = sent + len(delta.encode("utf-16-le")) // 2
 
             elif pt in ("ReasoningTextDeltaNotification", "ReasoningSummaryTextDeltaNotification"):
                 delta = getattr(payload, "delta", "") or ""
@@ -3203,6 +3253,7 @@ class CodexSession:
                 self._on_item(getattr(payload, "item", None), phase="started", out=out)
 
             elif pt == "ItemCompletedNotification":
+                self._completed_turn_id = getattr(payload, "turn_id", None)
                 self._on_item(getattr(payload, "item", None), phase="completed", out=out)
 
             elif pt == "ThreadTokenUsageUpdatedNotification":
@@ -3394,6 +3445,7 @@ class CodexSession:
                 turn = getattr(payload, "turn", None)
                 status = getattr(turn, "status", None)
                 status = getattr(status, "value", status)
+                self._pv_settle(turn, out)
                 if isinstance(getattr(turn, "id", None), str):
                     self._last_turn_id = turn.id
                 # Final usage
@@ -3632,13 +3684,17 @@ class CodexSession:
                         out.append({"event": "user_question", "id": item_id,
                                     "delivery": "async", "questions": normalized})
                 return
-            # If NO delta streamed for this item, emit the full text now so we
-            # never drop the assistant message (some models/paths may not
-            # stream token deltas).
-            if phase == "completed" and item_id not in self._streamed_items:
+            # The completed item is the answer: its whole text is written once
+            # (its deltas were only a preview, which this replaces). A preview
+            # of ANOTHER item still open was abandoned: retract it first.
+            if phase == "completed":
+                if getattr(self, "_pv_item", None) not in (None, item_id):
+                    self._pv_retract(out)
+                self._pv_reset()
                 text = getattr(item, "text", "") or ""
                 if text:
-                    out.append({"event": "assistant_text", "delta": text})
+                    out.append({"event": "assistant_text", "delta": text,
+                                "uuid": getattr(self, "_completed_turn_id", None)})
 
         elif it == "ReasoningThreadItem":
             if phase == "completed" and item_id not in self._streamed_items:
@@ -4156,6 +4212,7 @@ class CodexSession:
                     continue
                 self._streamed_items.clear()
                 self._async_question_items.clear()
+                self._pv_reset()
                 self._last_usage = None
                 self._turn_cache = prompt_cache.new_turn_cache()
                 # Announce the resolved model for this turn (effective_model).

@@ -48,7 +48,7 @@ _CRED_FILE = {"codex": "codex-tokens.json", "cursor": "cursor-key.json"}
 # instructions (what profiles already shared) plus everything a conversation
 # needs to resume, rewind or remember. Never the credentials, `.claude.json`
 # (per-account identity + project state), backups or account-scoped caches.
-CLAUDE_SHARED = ("settings.json", "settings.local.json", "CLAUDE.md", "skills",
+CLAUDE_SHARED = ("settings.json", "settings.local.json", "CLAUDE.md", "rules", "skills",
                  "agents", "commands", "plugins", "output-styles")
 CLAUDE_HISTORY = ("projects", "file-history", "todos", "plans", "tasks",
                   "session-env", "sessions", "shell-snapshots", "paste-cache",

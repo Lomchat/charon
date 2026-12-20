@@ -41,16 +41,17 @@ export type ClaudeMode = 'normal' | 'acceptEdits' | 'auto' | 'bypass';
  *  `full-access` rung (no sandbox, still asking) is no CLI preset; retired. */
 export type CodexSandboxMode = 'read-only' | 'workspace-write' | 'accept-all';
 /** Cursor's freedom ladder. The SDK's own `mode` is only `agent`|`plan`; the
- *  other two rungs combine it with `sandbox_options.enabled` and the per-send
+ *  other rungs combine it with `sandbox_options.enabled`, auto-review, the
+ *  approval handler (`ask`: every action becomes a card) and the per-send
  *  `force` flag, which is what a user actually thinks of as "how much rope". */
-export type CursorMode = 'plan' | 'sandbox' | 'agent' | 'force';
+export type CursorMode = 'plan' | 'ask' | 'sandbox' | 'agent' | 'force';
 /** Antigravity (`agy`): its own three session modes (`plan`, `default` = ask
  *  before edits and commands, `accept-edits`), plus `allow-all` = Charon
  *  answers every tool gate itself, like Claude's `bypass`. */
 export type AntigravityMode = 'plan' | 'default' | 'accept-edits' | 'allow-all';
 export type SessionMode = ClaudeMode | CodexSandboxMode | CursorMode | AntigravityMode;
 
-export const CURSOR_MODES: readonly CursorMode[] = ['plan', 'sandbox', 'agent', 'force'];
+export const CURSOR_MODES: readonly CursorMode[] = ['plan', 'ask', 'sandbox', 'agent', 'force'];
 export const ANTIGRAVITY_MODES: readonly AntigravityMode[] = ['plan', 'default', 'accept-edits', 'allow-all'];
 
 export const CLAUDE_PERMISSION_MODES: readonly ClaudeMode[] = [
@@ -632,8 +633,7 @@ export const PROVIDERS: Readonly<Record<SessionProvider, ProviderDescriptor>> = 
     editSnapshot: 'none',
     instructionsFile: 'AGENTS.md',
     thinkingDelivery: 'delta',
-    // No human gate today (see `permissions` below), so these only bound a
-    // card the provider cannot currently raise.
+    // Cards come from the SDK's approval handler (agent GATE_TIMEOUT_S = 600).
     interactionTimeoutS: { permission: 601, question: 1801 },
     capabilities: {
       // Archive is the provider's OWN state (`AsyncAgent.archive`), unlike
@@ -648,12 +648,10 @@ export const PROVIDERS: Readonly<Record<SessionProvider, ProviderDescriptor>> = 
       // `agent.summarize()` (cursor-sdk ≥ 1.4).
       fork: 'none', crossProviderFork: 'adapted', compact: 'native', rewind: 'none',
       review: 'adapted', stableHandle: 'adapted', peerMessaging: 'adapted',
-      // ⚠ The SDK has NO approval callback and its hooks are file-based with a
-      // fail-OPEN parse bug, so Charon cannot raise a per-request card for
-      // Cursor. Freedom is chosen up front through the mode ladder instead.
-      // Declaring 'none' keeps the UI honest rather than showing a gate that
-      // would never fire.
-      permissions: 'none',
+      // `LocalAgentOptions.on_tool_approval` (cursor-sdk >= 1.6.1) raises a card
+      // per shell/write/delete/outside read/MCP call in `ask`, and for what the
+      // sandbox or reviewer would refuse in `sandbox`/`agent`. No "always".
+      permissions: 'native',
       // Token counts exist, the WINDOW size does not — so "how full is the
       // context" has no answer to give.
       contextUsage: 'none',

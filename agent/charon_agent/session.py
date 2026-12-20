@@ -146,6 +146,12 @@ DEFAULT_CLAUDE_MODE = "normal"
 _SDK_MODE_OF = {"acceptEdits": "acceptEdits", "auto": "auto"}
 # A "switch mode" suggestion the user accepted, back in Charon's words.
 _CHARON_MODE_OF_CLI = {"default": "normal", "acceptEdits": "acceptEdits", "auto": "auto"}
+
+
+def _charon_mode_of_sdk(effective: str, asked: str) -> str:
+    """The CLI's mode in effect, in Charon's words; one Charon has no word
+    for (plan…) keeps the mode asked for."""
+    return _CHARON_MODE_OF_CLI.get(effective, asked)
 # Remembered allow rules per session (`allowedTools`), newest kept.
 MAX_ALLOWED_TOOLS = 256
 # What a PushNotification result gets added (`_post_tool_use`).
@@ -349,6 +355,16 @@ def _usage_drivers(r: dict[str, Any]) -> dict[str, Any]:
             "min_percent": float(quota.get("minPercent") or 1),
         }
     return out
+
+
+def _path_led(content: str) -> bool:
+    """A message opening on an absolute path (`/srv/app/x.ts : look`): its
+    first word starts with `/` and holds another `/`. Sent mid-turn, the CLI
+    takes it for a `/command` and holds it for a turn of its own (probed on
+    2.1.353); composed, it steers the running turn. `/review /path` stays a
+    command: its first word has one slash."""
+    first = content.lstrip().split(None, 1)[0] if content.strip() else ""
+    return first.startswith("/") and "/" in first[1:]
 
 
 async def _send_prompt(client: Any, content: str, *, composed: bool, uuid: str) -> None:
@@ -603,8 +619,34 @@ _RETRY_CAUSES = {
 }
 
 
+# `api_retry.usage_limit.rate_limit_type` (SDKRateLimitInfo values), in words.
+_LIMIT_NAMES = {
+    "five_hour": "5-hour", "seven_day": "weekly", "seven_day_opus": "weekly Opus",
+    "seven_day_sonnet": "weekly Sonnet", "overage": "extra usage",
+}
+
+
+def _api_retry_limit(d: dict[str, Any]) -> tuple[str, int] | None:
+    """`usage_limit` (CLI 2.1.353+): the retry waits for an account limit to
+    reset ⇒ (its name, reset in unix s). The hub adds the time in the user's
+    zone; the wait itself is no failure."""
+    limit = d.get("usage_limit")
+    if not isinstance(limit, dict):
+        return None
+    resets = limit.get("resets_at")
+    if not isinstance(resets, (int, float)) or isinstance(resets, bool) or resets <= 0:
+        return None
+    kind = limit.get("rate_limit_type")
+    name = _LIMIT_NAMES.get(kind, str(kind).replace("_", " ")) if isinstance(kind, str) and kind else ""
+    return name, int(resets)
+
+
 def _api_retry_text(d: dict[str, Any]) -> str:
     """`API overloaded (529) · retry 3/10 · in 20 s` — the retry banner."""
+    limit = _api_retry_limit(d)
+    if limit is not None:
+        text = f"{limit[0]} usage limit reached" if limit[0] else "Usage limit reached"
+        return f"{text[:1].upper()}{text[1:]} · waiting for its reset"
     if isinstance(d.get("no_response"), dict):
         cause = "No response from the API"
     else:
@@ -642,6 +684,23 @@ def _refusal_notice(sub: str, d: dict[str, Any]) -> dict[str, Any]:
     if isinstance(details, str) and details.strip():
         notice["details"] = details.strip()[:2000]
     return notice
+
+
+# Free space under which a turn end warns that the CLI may stop saving its
+# transcript (ENOSPC: the hub keeps the chat, a native resume would miss it).
+_DISK_LOW_BYTES = 64 * 1024 * 1024
+_DISK_NOTICE = "This machine's disk is almost full: Claude Code may not save this conversation"
+
+
+def _writes_lost_notice(d: dict[str, Any]) -> dict[str, Any]:
+    """`session_writes_lost` (the CLI's exit after ENOSPC/EDQUOT) ⇒ a notice:
+    Charon's chat is whole, the CLI's transcript is not."""
+    lost = [x for x in d.get("lost") or [] if isinstance(x, str)]
+    code = d.get("error_code") if isinstance(d.get("error_code"), str) else "disk error"
+    what = "part of this conversation" if "transcript" in lost else "its settings"
+    return {"event": "provider_notice", "provider": "claude", "kind": "disk", "each": True,
+            "summary": f"Disk full ({code}): Claude Code could not save {what}",
+            "details": "A resume may miss what was not saved. Free some space on this machine."}
 
 
 # `decision_reason_type` of an automatic denial, in the notice's words.
@@ -1233,13 +1292,21 @@ class AgentSession:
     async def set_permission_mode(self, mode: str) -> None:
         if mode not in CLAUDE_MODES:
             mode = DEFAULT_CLAUDE_MODE
-        self.permission_mode = mode
         sdk_mode = _sdk_permission_mode(mode)
         if self._client is not None:
             try:
-                await self._client.set_permission_mode(sdk_mode)
+                applied = await self._client.set_permission_mode(sdk_mode)
             except Exception as e:
+                # The CLI refused it: the mode in effect is still the old one.
                 self._emit("error", msg=f"set_permission_mode SDK: {e}")
+                self._emit("mode_changed", mode=self.permission_mode)
+                return
+            # SDK ≥0.2.19x answers the mode now in effect (CLI 2.1.319+ can
+            # apply another one); None/older SDK ⇒ the one asked for.
+            effective = applied.get("mode") if isinstance(applied, dict) else None
+            if isinstance(effective, str) and effective != sdk_mode:
+                mode = _charon_mode_of_sdk(effective, mode)
+        self.permission_mode = mode
         self._emit("mode_changed", mode=mode)
         await self._save_state()
 
@@ -2851,6 +2918,10 @@ class AgentSession:
                 if self.name and self.name != self._cli_title_value:
                     self._queue_cli_title(self.name)
 
+                disk = self._disk_notice()
+                if disk is not None:
+                    out.append(disk)
+
                 blocking_turn_error = self._blocking_turn_error
                 stop_ev: dict[str, Any] = {
                     "event": "stop",
@@ -2951,12 +3022,18 @@ class AgentSession:
                     # streamed frame. Idle (a background agent's call) says
                     # nothing: no frame would come to retire it.
                     if self.status == "thinking":
-                        out.append({"event": "error", "msg": _api_retry_text(sdata),
-                                    "fatal": False, "retrying": True})
+                        retry: dict[str, Any] = {"event": "error", "msg": _api_retry_text(sdata),
+                                                 "fatal": False, "retrying": True}
+                        limit = _api_retry_limit(sdata)
+                        if limit is not None:
+                            retry["resets_at"] = limit[1]
+                        out.append(retry)
                 elif sub in ("model_refusal_fallback", "model_refusal_no_fallback"):
                     out.append(_refusal_notice(sub, sdata))
                 elif sub == "permission_denied":
                     out.append(_denied_notice(sdata))
+                elif sub == "session_writes_lost":
+                    out.append(_writes_lost_notice(sdata))
                 elif sub == "compact_boundary":
                     self._set_compacting(False, out)
                     # The CLI just replaced the conversation with a summary. Our
@@ -3070,6 +3147,26 @@ class AgentSession:
         self._blocking_turn_error = None
         self.status = "thinking"
         self._emit("status", status="thinking")
+
+    def _disk_notice(self) -> dict[str, Any] | None:
+        """At a turn end: the transcripts' disk nearly full ⇒ ONE notice per
+        episode (space back above twice the threshold re-arms it). The CLI
+        reports lost writes only as it exits, after Charon stopped reading."""
+        path = Path.home() / ".claude" / "projects"
+        try:
+            st = os.statvfs(path if path.exists() else Path.home())
+        except OSError:
+            return None
+        free = st.f_bavail * st.f_frsize
+        if free >= 2 * _DISK_LOW_BYTES:
+            self._disk_low = False
+        if free >= _DISK_LOW_BYTES or getattr(self, "_disk_low", False):
+            return None
+        self._disk_low = True
+        return {"event": "provider_notice", "provider": "claude", "kind": "disk", "each": True,
+                "summary": _DISK_NOTICE,
+                "details": f"{free // (1024 * 1024)} MB free. A resume may miss what is not saved. "
+                           "Free some space on this machine."}
 
     def _set_compacting(self, on: bool, out: list[dict[str, Any]] | None = None) -> None:
         """Toggle `compacting`, emitting the transient event on a CHANGE only
@@ -3537,7 +3634,8 @@ class AgentSession:
                         try:
                             try:
                                 await _send_prompt(client, content, uuid=prompt_uuid,
-                                                   composed=bool(peer_id) or msg.get("composed") is True)
+                                                   composed=bool(peer_id) or msg.get("composed") is True
+                                                   or (self.status == "thinking" and _path_led(content)))
                             except Exception:
                                 self._waiting.pop(prompt_uuid, None)
                                 raise

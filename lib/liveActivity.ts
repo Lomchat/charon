@@ -162,6 +162,7 @@ export function foldLiveFrame(f: LiveFold, ev: Frame, now: number, opts: LiveFol
       break;
     }
     case 'assistant_text':
+    case 'assistant_preview': // Codex streams its text as a preview (agent ≥0.187.0)
       if (opts.streamsText && str(ev.delta)) setBeat(f, 'say', null, now, {});
       break;
     case 'thinking': {

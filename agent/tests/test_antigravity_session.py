@@ -102,6 +102,22 @@ class AntigravityFailureTest(unittest.TestCase):
 
 
 class AntigravityTurnCacheTest(unittest.TestCase):
+    def test_turn_usage_frames_are_cumulative_requests(self):
+        # Recorded from agy 1.6.1: a two-request turn (read a file).
+        frames = [
+            {"inputTokens": 11421, "outputTokens": 111, "cachedReadTokens": 0, "cachedWriteTokens": 0,
+             "thoughtTokens": 82, "totalTokens": 11532},
+            {"inputTokens": 13776, "outputTokens": 145, "cachedReadTokens": 9208, "cachedWriteTokens": 0,
+             "thoughtTokens": 114, "totalTokens": 23129},
+        ]
+        tc = antigravity_usage.from_turn_usage(frames, model="gemini-4-neon", reported_input=13776,
+                                               reported_read=9208, reported_output=145)
+        self.assertEqual((tc["requests"], tc["read_tokens"], tc["write_tokens"], tc["hits"], tc["misses"]),
+                         (2, 9208, 13776, 1, 1))
+        self.assertEqual(tc["output_tokens"], 145)
+        # A last frame that is not the reported total ⇒ no turn_cache.
+        self.assertIsNone(antigravity_usage.from_turn_usage(frames, model="gemini-4-neon", reported_input=13777,
+                                                            reported_read=9208, reported_output=145))
     """agy's log format is undocumented: a turn counting another turn's requests,
     or a field that moved, would show a wrong cache state with confidence."""
 

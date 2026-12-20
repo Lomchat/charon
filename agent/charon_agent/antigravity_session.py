@@ -427,6 +427,7 @@ class AntigravitySession:
         self._child_watch: Optional[asyncio.Task] = None
         self._turn_step_start = -1
         self._turn_request_start: Optional[int] = None
+        self._turn_usages: list[dict[str, Any]] = []  # `turnUsage` frames of the open turn
         self._compacting = False
 
     # ── plumbing ────────────────────────────────────────────────────────────
@@ -781,6 +782,7 @@ class AntigravitySession:
         # Where this turn's steps start in the session log (`_turn_failure`).
         self._turn_step_start = self._last_step_index()
         self._turn_request_start = antigravity_usage.last_request(self._conversation_db())
+        self._turn_usages = []
         self._cancel_quiet()
         self._turn_open = True
         self._unprompted = unprompted
@@ -903,9 +905,14 @@ class AntigravitySession:
         }
         if self._turn_started_at:
             payload["duration_ms"] = int((time.monotonic() - self._turn_started_at) * 1000)
-        turn_cache = await asyncio.to_thread(
-            antigravity_usage.turn_cache, self._conversation_db(), self._turn_request_start,
-            reported_input=payload["input_tokens"], reported_read=payload["cache_read_tokens"])
+        turn_cache = antigravity_usage.from_turn_usage(
+            self._turn_usages, model=self._effective_model or "",
+            reported_input=payload["input_tokens"], reported_read=payload["cache_read_tokens"],
+            reported_output=payload["output_tokens"])
+        if turn_cache is None:  # agy < 1.6, or frames that do not add up: its log
+            turn_cache = await asyncio.to_thread(
+                antigravity_usage.turn_cache, self._conversation_db(), self._turn_request_start,
+                reported_input=payload["input_tokens"], reported_read=payload["cache_read_tokens"])
         if turn_cache:
             payload["turn_cache"] = turn_cache
         self._emit("usage", **payload)
@@ -1004,6 +1011,11 @@ class AntigravitySession:
                 used, size = update.get("used"), update.get("size")
                 self._context = (used if isinstance(used, int) else None,
                                  size if isinstance(size, int) else None)
+                meta = update.get("_meta")
+                frame = ((meta.get("antigravity") or {}).get("turnUsage")
+                         if isinstance(meta, dict) and isinstance(meta.get("antigravity"), dict) else None)
+                if isinstance(frame, dict) and self._turn_open:
+                    self._turn_usages.append(frame)
             elif kind == "config_option_update":
                 self._take_config({"configOptions": update.get("configOptions")})
             elif kind == "available_commands_update":

@@ -219,6 +219,26 @@
   flex-direction: column;
   min-height: 0;
 }
+/* Offer from a program's $BROWSER (OSC 7707); never auto-opened. */
+.shell-open-url {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.shell-open-url .url {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+.shell-open-url .url b { color: var(--text); font-weight: 600; }
 .shell-xterm {
   flex: 1;
   padding: 8px 12px;

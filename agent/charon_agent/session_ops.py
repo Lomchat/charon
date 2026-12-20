@@ -904,7 +904,9 @@ async def run(method: str, params: dict[str, Any], session: Any, host: Any) -> A
         message = params.get("message")
         message = message[:2000] if isinstance(message, str) and message.strip() else None
         try:
-            if message is not None and getattr(s, "kind", "claude") == "claude":
+            if message is not None and getattr(s, "kind", "claude") == "cursor":
+                resolved = s.respond_permission(perm_id, bool(params.get("allow")), always, message=message)
+            elif message is not None and getattr(s, "kind", "claude") == "claude":
                 resolved = s.respond_permission(
                     perm_id, bool(params.get("allow")), always, suggestion=suggestion, message=message)
             elif suggestion is not None:

@@ -1,18 +1,23 @@
 """Cursor backend (`kind='cursor'`, §14.103).
 
 The official SDK supplies persistent agents, per-turn usage, and runtime model
-selection. It has no human approval callback, so safety is selected up front:
-`plan`, `sandbox`, `agent`, or `force`. Sandbox and auto-review are construction
-options; `_rebuild_agent_if_stale` resumes the same agent id before the next turn
-when either changes. `claude_session_id` stores that Cursor agent id.
+selection. Safety is a ladder: `plan`, `ask`, `sandbox`, `agent`, `force`. Sandbox,
+auto-review and the approval handler (`LocalAgentOptions.on_tool_approval`,
+cursor-sdk >= 1.6.1) are construction options; `_rebuild_agent_if_stale` resumes
+the same agent id before the next turn when one changes. The handler turns what
+the run would ask (or refuse) into Charon permission cards. `claude_session_id`
+stores that Cursor agent id.
 """
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import re
 import enum
 import json
+import time
 import traceback
+import uuid
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -38,12 +43,28 @@ DEFAULT_MODEL = "default"
 # per-send force, which is why this mapping exists in one place instead of
 # being re-derived at each call site.
 MODES: dict[str, dict[str, Any]] = {
-    "plan":    {"sdk_mode": "plan",  "sandbox": False, "force": False, "auto_review": True},
-    "sandbox": {"sdk_mode": "agent", "sandbox": True,  "force": False, "auto_review": True},
-    "agent":   {"sdk_mode": "agent", "sandbox": False, "force": False, "auto_review": True},
-    "force":   {"sdk_mode": "agent", "sandbox": False, "force": True,  "auto_review": False},
+    "plan":    {"sdk_mode": "plan",  "sandbox": False, "force": False, "auto_review": True,  "ask": False},
+    # `ask`: no sandbox, no reviewer ⇒ the run asks for EVERY shell/write/
+    # delete/outside read/MCP call, and the handler turns each into a card.
+    "ask":     {"sdk_mode": "agent", "sandbox": False, "force": False, "auto_review": False, "ask": True},
+    "sandbox": {"sdk_mode": "agent", "sandbox": True,  "force": False, "auto_review": True,  "ask": True},
+    "agent":   {"sdk_mode": "agent", "sandbox": False, "force": False, "auto_review": True,  "ask": True},
+    "force":   {"sdk_mode": "agent", "sandbox": False, "force": True,  "auto_review": False, "ask": False},
 }
 DEFAULT_MODE = "agent"
+# A card nobody answers in time rejects the call (the run goes on without it).
+GATE_TIMEOUT_S = 600.0
+# What the model reads when the human says no without a reason.
+DENY_TEXT = "The user denied this action in Charon. Do not retry it; ask what to do instead."
+
+
+def sdk_supports_tool_approval() -> bool:
+    """`LocalAgentOptions.on_tool_approval` exists from cursor-sdk 1.6.1."""
+    try:
+        sdk = require_sdk()
+        return "on_tool_approval" in {f.name for f in dataclasses.fields(sdk.LocalAgentOptions)}
+    except Exception:
+        return False
 
 
 def _decode_params(query: str | None) -> dict[str, str]:
@@ -167,6 +188,10 @@ class CursorSession:
         # loop can tell a per-send change (model, mode) from one that needs the
         # agent rebuilt (the sandbox). See _construction_signature.
         self._agent_signature: Optional[str] = None
+        # Open approval cards: gate id → future of {"allow", "message"} (None =
+        # cancelled). The SDK waits on each one, so every exit path resolves them.
+        self._gates: dict[str, asyncio.Future] = {}
+        self._approval_notice_sent = False
 
     # ── plumbing ────────────────────────────────────────────────────────────
 
@@ -256,7 +281,7 @@ class CursorSession:
 
     def _local_options(self) -> dict[str, Any]:
         sdk = require_sdk()
-        spec = self._mode_spec()
+        spec = self._effective_spec()
         cfg = self.session_config
         auto_review = cfg.get("autoReview")
         if not isinstance(auto_review, bool):
@@ -284,7 +309,27 @@ class CursorSession:
             opts["setting_sources"] = [str(s) for s in sources if isinstance(s, str)]
         if spec["sandbox"]:
             opts["sandbox_options"] = sdk.SandboxOptions(enabled=True)
+        if self._approval_handler_on():
+            opts["on_tool_approval"] = self._on_tool_approval
         return opts
+
+    def _approval_handler_on(self) -> bool:
+        return bool(self._mode_spec()["ask"]) and sdk_supports_tool_approval()
+
+    def _effective_spec(self) -> dict[str, Any]:
+        """The mode's spec, degraded on an SDK without the approval handler:
+        `ask` then behaves as `agent` (reviewer on, nothing asks and hangs) and
+        says so once."""
+        spec = self._mode_spec()
+        if spec["ask"] and not sdk_supports_tool_approval():
+            if self.permission_mode == "ask" and not self._approval_notice_sent:
+                self._approval_notice_sent = True
+                self._emit("provider_notice", provider="cursor", kind="approval",
+                           summary="This box's cursor-sdk is older than 1.6.1 and cannot ask for "
+                                   "approval; the session runs in agent mode until it updates")
+            if self.permission_mode == "ask":
+                return MODES["agent"]
+        return spec
 
     def _construction_signature(self) -> str:
         """Construction-only inputs for the live agent.
@@ -292,10 +337,11 @@ class CursorSession:
         Mode-derived sandbox and auto-review stay here so changing either
         rebuilds before the next prompt. Explicit config overrides still win.
         """
-        spec = self._mode_spec()
+        spec = self._effective_spec()
         cfg = self.session_config
         return repr((
             bool(spec["sandbox"]),
+            self._approval_handler_on(),
             cfg.get("autoReview") if isinstance(cfg.get("autoReview"), bool) else spec["auto_review"],
             cfg.get("settingSources") if isinstance(cfg.get("settingSources"), list) else None,
             sorted(self._tool_lists().items()),
@@ -456,6 +502,7 @@ class CursorSession:
         self.status = mark
         self._emit("status", status=mark)
         self._stopped.set()
+        self._cancel_gates()
         await self._stdin_queue.put(None)
         if self._main_task is not None:
             try:
@@ -476,6 +523,7 @@ class CursorSession:
         self.status = "sleeping"
         self._emit("status", status="sleeping")
         self._stopped.set()
+        self._cancel_gates()
         run = self._run
         if run is not None:
             try:
@@ -694,6 +742,7 @@ class CursorSession:
             result = await run.wait()
             self._on_result(result)
         finally:
+            self._cancel_gates()
             self._run = None
             self._active_peer_request_id = None
             self._peer_shared_turn = False
@@ -896,6 +945,7 @@ class CursorSession:
         run = self._run
         if run is None:
             return
+        self._cancel_gates()
         try:
             await run.cancel()
             self._emit("interrupted")
@@ -941,8 +991,80 @@ class CursorSession:
 
     # ── interactions (none: see the module docstring) ───────────────────────
 
-    def respond_permission(self, perm_id: str, allow: bool, always: bool = False) -> bool:
-        return False
+    def respond_permission(self, perm_id: str, allow: bool, always: bool = False,
+                           message: str | None = None) -> bool:
+        # No "always": the SDK cannot persist a grant, so the card never offers it.
+        # `message` = a refusal's reason for the model (the hub's, §14.119).
+        fut = self._gates.pop(perm_id, None)
+        if fut is None or fut.done():
+            return False
+        fut.set_result({"allow": bool(allow), **({"message": message} if message else {})})
+        return True
+
+    def _cancel_gates(self) -> None:
+        """Resolve every open card as cancelled BEFORE interrupt/close: the SDK
+        blocks a bridge thread on each one, and a pending one would stall the
+        cancel (or the shutdown) until its timeout."""
+        for gate_id, fut in list(self._gates.items()):
+            self._emit("interaction_resolved", id=gate_id, kind="permission", outcome="cancelled")
+            if not fut.done():
+                fut.set_result(None)
+        self._gates.clear()
+
+    @staticmethod
+    def _approval_card(req: Any) -> tuple[str, dict[str, Any], Optional[str]] | None:
+        """SDK approval request → (tool, input, reason) in the vocabulary the
+        card already renders (Bash/Write/Read…); None = a kind we do not know."""
+        kind = getattr(req, "kind", None)
+        reason = getattr(req, "reason", None)
+        if kind == "shell":
+            return "Bash", {"command": req.command, "cwd": req.working_directory}, reason
+        if kind == "write":
+            inp: dict[str, Any] = {"file_path": req.path}
+            if req.is_new_file:
+                inp["new_file"] = True
+            inp["diff"] = (req.diff or "")[:6000]
+            return "Write", inp, reason
+        if kind == "delete":
+            return "Delete", {"file_path": req.path}, None
+        if kind == "read":
+            return "Read", {"file_path": req.path}, reason
+        if kind == "mcp":
+            return (f"mcp__{req.server_name}__{req.tool_name}",
+                    CursorSession._json_safe(dict(req.args or {})), reason)
+        return None
+
+    async def _on_tool_approval(self, req: Any) -> Any:
+        """The SDK's approval callback, run on THIS loop (the client was
+        launched here, so the SDK bridges its thread to us). Always returns a
+        decision; every exit path resolves the card."""
+        sdk = require_sdk()
+        card = self._approval_card(req)
+        if card is None or self._stopped.is_set():
+            return sdk.ToolRejected("Charon cannot ask the user about this kind of request, so it was not run.")
+        tool, inp, reason = card
+        gate_id = f"perm-{uuid.uuid4().hex[:16]}"
+        fut = asyncio.get_running_loop().create_future()
+        self._gates[gate_id] = fut
+        self._emit("permission_request", id=gate_id, tool=tool, input=inp,
+                   expires_at=int(time.time() + GATE_TIMEOUT_S) + 1,
+                   **({"reason": reason.strip()[:2000]} if isinstance(reason, str) and reason.strip() else {}))
+        try:
+            answer = await asyncio.wait_for(fut, timeout=GATE_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            self._emit("interaction_resolved", id=gate_id, kind="permission", outcome="expired")
+            return sdk.ToolRejected("Nobody answered the approval request in time, so it was not run.")
+        except asyncio.CancelledError:
+            self._emit("interaction_resolved", id=gate_id, kind="permission", outcome="cancelled")
+            raise
+        finally:
+            self._gates.pop(gate_id, None)
+        if answer is None:
+            return sdk.ToolRejected("The request was cancelled, so it was not run.")
+        if answer.get("allow"):
+            return sdk.ToolApproved()
+        reason = answer.get("message")
+        return sdk.ToolRejected(reason if isinstance(reason, str) and reason.strip() else DENY_TEXT)
 
     def respond_question(self, q_id: str, answers: Any) -> bool:
         return False

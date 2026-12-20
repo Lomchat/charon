@@ -79,6 +79,8 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
+from .browser_shim import ensure_browser_script
+
 PROTO_VERSION = 1
 READ_CHUNK = 65536          # one os.read per readable callback
 SPOOL_MAX_BYTES = 8 * 1024 * 1024
@@ -122,8 +124,10 @@ class Holder:
         cols: int,
         rows: int,
         shells_dir: Path,
+        browser: Optional[str] = None,
     ) -> None:
         self.shell_id = shell_id
+        self.browser = browser
         self.cwd = cwd
         self.name = name
         self.cols = max(2, min(500, int(cols or 120)))
@@ -158,6 +162,8 @@ class Holder:
                 pass
             env = dict(os.environ)
             env['TERM'] = 'xterm-256color'
+            if self.browser and not env.get('BROWSER'):
+                env['BROWSER'] = self.browser
             shell = _login_shell()
             try:
                 os.execvpe(shell, [os.path.basename(shell), '-l'], env)
@@ -523,6 +529,7 @@ def holder_main(
         cols=cols,
         rows=rows,
         shells_dir=state_dir / "shells",
+        browser=ensure_browser_script(state_dir),
     )
     try:
         asyncio.run(holder.run())

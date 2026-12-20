@@ -23,7 +23,7 @@ import type { PermissionMode } from '@/lib/server/hub/types';
 import type { WorkerEvent, WorkerStatus, AccountUsage, WaitingInput } from '@/lib/server/hub/types';
 import { getAgentClientForVpsId } from './AgentClientPool';
 import { deleteSubtree, handlePeerKillRequest, handlePeerSpawnRequest, wakeForParentMessage, wakeForPeerAnswer } from '@/lib/server/hub/subSessions';
-import { handlePeerScheduleRequest, settleReminderTurn } from '@/lib/server/hub/reminderStore';
+import { handlePeerScheduleRequest, settleReminderTurn, userTimezone } from '@/lib/server/hub/reminderStore';
 import { peerPendingFromWire } from '@/lib/peerPending';
 import type { AgentSessionInfo } from './types';
 import { sendPushToAll } from '@/lib/server/hub/webPush';
@@ -133,6 +133,15 @@ const TOKEN_USAGE_BROADCAST_MS = 300;
 // A `live_activity` whose beat is unchanged (counters, reasoning tail, a
 // command's last line) is sent at most this often (§14.124).
 const LIVE_PROGRESS_MS = 1_000;
+
+/** `14:20`, or `Mon 09:00` past today: a limit reset in the user's zone. */
+function untilClock(ms: number): string {
+  const timeZone = userTimezone();
+  const day = (t: number) => new Intl.DateTimeFormat('en-CA', { timeZone, dateStyle: 'short' }).format(t);
+  const clock = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit' }).format(ms);
+  if (day(ms) === day(Date.now())) return clock;
+  return `${new Intl.DateTimeFormat('en-GB', { timeZone, weekday: 'short' }).format(ms)} ${clock}`;
+}
 
 // Resolve the effective (model, fallback_model, effort) for a new session:
 // per-session opts win, otherwise fall back to the global defaults in
@@ -2223,7 +2232,8 @@ export class SessionStream {
         if (this.isReplaying) break;
         if (ev.clear === true) this._broadcast({ type: 'assistant_preview', clear: true });
         // Settings → Claude → Live text off: each block appears once complete.
-        else if (getSetting('claude.live_text') === 'false') break;
+        // Codex previews its messages too (agent ≥0.187.0): not that setting's.
+        else if (this.kind === 'claude' && getSetting('claude.live_text') === 'false') break;
         else if (typeof ev.delta === 'string' && ev.delta && Number.isInteger(ev.offset) && (ev.offset as number) >= 0) {
           this._broadcast({ type: 'assistant_preview', delta: ev.delta, offset: ev.offset as number });
         }
@@ -3435,7 +3445,11 @@ export class SessionStream {
         // A provider retry is not the turn's error: if the retries run out, a
         // non-retrying error follows and names the failure.
         if (ev.retrying !== true) this.pendingAgentError = { msg: ev.msg, fatal: ev.fatal === true };
-        this._broadcast({ type: 'error', msg: ev.msg, fatal: ev.fatal, ...(ev.retrying === true ? { retrying: true } : {}) });
+        // A retry waiting out an account limit names its reset, in the user's zone.
+        const resetsAt = (ev as { resets_at?: unknown }).resets_at;
+        const errorMsg = ev.retrying === true && typeof resetsAt === 'number' && typeof ev.msg === 'string'
+          ? `${ev.msg} · until ${untilClock(resetsAt * 1000)}` : ev.msg;
+        this._broadcast({ type: 'error', msg: errorMsg, fatal: ev.fatal, ...(ev.retrying === true ? { retrying: true } : {}) });
         // Fatal means the SDK/session itself cannot continue and there may be
         // no following stop event. Persist now; a later stop is deduped by the
         // per-turn flag and replay identity.
