@@ -8523,13 +8523,16 @@ html:not([data-file-icons='mono']) .tt-row:not(.ignored) > .tt-ico.fi { opacity:
 
 /* The header owns the size query: adapt to the chat column, not the viewport. */
 .app-bar { display: block; container: session-header / inline-size; }
-.session-header-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(390px, max-content) minmax(0, 1fr); align-items: center; gap: 12px; width: 100%; }
+.session-header-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(390px, max-content) minmax(max-content, 1fr); align-items: center; gap: 12px; width: 100%; }
 /* The centre block keeps its 390px and grows ONLY when its text asks for it
    — an effort like "ultracode", a long model id, a usage answer that is a
    link — never to fill the row: its track is its own max-content, centred
    between two equal sides. Growth stops at the header's SLACK (`100cqi -
    460px`: each side keeps ~230px, the action buttons and a session name) and
    at `--runtime-max`; it never drops below the original 390px.
+   The actions' track never drops under their width: when they outgrow their
+   half, the NAME's side gives and the block slides left, never under them
+   (§ Header actions under pressure).
    Content that would wrap to three lines (a usage LINK, a stacked
    parameter-set effort §14.103, `wants-room` for a long model id — no
    selector can measure text) may take a little more. A VARIABLE: the narrow
@@ -8700,6 +8703,30 @@ html:not([data-file-icons='mono']) .tt-row:not(.ignored) > .tt-ico.fi { opacity:
   .session-header-controls { grid-column: 1 / -1; grid-row: 2; }
   .session-runtime-panel { grid-row: 3; }
   .app-bar .runtime-cell { padding: 10px; min-height: 52px; }
+}
+/* ── Header actions under pressure (desktop, full header) ──────────────────
+   Centred, the panel leaves each side (width − 414px) / 2. Actions that need
+   more first tighten to the reduced header's 26px, then the panel slides (the
+   actions' track never shrinks, above). Claude and Codex show 8 (268px, 215px
+   tight: centred from a 950px / 844px header), so 7+ tighten under 950px and
+   take two lines under 741px, where the name would keep under ~110px; every
+   header does under 701px. 6 (200px, 161px tight) tighten under 814px. */
+@media (min-width: 821px) {
+  @container session-header (min-width: 741px) and (max-width: 949px) {
+    .app-bar:not(.is-reduced) .session-header-actions:has(> :nth-child(7)) { gap: 1px; }
+    .app-bar:not(.is-reduced) .session-header-actions:has(> :nth-child(7)) > .session-action { width: 26px; padding: 5px; }
+  }
+  @container session-header (min-width: 701px) and (max-width: 813px) {
+    .app-bar:not(.is-reduced) .session-header-actions:not(:has(> :nth-child(7))) { gap: 1px; }
+    .app-bar:not(.is-reduced) .session-header-actions:not(:has(> :nth-child(7))) > .session-action { width: 26px; padding: 5px; }
+  }
+  @container session-header (min-width: 701px) and (max-width: 740px) {
+    .app-bar:not(.is-reduced) .session-header-layout:has(.session-header-actions > :nth-child(7)) { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
+    .app-bar:not(.is-reduced) .session-header-layout:has(.session-header-actions > :nth-child(7)) > .bar-ident { grid-column: 1; grid-row: 1; }
+    .app-bar:not(.is-reduced) .session-header-layout:has(.session-header-actions > :nth-child(7)) > .session-header-controls { grid-column: 2; grid-row: 1; }
+    .app-bar:not(.is-reduced) .session-header-layout:has(.session-header-actions > :nth-child(7)) > .session-runtime-panel { grid-column: 1 / -1; grid-row: 2; max-width: 400px; }
+    .app-bar:not(.is-reduced) .session-header-layout:has(.session-header-actions > :nth-child(7)) > .session-runtime-panel:is(.wants-room, :has(.runtime-usage-link, .runtime-effort-params)) { max-width: 480px; }
+  }
 }
 
 
