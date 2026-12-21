@@ -1040,7 +1040,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
     // `account_usage`, and a resync refetches it (usageKeysRef).
     hydrateCachedUsage(accountUsageTargets.split('\u0001').filter((t) => !usageKeysRef.current.has(t)));
   }, [accountUsageTargets, hydrateCachedUsage]);
-  const { notices: modelNotices, markSeen: markModelsSeen, hasNewModels } = useModelNotices();
+  const { notices: modelNotices, markSeen: markModelsSeen, hasNewModels } = useModelNotices(backends);
   const [dataOpen, setDataOpen] = useState(false);
   const [routinesOpen, setRoutinesOpen] = useState(false);
   // `/routine` in a composer: the modal opens on a new routine prefilled.
