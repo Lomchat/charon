@@ -29,6 +29,10 @@ export const RENDER_NULL_ROLES = ['user_question', 'exit_plan_request'] as const
 export const CONVERSATION_EVENT_TYPES = ['compaction', 'scheduled_fire', 'structured_output', 'fork_point', 'external_message',
   'peer_message_status', 'interaction_resolved'] as const;
 
+/** A provider's notice (a refusal, a warning) is a ROLE of its own, a
+ *  conversation slot: shown in both views. The `provider_notice` event type
+ *  below = rows written before that. */
+
 /** `event` row types that produce a Msg in `rebuildStateFromMessages`. */
 export const RENDERED_EVENT_TYPES = ['thinking', 'compaction', 'scheduled_fire', 'structured_output', 'fork_point', 'external_message',
   'plan_update', 'peer_message_status', 'provider_notice'] as const;
@@ -121,6 +125,7 @@ export const FRAME_SNAPSHOT_CLASS: Record<KnownFrameType, SnapshotClass> = {
   effort_changed: 'durable',
   fast_mode: 'durable',               // `fastModeVerdict` (stream memory, set before the publish)
   effective_model: 'durable',
+  model_substitution: 'durable',
   session_id: 'durable',
   transcript_reset: 'durable',       // the rollback deleted the rows first
   bg_tasks_snapshot: 'durable',      // the warm registry the next window GET returns

@@ -242,6 +242,7 @@ OPS = frozenset({
     "set_session_handle",
     "set_session_name",
     "set_goal",
+    "set_switch_on_flag",
     "side_question",
     "prompt_suggestion",
     "sleep_session",
@@ -857,6 +858,15 @@ async def run(method: str, params: dict[str, Any], session: Any, host: Any) -> A
             return {"ok": False, "reason": "unavailable"}
         return await fn(objective.strip() if objective else None, budget)
 
+    if method == "set_switch_on_flag":
+        on = params.get("on")
+        if not isinstance(on, bool):
+            raise RpcError(ERR_INVALID_PARAMS, "on must be a boolean")
+        fn = getattr(session, "set_switch_on_flag", None)
+        if not callable(fn):
+            return {"ok": False, "reason": "unavailable"}
+        return await fn(on)
+
     if method == "set_effort":
         s = session
         effort = params.get("effort")
@@ -997,6 +1007,7 @@ async def run(method: str, params: dict[str, Any], session: Any, host: Any) -> A
         s._main_task = None
         s._connection_changing = False
         if "model" in params:
+            s._effective_model = None  # as `set_model`: judged against this pick
             s._emit("model_changed", model=s.model, fallback_model=s.fallback_model, applied_at_next_start=False)
         if "effort" in params:
             s._emit("effort_changed", effort=s.effort, applied_at_next_start=False)

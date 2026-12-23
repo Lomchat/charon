@@ -303,6 +303,10 @@ export const agentSessions = sqliteTable('agent_sessions', {
   // row (session_messages.model). NULL until the first turn on an
   // agent >= 0.6.0.
   effectiveModel: text('effective_model'),
+  // Another model answers instead of the chosen one (lib/modelSubstitution.ts,
+  // §14.143): JSON `ModelSubstitution`; NULL = the chosen one answers, or
+  // nothing has answered since it was picked. Read as `modelSubstitution`.
+  modelSubstitutionJson: text('model_substitution'),
   // Durable "the user asked this session to sleep" intent (0/1). Set by
   // sleepSession / forceStopSession; cleared when the agent confirms 'sleeping'
   // or on resume. Guards against reconcileVpsAgentState RESURRECTING a session
@@ -429,6 +433,9 @@ export const sessionMessages = sqliteTable('session_messages', {
   // rows persisted before this column existed, and until the agent (>= 0.6.0)
   // has reported an effective model.
   model: text('model'),
+  // Assistant rows answered by a stand-in (§14.143): the model that should
+  // have answered. Stamped at flush, so a later pick never repaints history.
+  substitutedFor: text('substituted_for'),
   // NULL = legacy/imported message (keep its historical appearance), 0 =
   // intermediate text, 1 = the assistant answer finalized by this turn's stop.
   assistantFinal: integer('assistant_final'),

@@ -40,7 +40,8 @@ export function wordsQuery(terms: string[]): string {
 
 /** Roles a view never draws (the hit would lead nowhere). */
 function hiddenRoles(view: TranscriptView): string[] {
-  return view === 'conversation' ? [...TECHNICAL_ROLES, ...RENDER_NULL_ROLES] : [...RENDER_NULL_ROLES];
+  // A provider's notice is JSON, no one's words.
+  return [...RENDER_NULL_ROLES, 'provider_notice', ...(view === 'conversation' ? TECHNICAL_ROLES : [])];
 }
 
 // Newest first; snippet markers \u0002 … \u0003 (never in text a user reads).

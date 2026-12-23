@@ -1448,6 +1448,9 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
 /* Scheduled tasks on a ready session (lib/scheduledTasks.ts), beside the draft pencil. */
 .cs-sched { display: inline-flex; flex-shrink: 0; color: var(--info); }
 .cs-sched svg { width: 10px; height: 10px; }
+/* ⚠ = another model answers than the chosen one, or none (§14.143). */
+.cs-swapped { display: inline-flex; flex-shrink: 0; color: var(--attention); }
+.cs-swapped svg { width: 12px; height: 12px; }
 .cs-state {
   flex-shrink: 0; font-family: var(--display); font-size: 8px;
   letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-muted);
@@ -2520,7 +2523,7 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
 }
 .bubble.role-user, .bubble.role-scheduled_fire, .bubble.role-scheduled-resume { --fold-edge: var(--info); }
 .bubble.role-assistant { --fold-edge: var(--accent); }
-.bubble.role-error, .bubble.tool-use.err { --fold-edge: var(--danger-strong); }
+.bubble.tool-use.err { --fold-edge: var(--danger-strong); }
 .bubble.thinking { --fold-edge: var(--lavender); }
 .bubble.tool-use.running { --fold-edge: var(--accent-strong); }
 .bubble.tool-result.orphan { --fold-edge: var(--diff-add); }
@@ -2862,8 +2865,9 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   min-width: 0; flex-shrink: 1;
 }
-/* Not the selected model: red, like the runtime cell's `.has-mismatch`. */
-.bubble .bubble-h .model-chip.is-substituted { color: var(--danger-strong); opacity: 1; }
+/* Not the chosen model (§14.143): red, like the runtime cell's `.has-mismatch`. */
+.bubble .bubble-h .model-chip.is-substituted { color: var(--danger-strong); opacity: 1; font-weight: 700; }
+.bubble .bubble-h .model-chip.is-substituted s { font-weight: 400; opacity: .65; }
 /* Changed in the history editor (§14.133). */
 .bubble .bubble-h .bubble-edited { font-family: var(--mono); font-size: 9.5px; color: var(--text-muted); opacity: .7; }
 
@@ -2951,8 +2955,9 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
 .bubble.role-user .tag { color: var(--info); }
 .bubble.role-assistant { border-color: var(--accent); background: color-mix(in srgb, var(--accent) calc(5% * var(--bubble-tint)), transparent); }
 .bubble.role-assistant.intermediate { border: 0; }
-.bubble.role-error { border-color: color-mix(in srgb, var(--danger-strong) 72%, transparent); background: color-mix(in srgb, var(--danger-deep) calc(10% * var(--bubble-tint)), transparent); }
-.bubble.role-error .tag { color: var(--danger-strong); }
+/* Answered by another model than the chosen one (§14.143): an outline only (the
+   answer itself is fine), whatever the theme draws around a bubble. */
+.bubble.role-assistant.is-substituted { border: 1px solid var(--danger-strong); }
 /* The finish on screen (§14.47, SessionView `finishMsgId`): the answer of a
    session whose finish is still unread pulses like the sidebar card — green,
    red for a failed turn — until the user acts on the session (SessionView
@@ -2997,17 +3002,6 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
   .bubble.finish-cue::before { display: none; }
   .compaction-marker.finish-cue .cm-label { border-color: var(--finish); box-shadow: 0 0 8px 1px color-mix(in srgb, var(--finish) 35%, transparent); }
   .compaction-marker.finish-cue .cm-label::before { display: none; }
-}
-.bubble.role-error .error-kind {
-  font-family: var(--mono); font-size: 9.5px; color: var(--danger-soft); opacity: 0.8;
-}
-.bubble.role-error .error-message { color: var(--danger-soft); }
-.bubble.role-error .error-details { margin-top: 8px; color: var(--text-muted); }
-.bubble.role-error .error-details summary { cursor: pointer; font-size: 10.5px; opacity: 0.7; }
-.bubble.role-error .error-details pre {
-  max-height: 240px; overflow: auto; margin: 7px 0 0; padding: 8px;
-  border-radius: var(--radius-md); background: color-mix(in srgb, var(--shade) 28%, transparent); white-space: pre-wrap;
-  overflow-wrap: anywhere; font: 10px/1.45 var(--mono);
 }
 .bubble.role-scheduled-resume {
   border-color: color-mix(in srgb, var(--info) 55%, transparent); background: color-mix(in srgb, var(--info) calc(7% * var(--bubble-tint)), transparent);
@@ -3073,6 +3067,15 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
   font-size: 11px; letter-spacing: 0.01em;
 }
 .compaction-marker.provider-notice { color: var(--warning); }
+/* Every error of the chat (Message.tsx § SessionErrorLine), a refusal's swap
+   included: the line in red, what follows it quiet. */
+.compaction-marker.provider-notice.is-error { color: var(--danger-strong); font-weight: 600; }
+.provider-notice .pn-fact, .provider-notice .pn-details { font-weight: 400; }
+.provider-notice .pn-fact { color: var(--text-muted); margin-top: 2px; }
+.provider-notice .bubble-continue, .provider-notice .bubble-reauth {
+  justify-content: center; padding: 0; border: 0; background: none; font-weight: 400;
+}
+.provider-notice :is(.bubble-continue, .bubble-reauth) span { flex: 0 1 auto; min-width: 0; color: var(--text-muted); }
 .compaction-marker.provider-notice.is-info { color: var(--text-muted); }
 .provider-notice .cm-label { max-width: 80%; text-align: center; overflow-wrap: anywhere; }
 .provider-notice .pn-details { color: var(--text-muted); text-align: left; white-space: pre-wrap; }

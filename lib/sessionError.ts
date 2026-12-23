@@ -1,11 +1,13 @@
-import { isSessionProvider, type SessionProvider } from './sessionCapabilities';
+import { PROVIDERS, isSessionProvider, type SessionProvider } from './sessionCapabilities';
 
 // Durable, provider-neutral description of a blocking session error. Stored in
 // session_messages with role='error': the historical table name is a
 // compatibility detail, while this payload is shared by Claude and Codex.
 // `interrupted`: a turn stopped on purpose (stop button, a parent's
 // interrupt_sub_session) — a card, never a failure (`interruptedSessionError`).
-export type SessionErrorKind = 'authentication' | 'rate_limit' | 'transport' | 'api' | 'interrupted';
+// `refusal`: the provider's safeguards declined and no other model took over
+// (`refusalSessionError`).
+export type SessionErrorKind = 'authentication' | 'rate_limit' | 'transport' | 'api' | 'interrupted' | 'refusal';
 export type SessionErrorAction = 'sign_in' | 'continue' | null;
 
 export type SessionErrorPayload = {
@@ -39,10 +41,13 @@ export function classifySessionError(input: {
   hint?: string | null;
   apiStatus?: string | number | null;
   resetAt?: number | null;
+  /** The provider typed this failure as something else than a login one: its
+   *  prose ("max_tokens … invalid") must not sign the account out. */
+  notAuth?: boolean;
 }): SessionErrorPayload {
   const message = cleanMessage(input.message);
   const evidence = `${input.hint ?? ''}\n${input.apiStatus ?? ''}\n${message}`;
-  const kind: SessionErrorKind = AUTH_RE.test(evidence)
+  const kind: SessionErrorKind = !input.notAuth && AUTH_RE.test(evidence)
     ? 'authentication'
     : LIMIT_RE.test(evidence)
       ? 'rate_limit'
@@ -70,13 +75,41 @@ export function interruptedSessionError(provider: SessionProvider, by: string | 
   };
 }
 
+/** The agent's word on a refusal that ended the turn (§14.143). */
+export type DeclinedTurn = {
+  model: string;
+  /** "safeguards: bio" */
+  why: string;
+  /** The user chose to stop rather than switch models. */
+  by_setting?: boolean;
+  /** The provider dropped the refused message from its context. */
+  withdrawn?: boolean;
+};
+
+/** The card of a turn the safeguards ended: every line is shown, no Continue
+ *  (the same context would be declined again). */
+export function refusalSessionError(provider: SessionProvider, d: DeclinedTurn): SessionErrorPayload {
+  const model = d.model.replace(/^claude-/, '') || 'The model';
+  const category = /^safeguards: (.+)$/.exec(d.why)?.[1];
+  return {
+    type: 'session_error', provider, kind: 'refusal',
+    message: [
+      `Stopped: ${model}'s safeguards flagged this conversation${category ? ` (${category})` : ''}.`,
+      d.by_setting ? `No other model took over, as set in Settings › ${PROVIDERS[provider].label}.` : 'No other model could take over.',
+      d.withdrawn ? 'Your last message was not kept: send it again.' : 'What was done before the stop is kept.',
+      'To go on: another model here, or a new session.',
+    ].join('\n'),
+    action: null, fatal: false, resetAt: null,
+  };
+}
+
 export function parseSessionError(value: string | null | undefined): SessionErrorPayload | null {
   if (!value) return null;
   try {
     const p = JSON.parse(value) as Partial<SessionErrorPayload>;
     if (p?.type !== 'session_error') return null;
     if (!isSessionProvider(p.provider)) return null;
-    if (!['authentication', 'rate_limit', 'transport', 'api', 'interrupted'].includes(String(p.kind))) return null;
+    if (!['authentication', 'rate_limit', 'transport', 'api', 'interrupted', 'refusal'].includes(String(p.kind))) return null;
     if (typeof p.message !== 'string' || !p.message.trim()) return null;
     const action = p.action === 'sign_in' || p.action === 'continue' ? p.action : null;
     return {

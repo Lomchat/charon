@@ -669,7 +669,9 @@ def _short_model(model: Any) -> str:
 
 def _refusal_notice(sub: str, d: dict[str, Any]) -> dict[str, Any]:
     """A model that declined (`model_refusal_fallback|no_fallback`) ⇒ one
-    `provider_notice` per refusal (`each`: never merged with an earlier one)."""
+    `provider_notice` per refusal (`each`: never merged with an earlier one).
+    `substitution`: the main thread's model is swapped for the rest of the
+    session (`scope` session, or absent on older CLIs), not one answer's."""
     category = d.get("api_refusal_category")
     why = f" ({category})" if isinstance(category, str) and category.strip() else ""
     if sub == "model_refusal_fallback":
@@ -683,6 +685,14 @@ def _refusal_notice(sub: str, d: dict[str, Any]) -> dict[str, Any]:
     details = d.get("api_refusal_explanation") or d.get("content")
     if isinstance(details, str) and details.strip():
         notice["details"] = details.strip()[:2000]
+    asked, got = d.get("original_model"), d.get("fallback_model")
+    if sub == "model_refusal_no_fallback":
+        notice["declined"] = {"model": str(asked or ""),
+                              "why": f"safeguards: {category.strip()}" if why else "safeguards"}
+    if (sub == "model_refusal_fallback" and d.get("scope") != "local"
+            and isinstance(asked, str) and asked and isinstance(got, str) and got):
+        notice["substitution"] = {"asked": asked, "got": got,
+                                  "why": f"safeguards: {category.strip()}" if why else "safeguards"}
     return notice
 
 
@@ -887,6 +897,11 @@ class AgentSession:
             # The CLI's next-prompt suggestions (`claude.prompt_suggestions`,
             # §14.138), sent at every start like the window above.
             "promptSuggestions": raw_cfg.get("promptSuggestions") is True,
+            # The CLI's `switchModelsOnFlag` (`claude.switch_on_flag`, §14.143):
+            # False = a safeguards refusal ends the turn instead of handing the
+            # session to another model. None = an older hub, the CLI decides.
+            "switchModelsOnFlag": raw_cfg["switchModelsOnFlag"]
+            if isinstance(raw_cfg.get("switchModelsOnFlag"), bool) else None,
         }
 
     def __init__(
@@ -986,6 +1001,11 @@ class AgentSession:
         # hallucinated wrong version (LLMs don't reliably know their own
         # version). Source of truth is the API metadata, not Claude's text.
         self._effective_model: str | None = None
+        # A refusal no model took over, until the CLI says whose turn it ends
+        # (the main thread's, a sub-agent's); and whether this turn ran a tool:
+        # without one the CLI withdraws the refused prompt from the context.
+        self._refused: dict[str, Any] | None = None
+        self._turn_used_tool = False
         # Live token-usage accounting for the CURRENT turn (CLAUDE.md §14.50).
         # Reset at each turn start; fed by the raw Anthropic stream events
         # (StreamEvent) when include_partial_messages is on.
@@ -1327,6 +1347,9 @@ class AgentSession:
         self.model = model or None
         if fallback_model is not None:
             self.fallback_model = fallback_model or None
+        # The next answer says its model again, even unchanged: the hub judges
+        # it against this pick (a stand-in may now be the choice, or not).
+        self._effective_model = None
         deferred = self._client is not None
         if self._client is not None:
             setter = getattr(self._client, "set_model", None)
@@ -1382,6 +1405,28 @@ class AgentSession:
         )
         await self._save_state()
         return deferred
+
+    async def set_switch_on_flag(self, on: bool) -> dict[str, Any]:
+        """What a safeguards refusal does from now on (§14.143): applied to
+        the running CLI, kept for the next start."""
+        if self.session_config.get("switchModelsOnFlag") is on:
+            return {"ok": True, "noop": True}
+        self.session_config["switchModelsOnFlag"] = on
+        await self._save_state()
+        send = getattr(getattr(self._client, "_query", None), "_send_control_request", None)
+        if send is None:
+            return {"ok": True, "applied_at_next_start": True}
+        try:
+            await asyncio.wait_for(send({"subtype": "apply_flag_settings",
+                                         "settings": {"switchModelsOnFlag": on}}), timeout=15.0)
+        except Exception as e:
+            return {"ok": True, "applied_at_next_start": True, "error": str(e)[:200]}
+        return {"ok": True}
+
+    @staticmethod
+    def _refusal_of_a_part(notice: dict[str, Any]) -> dict[str, Any]:
+        """A refusal that ended no turn of ours (a sub-agent's): a line."""
+        return {k: v for k, v in notice.items() if k != "declined"}
 
     async def _apply_effort_live(self, started: tuple[bool, bool] | None) -> bool:
         """`apply_flag_settings {effortLevel}` on the running CLI. ⚠ An
@@ -2463,6 +2508,16 @@ class AgentSession:
                 synthetic = (msg_model == "<synthetic>") if isinstance(msg_model, str) and msg_model else None
                 if getattr(ev, "parent_tool_use_id", None) or msg_model == "<synthetic>":
                     msg_model = None
+                refused, self._refused = self._refused, None
+                if refused is not None:
+                    if synthetic and getattr(ev, "stop_reason", None) == "refusal" \
+                            and not getattr(ev, "parent_tool_use_id", None):
+                        # The turn ends here: the hub writes ONE card from this,
+                        # in place of the CLI's own "API Error" bubble.
+                        refused["declined"]["withdrawn"] = not self._turn_used_tool
+                        out.append(refused)
+                        return out
+                    out.append(self._refusal_of_a_part(refused))
                 if isinstance(msg_model, str) and msg_model and msg_model != self._effective_model:
                     self._effective_model = msg_model
                     out.append({"event": "effective_model", "model": msg_model})
@@ -2472,9 +2527,21 @@ class AgentSession:
                 # with a documented pile of anti-false-positive guards. This is
                 # the same fact, stated. It LAYERS over the regex rather than
                 # replacing it: an older CLI still only says it in prose.
-                err_kind = _field(getattr(ev, "error", None), "type", "kind", "code")
-                if isinstance(err_kind, str) and err_kind:
-                    out.append({"event": "turn_error", "kind": err_kind})
+                # A plain string on the current SDK, an object on older ones.
+                # Main thread only: a sub-agent's failure ends no turn of ours.
+                err = getattr(ev, "error", None)
+                err_kind = err if isinstance(err, str) else _field(err, "type", "kind", "code")
+                if isinstance(err_kind, str) and err_kind and not getattr(ev, "parent_tool_use_id", None):
+                    said = "\n".join(t for b in getattr(ev, "content", []) or []
+                                     if type(b).__name__ == "TextBlock"
+                                     and isinstance(t := getattr(b, "text", None), str) and t) if synthetic else ""
+                    out.append({"event": "turn_error", "kind": err_kind,
+                                **({"message": said[:16_000]} if said else {})})
+                    if said:
+                        # The CLI's words about its failure, no one's answer:
+                        # the hub shows them as the turn's error, once.
+                        self._preview_reset()
+                        return out
                 # The transcript's own uuid for THIS message. Forking branches
                 # at a transcript entry and the SDK identifies it by this id, so
                 # without it the only possible fork is "the whole conversation".
@@ -2501,6 +2568,8 @@ class AgentSession:
                         if thinking:
                             out.append({"event": "thinking", "text": thinking})
                     elif bt == "ToolUseBlock":
+                        if not getattr(ev, "parent_tool_use_id", None):
+                            self._turn_used_tool = True
                         tname = getattr(block, "name", "")
                         tinput = getattr(block, "input", {}) or {}
                         out.append({
@@ -2922,6 +2991,10 @@ class AgentSession:
                 if disk is not None:
                     out.append(disk)
 
+                if self._refused is not None:
+                    out.append(self._refusal_of_a_part(self._refused))
+                    self._refused = None
+                self._turn_used_tool = False
                 blocking_turn_error = self._blocking_turn_error
                 stop_ev: dict[str, Any] = {
                     "event": "stop",
@@ -3028,8 +3101,14 @@ class AgentSession:
                         if limit is not None:
                             retry["resets_at"] = limit[1]
                         out.append(retry)
-                elif sub in ("model_refusal_fallback", "model_refusal_no_fallback"):
+                elif sub == "model_refusal_fallback":
                     out.append(_refusal_notice(sub, sdata))
+                elif sub == "model_refusal_no_fallback":
+                    if self._refused is not None:
+                        out.append(self._refusal_of_a_part(self._refused))
+                    self._refused = _refusal_notice(sub, sdata)
+                    self._refused["declined"]["by_setting"] = \
+                        self.session_config.get("switchModelsOnFlag") is False
                 elif sub == "permission_denied":
                     out.append(_denied_notice(sdata))
                 elif sub == "session_writes_lost":
@@ -3400,6 +3479,8 @@ class AgentSession:
                 # The SDK must opt in (`sdk_opt_in_required` otherwise); the
                 # CLI still refuses per model/account and says so at init.
                 inline_settings["fastMode"] = True
+            if self.session_config.get("switchModelsOnFlag") is not None:
+                inline_settings["switchModelsOnFlag"] = self.session_config["switchModelsOnFlag"]
             if self.session_config.get("autoCompactWindow"):
                 # Pinned by the hub: the CLI's own "auto" window moves with
                 # its rollouts (toward 400K on 1M models).

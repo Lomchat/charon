@@ -19,7 +19,7 @@ export const COPY_SLICE_MS = 8;
 const TAIL_ROWS = 600;
 
 const USAGE_LEDGERS = `role = 'event' AND (content LIKE '%"type":"endpoint_usage"%' OR content LIKE '%"type":"turn_usage"%')`;
-const PLAIN = ['role', 'content', 'wire_content', 'model', 'ts_ms', 'created_at'];
+const PLAIN = ['role', 'content', 'wire_content', 'model', 'substituted_for', 'ts_ms', 'created_at'];
 const FULL = [...PLAIN, 'cli_uuid', 'edited_at', 'assistant_final',
   'snapshot_file_path', 'snapshot_phase', 'snapshot_tool_use_id', 'snapshot_truncated'];
 

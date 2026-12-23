@@ -51,6 +51,7 @@ export const publicMessageColumns = {
   role: sessionMessages.role,
   content: sql<string>`coalesce(${sessionMessages.wireContent}, ${sessionMessages.content})`,
   model: sessionMessages.model,
+  substitutedFor: sessionMessages.substitutedFor,
   assistantFinal: sessionMessages.assistantFinal,
   seq: sessionMessages.seq,
   tsMs: sessionMessages.tsMs,
@@ -99,7 +100,7 @@ function latestSnapshotMetadata(sessionId: string): AgentSessionMessage[] {
           type: 'edit_snapshot', file_path: r.filePath, phase: r.phase, tool_use_id: r.toolUseId,
           truncated: r.truncated === 1, content: null, contentStripped: true,
         }),
-        model: null, assistantFinal: null, seq: null, tsMs: r.tsMs, cliUuid: null, turnUsageJson: null,
+        model: null, substitutedFor: null, assistantFinal: null, seq: null, tsMs: r.tsMs, cliUuid: null, turnUsageJson: null,
         editedAt: null, peerReplyTo: null, createdAt: r.createdAt,
       } as AgentSessionMessage);
     }

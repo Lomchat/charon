@@ -16,7 +16,7 @@ const ALL_TYPES = [
   'tool_use', 'tool_result', 'tool_progress', 'edit_progress', 'plan_progress', 'plan_update',
   'tool_activity', 'permission_request', 'user_question', 'exit_plan_request', 'interaction_resolved',
   'prefill_input', 'reconnecting', 'edit_snapshot', 'mode_changed', 'model_changed', 'effort_changed',
-  'effective_model', 'bg_task', 'bg_task_progress', 'usage', 'session_token_usage', 'stop',
+  'effective_model', 'model_substitution', 'bg_task', 'bg_task_progress', 'usage', 'session_token_usage', 'stop',
   'compaction', 'scheduled_fire', 'provider_notice', 'session_info', 'rate_limit', 'external_message', 'peer_message_status', 'peer_reply_sent',
   'turn_error', 'error',
   'status', 'user_echo', 'blocking_error', 'scheduled_resume', 'thinking_flushed',
@@ -41,7 +41,8 @@ const LEGACY_LOW = [
   'bg_tasks_snapshot', 'session_list_changed', 'tabs_changed', 'settings_changed', 'account_usage',
   'account_profiles_changed', 'file_activity', 'session_info', 'turn_error', 'rate_limit',
 ];
-const NEW_LOW = ['session_summary', 'pending_snapshot', 'model_notices', 'install_started', 'install_finished', 'shell_unread', 'compacting', 'held_inputs', 'runtime_outdated', 'session_activity'];
+const NEW_LOW = [
+  'model_substitution', 'session_summary', 'pending_snapshot', 'model_notices', 'install_started', 'install_finished', 'shell_unread', 'compacting', 'held_inputs', 'runtime_outdated', 'session_activity'];
 // C17: legacy LOW frames no browser consumes — bus subscribers only.
 const INTERNAL = ['ready', 'session_info', 'rate_limit'];
 
@@ -100,7 +101,7 @@ describe('FRAME_CLASS', () => {
   it('summary triggers are exactly the cross-session facts', () => {
     expect([...SUMMARY_TRIGGERS].sort()).toEqual([
       'status', 'session_unread', 'session_bg_tasks', 'permission_request', 'user_question',
-      'exit_plan_request', 'interaction_resolved', 'stop', 'session_list_changed', 'session_id',
+      'model_substitution', 'exit_plan_request', 'interaction_resolved', 'stop', 'session_list_changed', 'session_id',
       'mode_changed', 'model_changed', 'effort_changed', 'vps_status',
     ].sort());
     // A summary frame never re-triggers itself.

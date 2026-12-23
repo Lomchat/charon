@@ -1432,6 +1432,8 @@ export type SessionListItem = AgentSession & {
   fork?: import('@/lib/forkJob').ForkInfo | null;
   /** The session's goal (lib/sessionGoal.ts, §14.119); null = none. */
   goal?: import('@/lib/sessionGoal').SessionGoal | null;
+  /** Another model answers instead of the chosen one (§14.143). */
+  modelSubstitution?: import('@/lib/modelSubstitution').ModelSubstitution | null;
   /** The recap after the last finished turn (lib/sessionRecap.ts, §14.122). */
   recap?: import('@/lib/sessionRecap').SessionRecap | null;
   /** The user's likely next message (lib/promptSuggestion.ts, §14.138). */
@@ -1671,6 +1673,8 @@ export type AgentSessionDetailResponse = {
   // user has a reliable source of truth — independent of the LLM's
   // self-identification (which is famously unreliable, training cutoff).
   effectiveModel?: string | null;
+  /** Another model answers instead of the chosen one (§14.143). */
+  modelSubstitution?: import('@/lib/modelSubstitution').ModelSubstitution | null;
   /** The Claude CLI's fast-mode verdict at its last init; null = unknown. */
   fastModeVerdict?: FastModeVerdict | null;
   // Authoritative ACTIVE registry derived from the full persisted bg_task

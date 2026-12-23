@@ -161,6 +161,8 @@ async function tick(): Promise<void> {
             moved++;
             setOutdated(vpsId, sid, false);
             console.log(`[runtimes] ${sid} moved to the current agent runtime`);
+            // Its saved config may predate the setting (§14.143).
+            void import('./switchOnFlag').then((m) => m.pushSwitchOnFlag({ sessionId: sid })).catch(() => {});
           } else if (res?.error) {
             console.warn(`[runtimes] ${sid}: move failed: ${res.error}`);
           }

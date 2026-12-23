@@ -2,7 +2,7 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import type { Vps, VpsFolder, VpsPath } from '@/lib/db/schema';
 import type { SessionListItem, InstallInfo, AgentKind, VpsStalenessBaselines } from '@/lib/types/api';
-import { IconAlarm, IconArrowClockwise, IconArrowRepeat, IconCheck2Circle, IconClockHistory, IconLightningCharge, IconEyeSlash, IconListUl, IconMoon, IconPencil, IconRobot, IconServers, IconStar, IconSubTree, IconTerminal, IconTrash, IconWrench } from './icons';
+import { IconWarning, IconAlarm, IconArrowClockwise, IconArrowRepeat, IconCheck2Circle, IconClockHistory, IconLightningCharge, IconEyeSlash, IconListUl, IconMoon, IconPencil, IconRobot, IconServers, IconStar, IconSubTree, IconTerminal, IconTrash, IconWrench } from './icons';
 import { IconFolder, IconFolderOpen } from './fileIcons';
 import { getDraft, useHasDraft } from './inputDraftStore';
 import { fmtMoment } from './taskTime';
@@ -41,6 +41,7 @@ import {
 } from '@/lib/sessionCapabilities';
 import { reconcileSidebarSessionSelection } from './sidebarSessionSelection';
 import { attentionForRow, pendingSplit, rowStatus, shellAttention } from '@/lib/sessionAttention';
+import { substitutionFacts } from '@/lib/modelSubstitution';
 import { useShowHidden, useShowPaused } from './showPaused';
 import { focusAdmits, focusEmptyText, sessionFocusFacts, shellFocusFacts } from './sidebarFocus';
 import PanelResizer from './PanelResizer';
@@ -1955,6 +1956,8 @@ const SessionRow = memo(function SessionRow({
   const draft = hasDraft && !selected && !deleting
     ? getDraft(s.id).replace(/\s+/g, ' ').trim()
     : '';
+  // Another model answers instead of the chosen one (§14.143).
+  const swapped = deleting ? null : s.modelSubstitution ?? null;
   // Its tooltip: the name; the agent, address, folder and age; the first
   // message as an excerpt; what the pointer can do, small at the bottom.
   const tooltip = tipAttrs({
@@ -2063,6 +2066,12 @@ const SessionRow = memo(function SessionRow({
           <span className="cs-sched" title={scheduled.length === 0 ? plural(reminders.length, 'reminder') : `${scheduled.length + reminders.length} scheduled`}
             {...tipAttrs({ detail: scheduledTip(reminders, scheduled) })}>
             <IconAlarm />
+          </span>
+        )}
+        {swapped && (
+          <span className="cs-swapped" title={swapped.got === null ? 'Stopped by safeguards' : 'Not the chosen model'}
+            {...tipAttrs({ detail: substitutionFacts(swapped, s.model) })}>
+            <IconWarning />
           </span>
         )}
         {errorUnread && (

@@ -253,6 +253,7 @@ METHODS = {
     # Claude's goal is the `/goal` command), §14.119.
     "side_question",
     "set_goal",
+    "set_switch_on_flag",
     # The composer's next-prompt suggestion after a finished turn (Codex
     # `thread/sample`, agent >= 0.174.0, §14.138).
     "prompt_suggestion",

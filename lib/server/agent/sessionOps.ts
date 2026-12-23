@@ -2,6 +2,7 @@ import { runtimeConnection, connectionConfig } from '@/lib/server/customEndpoint
 import { supportsCustomEndpoint } from '@/lib/customEndpoints';
 import { codexRethreadRequest, handOverCodexHistory, type Rethreaded } from './codexHandover';
 import { sameModel } from '@/lib/strictModel';
+import { parseModelSubstitution, sameSubstitution, substitutionText, type ModelSubstitution } from '@/lib/modelSubstitution';
 import { isModelParamSet } from '@/lib/modelParams';
 import { sessionTokenUsage } from './sessionTokenUsage';
 import { invalidateSessionRowCaches } from './sessionRowCache';
@@ -33,6 +34,7 @@ import {
 } from '@/lib/server/hub/telegram';
 import { deleteSessionTelegramNotices } from '@/lib/server/hub/telegramMessages';
 import { getSetting, getSettingBool, type SettingKey } from '@/lib/server/hub/settings';
+import { switchesOnFlag } from '@/lib/server/hub/switchOnFlag';
 import type { AgentEvent, EffortLevel, AgentKind, AnyEffort, SessionMode } from './types';
 import type {
   ClaudeSessionConfig, CodexSessionConfig, CursorSessionConfig, ProviderSessionConfig,
@@ -47,7 +49,8 @@ import { isClaudeAuthExpired } from '@/lib/authExpired';
 import {
   classifyTerminalClaudeError, type TerminalClaudeErrorKind,
 } from '@/lib/terminalClaudeError';
-import { classifySessionError, interruptedSessionError, type SessionErrorPayload } from '@/lib/sessionError';
+import { SYNTHETIC_MODEL } from '@/lib/turnInterrupted';
+import { classifySessionError, interruptedSessionError, refusalSessionError, type SessionErrorPayload } from '@/lib/sessionError';
 import { isRenderedRow } from '@/lib/transcriptRows';
 import { isChosenModelNotice } from '@/lib/providerNotice';
 import { pickVpsRuntimeFields } from '@/lib/vpsRuntimeFields';
@@ -120,6 +123,9 @@ const SUB_SESSION_FINISH_GRACE_MS = 60_000;
 // it is this recent; older ones only light the unread marker (no storm after
 // a long outage). `isNewFinish` keeps a handled one from announcing twice.
 const REPLAYED_FINISH_NOTIFY_MS = 10 * 60_000;
+/** A provider that swaps models back and forth (Codex reroutes per turn) says
+ *  so once in this span; a new pick always speaks again (§14.143). */
+const SUBSTITUTION_REPEAT_MS = 60 * 60_000;
 /** Statuses of a sub-session at work: its ancestors' background work. */
 const SUB_SESSION_WORKING = new Set(['thinking', 'starting', 'background']);
 /** Deeper than any sub-session tree may grow (MAX_SUBSESSION_DEPTH). */
@@ -311,12 +317,14 @@ export function withUnattended<T extends object | null>(config: T, unattended: b
  *  reaches each session at its next start (§14.35). Default 1M: the CLI's own
  *  "auto" window moves with its rollouts; it caps ours at the model's window.
  *  The CLI's next-prompt suggestions (`claude.prompt_suggestions`, §14.138)
- *  ride the same way: a start-time flag (the agent skips unattended ones). */
-export function withClaudeFleetConfig<T extends object | null>(kind: string, config: T): T | (NonNullable<T> & { autoCompactWindow: number; promptSuggestions: boolean }) {
+ *  ride the same way: a start-time flag (the agent skips unattended ones).
+ *  `claude.switch_on_flag` (§14.143) too, and `pushSwitchOnFlag` hands a
+ *  change to the sessions already running. */
+export function withClaudeFleetConfig<T extends object | null>(kind: string, config: T): T | (NonNullable<T> & { autoCompactWindow: number; promptSuggestions: boolean; switchModelsOnFlag: boolean }) {
   if (kind !== 'claude') return config;
   const window = getSetting('claude.auto_compact_window') === '400000' ? 400_000 : 1_000_000;
   const promptSuggestions = getSetting('claude.prompt_suggestions') !== 'false';
-  return { ...(config ?? {}), autoCompactWindow: window, promptSuggestions } as NonNullable<T> & { autoCompactWindow: number; promptSuggestions: boolean };
+  return { ...(config ?? {}), autoCompactWindow: window, promptSuggestions, switchModelsOnFlag: switchesOnFlag() } as NonNullable<T> & { autoCompactWindow: number; promptSuggestions: boolean; switchModelsOnFlag: boolean };
 }
 
 /** Resolve the safety reviewer once, when a Codex session is created.
@@ -898,6 +906,12 @@ export class SessionStream {
   // the true speaking model. Distinct from the configured `model` above:
   // aliases resolve, fallback_model can kick in, SDK may pick a default.
   effectiveModel: string | null = null;
+  // Another model answers instead of the chosen one (§14.143): durable
+  // (agent_sessions.model_substitution), stamped on every row it writes.
+  substitution: ModelSubstitution | null = null;
+  private substitutionSaid: { text: string; at: number } | null = null;
+  /** The card of the refusal ending this turn; its `stop` writes it. */
+  private pendingRefusal: { card: SessionErrorPayload; model: string; why: string } | null = null;
 
   /**
    * What the CLI said about itself in its init frame (agent >= 0.36.0).
@@ -1202,7 +1216,7 @@ export class SessionStream {
   // blocked the turn. Non-blocking diagnostics keep their live banner only;
   // a failed stop promotes this into one durable role='error' chat row.
   private fatalErrorNotified = false;
-  private pendingAgentError: { msg: string; fatal: boolean } | null = null;
+  private pendingAgentError: { msg: string; fatal: boolean; notAuth?: boolean; cli?: true } | null = null;
   /** A strict session answered by another model (§14.118): the error text,
    *  held until the interrupted turn's `stop` fails it. Not part of the
    *  terminal latch — a `thinking` frame must not clear it. */
@@ -1297,6 +1311,7 @@ export class SessionStream {
     serviceTier?: string | null;
     persistent?: boolean;
     effectiveModel?: string | null;
+    substitution?: ModelSubstitution | null;
     customEndpoint?: boolean;
     heldInputs?: HeldInput[];
     waitingInputs?: WaitingEntry[];
@@ -1327,6 +1342,7 @@ export class SessionStream {
     this.serviceTier = opts.serviceTier ?? null;
     this.persistent = opts.persistent === true;
     this.effectiveModel = opts.effectiveModel ?? null;
+    this.substitution = opts.substitution ?? null;
     this.held = opts.heldInputs ?? [];
     this.forkHold = opts.forkHold === true;
     this.waiting = opts.waitingInputs ?? [];
@@ -2699,6 +2715,9 @@ export class SessionStream {
           fallbackModel: this.fallbackModel,
           appliedAtNextStart: !!ev.applied_at_next_start,
         });
+        // Nothing has answered with this pick yet: the next answer judges it.
+        this.substitutionSaid = null;
+        if (this.substitution) this._setSubstitution({ ...this.substitution, pending: true });
         break;
       case 'effort_changed':
         this.effort = isValidEffortForKind(ev.effort, this.kind, this.customEndpoint) ? (ev.effort as AnyEffort) : null;
@@ -2753,11 +2772,16 @@ export class SessionStream {
           } catch {}
           this._broadcast({ type: 'effective_model', model: ev.model });
           if (!this.isReplaying) this._enforceStrictModel(ev.model);
+          this._judgeAnsweringModel(ev);
         } else if (this.isReplaying && typeof ev.model === 'string' && ev.model.length > 0) {
           // Replayed switch the hub already applied (cursor lagged behind it):
           // the live run flushed here, so the text before it must not merge
           // into the text after it (and get relabelled with the new model).
           this._dropReplayedAssistantBuffer({ exact: true });
+          this._judgeAnsweringModel(ev);
+        } else if (typeof ev.model === 'string' && ev.model.length > 0) {
+          // Said again after a new pick: the same model may now be the wrong one.
+          this._judgeAnsweringModel(ev);
         }
         break;
       case 'endpoint_usage':
@@ -2860,12 +2884,20 @@ export class SessionStream {
         if (this._replayAlreadyPersisted(ev)) break;
         const summary = typeof ev.summary === 'string' ? ev.summary.trim().slice(0, 500) : '';
         if (!summary || isChosenModelNotice(summary, this.model)) break;
+        if (ev.declined && typeof ev.declined.model === 'string') {
+          const why = typeof ev.declined.why === 'string' ? ev.declined.why : 'safeguards';
+          this.pendingRefusal = {
+            card: refusalSessionError(this.kind, { ...ev.declined, why }), model: ev.declined.model, why,
+          };
+          break;
+        }
         if (!this.providerNotices) {
           this.providerNotices = new Set();
           try {
             const rows = db.select({ content: sessionMessages.content }).from(sessionMessages).where(and(
-              eq(sessionMessages.sessionId, this.id), eq(sessionMessages.role, 'event'),
+              eq(sessionMessages.sessionId, this.id), inArray(sessionMessages.role, ['provider_notice', 'event']),
               // The payload's own JSON (type first): no per-row JSON parse.
+              // (`event` = rows written before the role existed.)
               sql`${sessionMessages.content} LIKE '{"type":"provider_notice"%'`,
             )).all();
             for (const r of rows) {
@@ -2884,7 +2916,15 @@ export class SessionStream {
           ...(typeof ev.kind === 'string' ? { kind: ev.kind } : {}),
           ...(typeof ev.details === 'string' && ev.details.trim() ? { details: ev.details.trim().slice(0, 2000) } : {}),
         };
-        this._broadcast(withRowId(payload, this._persist('event', payload)));
+        // Its own role, a conversation slot like `side`: an `event` row is
+        // absent from the conversation view, where the line shown live went
+        // away at the next fetch.
+        this._broadcast(withRowId(payload, this._persist('provider_notice', payload)));
+        const swap = ev.substitution;
+        if (swap && typeof swap.asked === 'string' && typeof swap.got === 'string' && swap.asked && swap.got) {
+          if (!this.isReplaying) this._enforceStrictModel(swap.got, true);
+          this._setSubstitution({ asked: swap.asked, got: swap.got, why: typeof swap.why === 'string' && swap.why ? swap.why : null });
+        }
         break;
       }
       case 'session_info':
@@ -3142,6 +3182,14 @@ export class SessionStream {
         // agents, and both converge on the idempotent flag write.
         this.pendingTurnErrorKind = ev.kind;
         if (/auth/i.test(ev.kind)) this._flagProviderLoggedOut();
+        // The CLI's words about the failure: the turn's ONE error line, written
+        // by its `stop` — never an assistant bubble.
+        if (typeof ev.message === 'string' && ev.message.trim()) {
+          this.pendingAgentError = {
+            msg: ev.message, fatal: false, cli: true,
+            notAuth: !/auth/i.test(ev.kind) && !isClaudeAuthExpired(ev.message),
+          };
+        }
         this._broadcast({ type: 'turn_error', kind: ev.kind });
         break;
       case 'stop': {
@@ -3188,19 +3236,23 @@ export class SessionStream {
         this.interruptSeen = false;
         const typedFailure = (!interrupted && (ev.is_error === true
           || ev.terminal_reason === 'api_error'
-          || ev.subtype === 'error'))
+          || ev.subtype === 'error'
+          || (this.pendingAgentError?.cli === true && classifyTerminalClaudeError(this.pendingAgentError.msg, SYNTHETIC_MODEL) != null)))
           || this.pendingAgentError?.fatal === true
           || strictViolation != null;
+        const refusal = typedFailure && !strictViolation ? this.pendingRefusal : null;
+        this.pendingRefusal = null;
         const assistantTerminalError = strictViolation ? null : this.pendingTerminalAssistantError;
-        const typedErrorText = strictViolation ?? this.pendingAgentError?.msg ?? this.terminalErrorText
+        const typedErrorText = strictViolation ?? refusal?.card.message ?? this.pendingAgentError?.msg ?? this.terminalErrorText
           ?? `The turn ended with an API error${ev.api_error_status ? ` (${ev.api_error_status})` : ''}.`;
-        const typedErrorKind = typedFailure
+        const typedErrorKind = refusal ? refusal.card.kind : typedFailure
           ? classifySessionError({
               provider: this.kind,
               message: typedErrorText,
               turnFailure: true,
               hint: this.pendingTurnErrorKind,
               apiStatus: ev.api_error_status,
+              notAuth: this.pendingAgentError?.notAuth,
             }).kind
           : null;
         const terminalError = assistantTerminalError
@@ -3240,8 +3292,14 @@ export class SessionStream {
               turnFailure: true,
               hint: this.pendingTurnErrorKind,
               apiStatus: ev.api_error_status,
+              notAuth: this.pendingAgentError?.notAuth,
+              ...(refusal ? { payload: refusal.card } : {}),
             },
           );
+        }
+        // The turn went on past it and ended well: said, not a failure.
+        if (this.pendingAgentError?.cli && !typedFailure && !interrupted && !this.isReplaying) {
+          this.noteProviderNotice({ provider: this.kind, kind: 'warning', summary: this.pendingAgentError.msg.split('\n')[0].slice(0, 500) });
         }
         const interruptedStop = interrupted && !terminalError;
         const retract = this.isReplaying ? null : this.retract;
@@ -3292,6 +3350,9 @@ export class SessionStream {
           this.heldAwaitingTurn = false; this.heldAwaitingIds.clear();
           if (waitingLeft) this._armWaitingOrphan();
         }
+        // The sidebar says why it stopped, until a turn answers again.
+        if (refusal?.model && !alreadyFinished) this._setSubstitution({ asked: refusal.model, got: null, why: refusal.why });
+        else if (!terminalError && !interrupted && !alreadyFinished && this.substitution?.got === null) this._setSubstitution(null);
         if (terminalError && !alreadyFinished) {
           this.terminalErrorLatched = true;
           this.terminalErrorText = terminalError.text;
@@ -3412,7 +3473,7 @@ export class SessionStream {
             ? 'an authentication error'
             : this.terminalErrorKind === 'rate_limit'
               ? 'a rate-limit error'
-              : 'an API error';
+              : this.terminalErrorKind === 'refusal' ? 'a safeguards refusal' : 'an API error';
           const event: NotificationEvent = terminalError ? 'session_error'
             : bgPending ? 'session_background' : 'session_finished';
           this._maybePush(terminalError ? {
@@ -4098,16 +4159,49 @@ export class SessionStream {
 
   /** Strict model (§14.118): another model answered this turn — write the
    *  error card now, interrupt, and let the turn's `stop` fail the session
-   *  (`failed`, durable). Live events only; the DB row is the truth. */
-  private _enforceStrictModel(effective: string): void {
+   *  (`failed`, durable). Live events only; the DB row is the truth.
+   *  `declined`: the provider itself says so, alias or not. */
+  private _enforceStrictModel(effective: string, declined = false): void {
     const row = db.select({ strict: agentSessions.strictModel, model: agentSessions.model })
       .from(agentSessions).where(eq(agentSessions.id, this.id)).get();
-    if (row?.strict !== 1 || sameModel(row.model, effective) || this.strictViolation) return;
+    if (row?.strict !== 1 || (!declined && sameModel(row.model, effective)) || this.strictViolation) return;
     const text = `Model changed: ${effective} answered instead of ${row.model}. `
       + 'This session is strict (strictModel), so the turn was stopped.';
     this.strictViolation = text;
     this._recordBlockingError(text, { turnFailure: true });
     this.sendInterrupt().catch((e) => this._log('error', 'strict_model_interrupt', { msg: String(e?.message ?? e) }));
+  }
+
+  /** The model that just answered against the one picked (§14.143). A provider
+   *  whose configured id is a ROUTER answers with another one legitimately:
+   *  without a native fallback, only its own word (`instead_of`) counts. */
+  private _judgeAnsweringModel(ev: { model: string; instead_of?: string; why?: string }): void {
+    // The CLI's own notices (`<synthetic>`, older agents) are no model. And the
+    // stand-in goes on: `opus` answered by an older opus is still one.
+    if (ev.model.startsWith('<') || (this.substitution?.got === ev.model && !this.substitution.pending)) return;
+    const asked = ev.instead_of
+      || (supportsSessionCapability(this.kind, 'fallbackModel') && !sameModel(this.model, ev.model) ? this.model : null);
+    this._setSubstitution(asked ? { asked, got: ev.model, why: ev.why || null } : null);
+  }
+
+  private _setSubstitution(next: ModelSubstitution | null): void {
+    if (sameSubstitution(this.substitution, next)) return;
+    this.substitution = next;
+    try {
+      db.update(agentSessions).set({ modelSubstitutionJson: next ? JSON.stringify(next) : null })
+        .where(eq(agentSessions.id, this.id)).run();
+    } catch {}
+    this._broadcast({ type: 'model_substitution', substitution: next });
+    // A strict session's own error card says it already.
+    // Neither is a stop (the finish says it), nor a pick waiting for its answer.
+    if (!next?.got || next.pending || this.strictViolation || !this._announcesFinishNow()) return;
+    const text = substitutionText({ ...next, got: next.got });
+    const said = this.substitutionSaid;
+    if (said?.text === text && Date.now() - said.at < SUBSTITUTION_REPEAT_MS) return;
+    this.substitutionSaid = { text, at: Date.now() };
+    const title = `⚠️ ${this.vpsName} · ${this._label()}`;
+    this._maybePush({ event: 'model_replaced', title, body: text, tag: `model-${this.id}` });
+    this._telegramPlain(`${title}\n${text}`, `/?session=${this.id}`, 'model_replaced').catch(() => {});
   }
 
   /** A hub-originated status (setSessionStatusLocal): memory + this
@@ -4726,7 +4820,7 @@ export class SessionStream {
     // boundary's own frame. A failed write announces nothing.
     const announce = (rowId: number | null, extra?: { content?: string; duplicate?: true }) => this._broadcast({
       type: 'assistant_flushed', rowId, length: finalContent.length, tsMs: flushTsMs,
-      model: this.effectiveModel, ...extra,
+      model: this.effectiveModel, ...(this.substitution?.got ? { substitutedFor: this.substitution.asked } : {}), ...extra,
     });
 
     if (this.isReplaying || fromReplay) {
@@ -4821,7 +4915,7 @@ export class SessionStream {
     // message attribution — the effective_model handler flushes BEFORE
     // switching, so buffered text never gets relabeled by a newer model).
     const ok = this._persist('assistant', finalContent, {
-      model: this.effectiveModel, seq: flushSeq, tsMs: flushTsMs, cliUuid: flushUuid,
+      model: this.effectiveModel, substitutedFor: this.substitution?.got ? this.substitution.asked : null, seq: flushSeq, tsMs: flushTsMs, cliUuid: flushUuid,
       holdbackKey: `assistant:${flushSeq}`,
     });
     if (!ok) {
@@ -4982,6 +5076,7 @@ export class SessionStream {
       hint?: string | null;
       apiStatus?: string | number | null;
       resetAt?: number | null;
+      notAuth?: boolean;
       /** A card built by the caller (an interrupted turn), not classified. */
       payload?: SessionErrorPayload;
     },
@@ -4998,6 +5093,7 @@ export class SessionStream {
       fatal: opts.fatal,
       hint: opts.hint,
       apiStatus: opts.apiStatus,
+      notAuth: opts.notAuth,
       resetAt: opts.resetAt ?? resolveResetAtMs(
         (this.latestLimitResetAtMs != null && this.latestLimitResetAtMs >= Date.now() - 60_000
           ? this.latestLimitResetAtMs : null)
@@ -5666,7 +5762,7 @@ export class SessionStream {
   noteProviderNotice(notice: { provider: string; kind: string; summary: string; details?: string }): void {
     if (!this._flushAssistant()) return;
     const payload = { type: 'provider_notice' as const, ...notice };
-    this._broadcast(withRowId(payload, this._persist('event', payload)));
+    this._broadcast(withRowId(payload, this._persist('provider_notice', payload)));
   }
 
   /** Explicit user/lifecycle recovery permits the daemon's active status again. */
@@ -5842,7 +5938,7 @@ export class SessionStream {
   }
 
   private _persist(role: string, content: any, extra?: {
-    model?: string | null; seq?: number | null; tsMs?: number | null; cliUuid?: string | null;
+    model?: string | null; substitutedFor?: string | null; seq?: number | null; tsMs?: number | null; cliUuid?: string | null;
     // The holdback a failure leaves (see `holdbacks`): a buffer flush names
     // its own source so its later success can release it.
     holdbackKey?: string;
@@ -5881,6 +5977,7 @@ export class SessionStream {
         // promotes only the final row of this turn.
         ...(role === 'assistant' ? { assistantFinal: 0 } : {}),
         ...(extra?.model ? { model: extra.model } : {}),
+        ...(extra?.substitutedFor ? { substitutedFor: extra.substitutedFor } : {}),
         ...(seq != null ? { seq } : {}),
         ...(extra?.cliUuid ? { cliUuid: extra.cliUuid } : {}),
         ...(extra?.createdAt != null ? { createdAt: extra.createdAt } : {}),
@@ -6321,6 +6418,7 @@ export function getOrCreateStream(sessionId: string): SessionStream | null {
     // very next assistant flush is stamped correctly (the agent won't re-emit
     // `effective_model` unless it changes).
     effectiveModel: row.effectiveModel ?? null,
+    substitution: parseModelSubstitution(row.modelSubstitutionJson),
     // Inputs a compaction held when the hub went down (§14.125): released
     // by the post-replay status of the next attach.
     heldInputs: parseHeldInputs(row.heldInputsJson),

@@ -150,6 +150,9 @@ const DEFAULTS = {
   // '400000' = compact before 400K tokens; '' = 1M (default). Fleet-wide,
   // applied at each session's next start (claudeAutoCompactWindow).
   'claude.auto_compact_window': '',
+  // 'false' = a safeguards refusal stops the turn in error; '' = another
+  // model takes the session over (the CLI's default, §14.143).
+  'claude.switch_on_flag': '',
   // Safe source default. An installation may explicitly choose Claude's
   // total-bypass `auto` mode in Settings; new sessions copy the resolved mode.
   'claude.default_permission_mode': 'normal',

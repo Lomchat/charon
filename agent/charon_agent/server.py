@@ -687,6 +687,12 @@ class Server:
             if isinstance(msg, str) and msg:
                 row["_turn_error"] = msg[:2000]
             return
+        # What a failed turn said of itself, in place of an answer.
+        why = payload.get("message") if event == "turn_error" else \
+            payload.get("summary") if event == "provider_notice" and payload.get("declined") else None
+        if isinstance(why, str) and why:
+            row["_turn_error"] = why[:2000]
+            return
         if event != "stop" or row.get("_completing"):
             return
         row["_completing"] = True
@@ -2596,7 +2602,7 @@ class Server:
     _SESSION_METHODS = frozenset({
         "start_session", "subscribe", "unsubscribe", "send_input", "interrupt",
         "set_permission_mode", "set_model", "set_effort", "set_session_name",
-        "side_question", "set_goal", "prompt_suggestion",
+        "side_question", "set_goal", "set_switch_on_flag", "prompt_suggestion",
         "set_session_handle",
         "fork_session", "compact_session", "rollback_session", "review_session",
         "codex_fork_points",

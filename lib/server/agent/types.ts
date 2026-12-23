@@ -271,7 +271,8 @@ export type AgentEvent = (
   // claims about itself in text (which is unreliable — training cutoff).
   // Persisted: agent_sessions.effective_model + stamped per assistant row
   // (session_messages.model, migration 0020).
-  | { event: 'effective_model'; session_id: string; model: string }
+  // `instead_of`: the provider says it replaced that model (Codex's reroute).
+  | { event: 'effective_model'; session_id: string; model: string; instead_of?: string; why?: string }
   // bg_task (agent >= 0.13.0): normalized background-task lifecycle, from the
   // SDK's first-class TaskStartedMessage / TaskUpdatedMessage /
   // TaskNotificationMessage (SDK ≥ 0.2.11x). kind: 'started' (Bash
@@ -379,7 +380,11 @@ export type AgentEvent = (
   // A provider's own non-blocking warning (Codex deprecation/config/warning).
   // `each`: one row per occurrence (a refusal, a denial), never merged with
   // an earlier notice of the same words.
-  | { event: 'provider_notice'; session_id: string; provider?: string; kind?: string; summary: string; details?: string; each?: boolean }
+  | { event: 'provider_notice'; session_id: string; provider?: string; kind?: string; summary: string; details?: string; each?: boolean;
+      // A Claude refusal answered by another model for the rest of the session.
+      substitution?: { asked: string; got: string; why: string | null };
+      // A Claude refusal that ended the turn: the hub writes its error card.
+      declined?: import('@/lib/sessionError').DeclinedTurn }
   // The user's likely next message, after a finished turn (Claude's CLI;
   // Codex answers the `prompt_suggestion` RPC instead). Transient, §14.138.
   | { event: 'prompt_suggestion'; session_id: string; text: string }
@@ -489,7 +494,8 @@ export type AgentEvent = (
   // turn_error (agent >= 0.36.0): typed failure off AssistantMessage.error
   // (authentication_failed, billing_error, …) — the same fact §14.65 infers by
   // regexing prose, stated.
-  | { event: 'turn_error'; session_id: string; kind: string }
+  // `message`: the CLI's own words about it, sent in place of an answer.
+  | { event: 'turn_error'; session_id: string; kind: string; message?: string }
   // `retrying` (agent >= 0.114.0): the provider retries on its own (Codex
   // "Reconnecting... n/5") — progress, not the turn's failure.
   | { event: 'error'; session_id: string; msg: string; fatal?: boolean; retrying?: boolean }
@@ -696,6 +702,7 @@ export type AgentMethodName =
   | 'set_effort'
   | 'side_question'
   | 'set_goal'
+  | 'set_switch_on_flag'
   // The composer's next-prompt suggestion (Codex, agent >= 0.174.0, §14.138).
   | 'prompt_suggestion'
   // Mirror Charon's display name into the provider transcript (agent >=

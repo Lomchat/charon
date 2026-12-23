@@ -59,6 +59,8 @@ export function armAgentClientHooks(client: AgentClient, vpsId: string): void {
     // The daemon keeps the hidden set in memory only (§14.118): every connect
     // (restart, hot update) hands it over again.
     void import('@/lib/server/hub/hiddenSessions').then((m) => m.pushPeerHidden(vpsId)).catch(() => {});
+    // A change made while this machine was away (§14.143).
+    void import('@/lib/server/hub/switchOnFlag').then((m) => m.pushSwitchOnFlag({ vpsId })).catch(() => {});
     ensureShellIdleWatch(client);
     armAccountProfileWatch(vpsId);
     // Account-usage gauges (§14.58): immediate poll on connect + a steady

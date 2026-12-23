@@ -64,6 +64,8 @@ export const SETTINGS_WRITE_ALLOWLIST = [
   // Auto-compact window in tokens, fleet-wide, read at every start: '400000'
   // or '' (= 1M, the default). The CLI caps it at the model's own window.
   'claude.auto_compact_window',
+  // 'false' = stop instead of switching models on a safeguards refusal (§14.143).
+  'claude.switch_on_flag',
   // Fleet default for the Claude settings scope (§14.100). A VPS and a session
   // may each override it; validated below through the shared parser so 'none'
   // and an unknown token can't be confused.

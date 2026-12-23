@@ -67,6 +67,7 @@ export const FRAME_CLASS: Record<KnownFrameType, FrameClass> = {
   model_changed: LOW_SUMMARY,
   effort_changed: LOW_SUMMARY,
   effective_model: LOW,
+  model_substitution: LOW_SUMMARY,
   // Shell lifecycle (sessionId = shellId). Shells are never the SSE focus, so
   // every tab colours its shell tabs/dots (sessionOps.ts § emitGlobalShellStatus).
   shell_status: LOW,

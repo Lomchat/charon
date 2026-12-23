@@ -25,6 +25,7 @@ import { applyPreview } from '@/lib/assistantPreview';
 import type { WaitingInput } from '@/lib/server/hub/types';
 import type { RuntimeVersions } from '@/lib/runtimeUpdate';
 import type { LiveActivity } from '@/lib/liveActivity';
+import type { ModelSubstitution } from '@/lib/modelSubstitution';
 import type {
   Msg, ToolCallEntry, EditSnapshot, PermissionRequest, PendingQuestion, PendingExitPlan,
 } from '../sessionTypes';
@@ -205,6 +206,7 @@ export function applyFlushFrame(messages: Msg[], before: LiveBuffers, ev: FlushE
         ...(existing ?? {}),
         id, role: 'assistant', content, createdAt,
         model: ev.model ?? existing?.model ?? null,
+        ...(ev.substitutedFor ? { substitutedFor: ev.substitutedFor } : {}),
         // A cut is never final by itself: `stop` names the turn's final row.
         assistantFinal: existing?.assistantFinal === 1 ? 1 : 0,
       });
@@ -447,6 +449,8 @@ export type TranscriptMeta = {
   modelPendingApply: boolean;
   effortPendingApply: boolean;
   effectiveModel: string | null;
+  /** Another model answers instead of the chosen one (§14.143). */
+  substitution: ModelSubstitution | null;
 };
 
 export type LiveUsage = {
@@ -547,7 +551,7 @@ export function createTranscriptState(sessionId: string, provider?: SessionProvi
     provider: p, session: null,
     meta: {
       permissionMode: defaultSessionMode(p), model: null, fallbackModel: null, effort: null, ultracode: false, fastMode: false, fastModeVerdict: null, serviceTier: null, speedNextTurn: false, persistent: false,
-      modelPendingApply: false, effortPendingApply: false, effectiveModel: null,
+      modelPendingApply: false, effortPendingApply: false, effectiveModel: null, substitution: null,
     },
     tokenUsage: null, liveUsage: null, loaded: false, seq: 0, retryBanner: false,
   };
@@ -1128,6 +1132,9 @@ export function applyFrame(s: TranscriptState, ev: SessionFrame, ctx: Transcript
         st = { ...st, meta: { ...st.meta, effectiveModel: ev.model } };
       }
       break;
+    case 'model_substitution':
+      st = { ...st, meta: { ...st.meta, substitution: ev.substitution ?? null } };
+      break;
     case 'session_token_usage': {
       const tokenUsage = mergeSessionTokenUsage(st.tokenUsage, ev.usage as SessionTokenUsage);
       if (tokenUsage !== st.tokenUsage) st = { ...st, tokenUsage };
@@ -1352,6 +1359,7 @@ export function applySnapshot(s: TranscriptState, r: SessionWindowResponse,
       serviceTier: sess?.serviceTier ?? null,
       persistent: sess?.persistent === true,
       effectiveModel: r.effectiveModel ?? null,
+      substitution: r.modelSubstitution ?? null,
       // The hub's known flags win (a `starting` lost in a resync gap must not
       // leave a stale "apply now"); unknown ones keep the view's value.
       ...(typeof r.pendingApply?.model === 'boolean' ? { modelPendingApply: r.pendingApply.model } : {}),

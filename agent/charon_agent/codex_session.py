@@ -3367,7 +3367,13 @@ class CodexSession:
                 model = getattr(payload, "to_model", None)
                 if isinstance(model, str) and model:
                     self._effective_model = model
-                    out.append({"event": "effective_model", "model": model})
+                    ev: dict[str, Any] = {"event": "effective_model", "model": model}
+                    asked = getattr(payload, "from_model", None)
+                    if isinstance(asked, str) and asked and asked != model:
+                        why = self._json_safe(getattr(payload, "reason", None))
+                        ev["instead_of"] = asked
+                        ev["why"] = "safeguards: cyber" if "cyber" in str(why).lower() else "rerouted"
+                    out.append(ev)
 
             elif pt in ("ModelVerificationNotification", "ModelSafetyBufferingUpdatedNotification"):
                 out.append({

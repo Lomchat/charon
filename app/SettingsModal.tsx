@@ -553,6 +553,15 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                         <Toggle checked={s['claude.prompt_suggestions'] !== 'false'} size="sm"
                           onChange={(v) => set('claude.prompt_suggestions', v ? '' : 'false')} label="Suggest the next prompt" />
                       </SetRow>
+                      <SetRow label="When safeguards decline" hint="Stop: the session ends in error and says why">
+                        <Segmented label="When safeguards decline"
+                          value={s['claude.switch_on_flag'] === 'false' ? 'stop' : 'switch'}
+                          onChange={(v) => set('claude.switch_on_flag', v === 'stop' ? 'false' : '')}
+                          options={[
+                            { id: 'switch', label: 'Switch model', title: 'Another model answers for the rest of the session' },
+                            { id: 'stop', label: 'Stop', title: 'No other model answers' },
+                          ]} />
+                      </SetRow>
                       <SetRow label="Compact at" hint="From each session's next start">
                         <Segmented label="Auto-compact window"
                           value={s['claude.auto_compact_window'] === '400000' ? '400k' : '1m'}

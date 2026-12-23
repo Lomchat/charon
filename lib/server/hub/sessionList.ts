@@ -4,6 +4,7 @@ import { parseSessionRecap } from '@/lib/sessionRecap';
 import { parsePromptSuggestion, promptSuggestionSetting } from '@/lib/promptSuggestion';
 import { getSetting } from '@/lib/server/hub/settings';
 import { parsePromptCache } from '@/lib/promptCache';
+import { parseModelSubstitution } from '@/lib/modelSubstitution';
 import { eq, sql } from 'drizzle-orm';
 import { accountProfileId, accountProfileNumber } from '@/lib/accountProfiles';
 import { publicConnection } from '@/lib/server/customEndpoints';
@@ -149,6 +150,8 @@ export function annotateSessionRows(
       ...(reminders.has(r.id) ? { reminders: reminders.get(r.id)! } : {}),
       promptCacheJson: undefined as unknown as AgentSession['promptCacheJson'],
       promptCache: parsePromptCache(r.promptCacheJson),
+      modelSubstitutionJson: undefined as unknown as AgentSession['modelSubstitutionJson'],
+      modelSubstitution: parseModelSubstitution(r.modelSubstitutionJson),
       goalJson: undefined as unknown as AgentSession['goalJson'],
       goal: parseSessionGoal(r.goalJson),
       recapJson: undefined as unknown as AgentSession['recapJson'],

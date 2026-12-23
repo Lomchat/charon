@@ -13,7 +13,6 @@ import { isOpenCodeGo } from '@/lib/opencodeModels';
 
 import SessionSettingsModal from './SessionSettingsModal';
 import { IconArrowRepeat, IconGear, IconPause, IconPlay, IconStop, IconRewind, IconGitBranch, IconChatSide, IconEnvelope, IconSparkle, IconSearch, IconPencil } from './icons';
-import { sameModel } from '@/lib/strictModel';
 import type { SessionRecap } from '@/lib/sessionRecap';
 import { FoldEdge, foldRootProps, setFoldScope, textLines, useBubbleFold } from './bubbleFold';
 import { coldResumeShare, fmtTokens as fmtDriverTokens } from '@/lib/usageDrivers';
@@ -56,6 +55,7 @@ import { tipAttrs } from './tooltipText';
 import UsageMeter, { UsageRings } from './UsageMeter';
 import SessionTokenMeter from './SessionTokenMeter';
 import type { SessionTokenUsage } from '@/lib/sessionTokenUsage';
+import type { ModelSubstitution } from '@/lib/modelSubstitution';
 import QuestionCard from './QuestionCard';
 import AsyncQuestionBubble from './AsyncQuestionBubble';
 import AsyncQuestionStrip, { ComposerWithAsyncStrip } from './AsyncQuestionStrip';
@@ -389,7 +389,7 @@ export default function SessionView({
     messages, currentAssistant, streamingInto, status, compacting: liveCompacting, held, waiting, pending, runtimeOutdated, runtimeVersions, permissionMode,
     liveActivity,
     model, fallbackModel, effort, ultracode, fastMode, fastModeVerdict, serviceTier, speedNextTurn, persistent, modelPendingApply, effortPendingApply,
-    effectiveModel, liveUsage, tokenUsage, responseSpeed,
+    effectiveModel, substitution, liveUsage, tokenUsage, responseSpeed,
     toolCalls, toolCallCount, edits, editsMissing, loadEditContents, bgTasks, bgOlderEnded,
     permQueue, questionQueue, exitPlanQueue,
     prefillInput, restoredInput, clearRestoredInput, error, isLoadingHistory, isSyncing, historyReady,
@@ -431,7 +431,6 @@ export default function SessionView({
   // per-message logo, the diff rendering, and whether a config change shows the
   // deferred "apply now ↻" badge (Codex applies on the next turn → no badge).
   const sessionKind: AgentKind = asSessionProvider(selected.kind);
-  const substitute = substitutedModel(sessionKind, model, effectiveModel);
   const vpsId = selectedVps?.id ?? '';
   const {
     context: sessionContext,
@@ -1596,7 +1595,7 @@ export default function SessionView({
             serviceTier={serviceTier} speedNextTurn={speedNextTurn} onSetServiceTier={sessionKind === 'codex' ? setServiceTier : undefined}
             persistent={persistent} onSetPersistent={sessionKind === 'codex' ? setPersistent : undefined}
             modelPendingApply={modelPendingApply} effortPendingApply={effortPendingApply}
-            effectiveModel={effectiveModel}
+            effectiveModel={effectiveModel} substitution={substitution}
             onSetModel={setModel} onSetEffort={setEffort}
             onApplyNow={doRestart}
             openRequest={runtimeOpen}
@@ -1747,7 +1746,6 @@ export default function SessionView({
                   renderable={detachedRenderable}
                   liveRow={null}
                   kind={sessionKind}
-                  substitute={substitute} selectedModel={model}
                   vpsId={selected.vpsId}
                   cwd={selected.cwd}
                   authMsgId={null} continuableMsgId={null} schedulableMsgId={null} limitMsgId={null}
@@ -1778,8 +1776,7 @@ export default function SessionView({
                 )}
                 {shownRecap && <RecapNote recap={shownRecap} />}
                 {liveMessage?.id === '__streaming' && (
-                  <Message m={{ ...liveMessage, model: effectiveModel }} streaming kind={sessionKind}
-                    substitutedFor={substitute ? model : null}
+                  <Message m={{ ...liveMessage, model: effectiveModel, substitutedFor: substitution?.got ? substitution.asked : null }} streaming kind={sessionKind}
                     onPeerRequestHover={hoverRequest} onPeerRequestJump={jumpToRequest} />
                 )}
                 <MessageHistory key="live"
@@ -1791,7 +1788,6 @@ export default function SessionView({
                   renderable={visibleRenderable}
                   liveRow={liveMessage?.id === '__streaming' ? null : liveMessage}
                   kind={sessionKind}
-                  substitute={substitute} selectedModel={model}
                   vpsId={selected.vpsId}
                   cwd={selected.cwd}
                   onReauth={endpoint.active ? undefined : onReauth}
@@ -2132,7 +2128,7 @@ const MessageHistory = memo(function MessageHistory({
   renderable, kind, vpsId, cwd, onReauth, authMsgId, continuableMsgId, schedulableMsgId, onContinue, onScheduleResume, onCancelScheduledResume, turnInFlight,
   limitMsgId, currentAccount, onContinueWithAccount, finishMsgId, finishCue,
   siblings, onOpenPeerSession, onPeerRequestHover, onPeerRequestJump, foldByDefault, onForkFrom,
-  liveRow, substitute, selectedModel, scrollerRef, windowRef, followNewest = true, onResize,
+  liveRow, scrollerRef, windowRef, followNewest = true, onResize,
 }: {
   /** False for a window around a search hit: pages loaded toward the live
    *  end never move what is read (chatWindow.ts). */
@@ -2148,11 +2144,6 @@ const MessageHistory = memo(function MessageHistory({
   // in its place with the buffer appended, as a streaming bubble.
   liveRow?: Msg | null;
   kind: AgentKind;
-  // `substitutedModel`: bubbles answered by it get a red chip naming the
-  // selected model. Strings, and only the matching bubbles see the value
-  // (memo, §14.38).
-  substitute: string | null;
-  selectedModel: string | null;
   profileNumber?: number;
   vpsId: string;
   cwd: string | null;
@@ -2202,7 +2193,6 @@ const MessageHistory = memo(function MessageHistory({
     return <div key={rk} className="vrow" data-vkey={msg.id}><Message
       m={m} streaming={!!live}
       attachedResult={attached} kind={kind}
-      substitutedFor={substitute && m.model === substitute ? selectedModel : null}
       vpsId={vpsId} cwd={cwd}
       onReauth={msg.id === authMsgId ? onReauth : undefined}
       onContinue={msg.id === continuableMsgId || msg.id === authMsgId ? onContinue : undefined}
@@ -2233,7 +2223,7 @@ const MessageHistory = memo(function MessageHistory({
 function estimateRowHeight(m: Msg): number {
   switch (m.role) {
     case 'event': case 'edit_snapshot': return 0;
-    case 'user': case 'external': case 'assistant': case 'side': case 'error':
+    case 'user': case 'external': case 'assistant': case 'side':
       return Math.min(1600, 48 + Math.ceil(m.content.length / 90) * 21);
     default: return 46;
   }
@@ -3318,17 +3308,6 @@ function fmtTokens(n: number): string {
   return (n / 1000).toFixed(n < 10000 ? 1 : 0) + 'k';
 }
 
-// The model the provider answered with INSTEAD of the selected one, or null.
-// ONE rule for the runtime cell and every bubble's model chip, so both turn
-// red together. Only the backend with a fallback model can substitute (a
-// provider whose configured id is a ROUTER legitimately answers with another
-// model, §14.102); "same model" is strict mode's rule (`sameModel`: an alias
-// resolves to `claude-<alias>-…`), so the warning and §14.118 never disagree.
-function substitutedModel(kind: AgentKind, model: string | null, effectiveModel: string | null): string | null {
-  return supportsSessionCapability(kind, 'fallbackModel')
-    && !!model && !!effectiveModel && !sameModel(model, effectiveModel) ? effectiveModel : null;
-}
-
 /** The phone header's gauges, reading the usage store themselves: a reading
  *  re-renders these rings only (app/usageStore.ts). */
 function LiveUsageRings({ vpsId, profile, kind, ...rest }: {
@@ -3346,7 +3325,7 @@ function SessionRuntimePanel({
   tokenUsage, vpsName, onUsageRefresh, usageAccountLabel, kind, accountProfile = "default", profileNumber, vpsId, model, fallbackModel, effort,
   ultracode = false, onSetUltracode, fastMode = false, fastModeVerdict = null, onSetFastMode,
   serviceTier = null, speedNextTurn = false, onSetServiceTier, persistent = false, onSetPersistent,
-  modelPendingApply, effortPendingApply, effectiveModel,
+  modelPendingApply, effortPendingApply, effectiveModel, substitution,
   onSetModel, onSetEffort, onApplyNow, sessionId, endpoint, onEndpointChanged, context, accountSwitch,
   openRequest,
 }: {
@@ -3391,6 +3370,7 @@ function SessionRuntimePanel({
   modelPendingApply: boolean;
   effortPendingApply: boolean;
   effectiveModel: string | null;
+  substitution: ModelSubstitution | null;
   onSetModel: (m: string | null, fallback?: string | null) => Promise<void>;
   onSetEffort: (e: string | null) => Promise<void>;
   onApplyNow?: () => Promise<void> | void;
@@ -3480,9 +3460,8 @@ function SessionRuntimePanel({
   // around it is empty. An endpoint always asks, because it adds its own name
   // under an id that is usually a vendor-prefixed one.
   const wantsRoom = !!endpoint.active || modelLabel.length > 16;
-  // The amber "your model was replaced" warning belongs to the ONE backend
-  // that has a fallback model (`substitutedModel`).
-  const mismatch = !!substitutedModel(kind, model, effectiveModel);
+  // Another model answers instead of the chosen one (§14.143): the hub's word.
+  const mismatch = !!substitution?.got && !substitution.pending;
   // No provider test: both flags come from the provider's own
   // `applied_at_next_start`, which is authoritative and already false for a
   // backend that applies per turn.

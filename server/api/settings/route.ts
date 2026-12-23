@@ -1,4 +1,5 @@
 import { NOTIFICATION_EVENTS } from '@/lib/notificationPreferences';
+import { SWITCH_ON_FLAG_SETTING, pushSwitchOnFlag, switchesOnFlag } from '@/lib/server/hub/switchOnFlag';
 import { emitGlobalSettingsChanged } from '@/lib/server/agent/sessionOps';
 import { requireApiSession } from '@/lib/server/session';
 import { currentRev } from '@/lib/server/sync/syncBus';
@@ -88,6 +89,7 @@ export async function POST(req: Request) {
   const body = await req.json();
   if (!body || typeof body !== 'object') return Response.json({ error: 'object required' }, { status: 400 });
   const rejected: string[] = [];
+  const switched = switchesOnFlag();
   for (const [k, v] of Object.entries(body)) {
     if (!SETTINGS_WRITE_ALLOWLIST.includes(k)) continue;
     const val = String(v);
@@ -112,6 +114,7 @@ export async function POST(req: Request) {
     }
     if ((k === 'claude.default_fast_mode' && val !== 'true' && val !== '')
         || (k === 'claude.auto_compact_window' && val !== '' && val !== '400000')
+        || (k === SWITCH_ON_FLAG_SETTING && val !== '' && val !== 'false')
         || (k === 'codex.default_service_tier' && val !== '' && !isServiceTierId(val))) {
       rejected.push(k);
       continue;
@@ -174,5 +177,7 @@ export async function POST(req: Request) {
     setSetting(k as any, val);
   }
   emitGlobalSettingsChanged();
+  // Running sessions follow at once, not at their next start.
+  if (switchesOnFlag() !== switched) void pushSwitchOnFlag().catch(() => {});
   return Response.json({ ...sanitizeForResponse(getAllSettings()), ...(rejected.length ? { rejected } : {}) });
 }

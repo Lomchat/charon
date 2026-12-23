@@ -91,6 +91,8 @@ export type BridgeEvent =
   // change only; persisted (agent_sessions.effective_model + per-row
   // session_messages.model stamp, migration 0020).
   | { type: 'effective_model'; model: string }
+  // Another model answers instead of the chosen one, or no longer does (§14.143).
+  | { type: 'model_substitution'; substitution: import('@/lib/modelSubstitution').ModelSubstitution | null }
   // bg_task = background-task lifecycle (agent >= 0.13.0, SDK Task*Message):
   // started / updated / finished. Drives the BgTasks bar above the chat
   // input. Persisted as a role='event' row; high-volume routing (focused conn).
@@ -354,7 +356,7 @@ export type SyntheticEvent =
   // browser discards its buffer. A failed flush announces nothing (the buffer
   // runs on). Focused-only, like the `assistant_text` deltas it closes.
   | { type: 'assistant_flushed'; rowId: number | null; length: number; tsMs: number | null;
-      model: string | null; content?: string; duplicate?: true }
+      model: string | null; substitutedFor?: string; content?: string; duplicate?: true }
   // Replay only: the `assistant_text` deltas that follow EXTEND persisted row
   // `rowId`, whose first `length` chars are already rendered (a SIGTERM
   // partial). Never sent for a buffer that stays inside that prefix.
