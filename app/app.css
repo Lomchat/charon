@@ -1325,10 +1325,13 @@
 .cs-path-line > .cs-path-last { max-width: calc(100% - var(--tail)); overflow: hidden; text-overflow: ellipsis; }
 .cs-path-line > .cs-path-rule { flex: 1 1 8px; min-width: 8px; height: 1px; margin-left: 7px; background: var(--border); }
 .cs-path-count { flex: none; font-weight: 500; color: var(--text-muted); }
-/* Its favorite button: on the hovered (or keyboard-focused) heading, always
-   there on touch. */
+/* A heading's two buttons (its favorite, a new session): on the hovered or
+   keyboard-focused heading, always there on touch. Out of the flow and unseen
+   meanwhile, never `display: none`: such a button loses the focus Tab gives it. */
+.cs-fav-btn, .cs-path-new { position: absolute; opacity: 0; pointer-events: none; }
+.cs-path-head:is(:hover, :focus-visible, :has(:focus-visible), .is-naming) :is(.cs-fav-btn, .cs-path-new) { position: static; opacity: 1; pointer-events: auto; }
 .cs-fav-btn {
-  display: none; flex: none; align-items: center; justify-content: center; box-sizing: border-box;
+  display: inline-flex; flex: none; align-items: center; justify-content: center; box-sizing: border-box;
   width: 50px; height: var(--h); padding: 0 0 0 6px; color: var(--warning); line-height: 1;
 }
 .cs-fav-btn > span {
@@ -1340,15 +1343,24 @@
 .cs-fav-btn.is-edit { width: 22px; color: var(--text-muted); }
 .cs-fav-btn.is-edit:hover { color: var(--accent-strong); }
 .cs-fav-btn:focus-visible { outline: 1px solid var(--accent-strong); outline-offset: -1px; border-radius: var(--radius-sm); }
-.cs-path-head:is(:hover, :focus-visible, .is-naming) .cs-fav-btn, .cs-fav-btn:focus-visible { display: inline-flex; }
 /* The button keeps its place whatever the name's length. */
-.cs-path-head:is(:hover, :focus-visible, .is-naming) .cs-path-line, .cs-path-line:focus-within { --tail: 65px; min-width: var(--tail); }
-.is-favorite .cs-path-head:is(:hover, :focus-visible, .is-naming) .cs-path-line, .is-favorite .cs-path-line:focus-within { --tail: 37px; }
+.cs-path-head:is(:hover, :focus-visible, :has(:focus-visible), .is-naming) .cs-path-line { --tail: 65px; min-width: var(--tail); }
+.is-favorite .cs-path-head:is(:hover, :focus-visible, :has(:focus-visible), .is-naming) .cs-path-line { --tail: 37px; }
 .cs-path-head.is-naming { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+/* A new session in this folder, beside its count. */
+.cs-path-new {
+  display: inline-flex; flex: none; align-items: center; justify-content: center; box-sizing: border-box;
+  width: 19px; height: 19px; margin: -4px 0; border-radius: var(--radius-md); line-height: 1;
+  background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent-strong);
+}
+.cs-path-new svg { width: 11px; height: 11px; flex: none; }
+.cs-path-new:hover { background: var(--accent); color: var(--bg); }
+.cs-path-new:focus-visible { outline: 1px solid var(--accent-strong); outline-offset: 1px; }
 @media (hover: none) {
+  .cs-fav-btn, .cs-path-new { position: static; opacity: 1; pointer-events: auto; }
+  .cs-path-new { width: 26px; height: 26px; margin: -7px 0; }
   .cs-path-line { --h: 28px; --tail: 65px; min-width: var(--tail); margin: -6px 0; }
   .is-favorite .cs-path-line { --tail: 41px; }
-  .cs-fav-btn { display: inline-flex; }
   .cs-fav-btn.is-edit { width: 26px; }
 }
 .cs-fav-pop { position: fixed; z-index: 2000; width: 250px; max-width: calc(100vw - 16px); gap: 6px; }

@@ -33,7 +33,7 @@ import SettingSourcesPicker from './SettingSourcesPicker';
 import EndpointModelPicker from './EndpointModelPicker';
 import { useSavedEndpoints } from './savedEndpointsStore';
 import { endpointModels, supportsCustomEndpoint, type CustomEndpoint } from '@/lib/customEndpoints';
-import PathChooser, { knownPathsFor } from './PathChooser';
+import PathChooser, { knownPathName, knownPathsFor } from './PathChooser';
 import {
   resolveSettingSources, safeParseSettingSources, type ClaudeSettingSource,
 } from '@/lib/settingSources';
@@ -47,17 +47,18 @@ import {
 //   2. pick a path  (known paths + a custom one; "home" for shells)
 //   3. name it (+ optional model/effort/mode for agents) and launch
 // An agent launch whose VPS AND path are both given but whose backend is not
-// (the session header's "＋ agent here") swaps steps 1-2 for ONE backend step
-// on that VPS: backend → name. With `offerShell` that step also lists a shell,
-// which turns the wizard into a shell launch on the same VPS and folder.
+// (a sidebar folder's ＋, the session header's "＋ agent here") starts on ONE
+// backend step: backend → folder, already ticked → name. The folder is only
+// visited to change it. With `offerShell` the backend step also lists a shell,
+// which turns the wizard into a shell launch on the same VPS.
 type Step = 'vps' | 'backend' | 'path' | 'name';
 const DEFAULT_FOLDER_ID = 'default';
 const NO_ENDPOINTS: CustomEndpoint[] = [];
 
 type Props = {
   kind: 'agent' | 'shell';
-  /** The phone's "＋ agent" (§11): the backend step also offers a shell in
-   *  the same VPS and folder. Only with `initialVpsId` + `initialCwd`. */
+  /** The backend step also offers a shell in the same VPS and folder. Only
+   *  with `initialVpsId` + `initialCwd`. */
   offerShell?: boolean;
   // Backend for agent launches. When provided the wizard skips the
   // Claude/Codex picker (per-VPS ＋ button); when absent + kind==='agent' the
@@ -158,6 +159,9 @@ export default function NewSessionWizard({
   const [pathPreview, setPathPreview] = useState<{ key: string; result: SessionPathResponse } | null>(null);
   const [step, setStep] = useState<Step>(
     !initialVpsId ? 'vps' : !hasInitialCwd ? 'path' : showBackendStep ? 'backend' : 'name');
+  // The backend step was answered: the folder step, reachable from both sides
+  // of it, goes on to the name, else back to that choice.
+  const [backendPicked, setBackendPicked] = useState(false);
   // The enabled set arrives after mount (the panel starts from "all on"): once
   // it leaves a single backend, there is nothing left to choose.
   useEffect(() => {
@@ -310,8 +314,9 @@ export default function NewSessionWizard({
   // Until a backend is picked the title must not name one: `selKind` is only a
   // placeholder there, and "New Claude agent" above a Claude/Codex/Cursor
   // choice reads as if the choice were already made.
-  const backendChosen = (backendFixed && !shellOffered) || (step !== 'vps' && step !== 'backend');
-  const choosingKind = shellOffered && step === 'backend';
+  const backendChosen = (backendFixed && !shellOffered) || step === 'name'
+    || (step === 'path' && (!showBackendStep || backendPicked));
+  const choosingKind = shellOffered && !backendChosen;
   const agentLabel = backendChosen ? providerText.agentNoun(selKind) : 'agent';
   const kindLabel = choosingKind ? 'agent or shell' : kind === 'agent' ? agentLabel : 'SSH shell';
   // The title bar's mark: the chosen agent's logo, else the plain glyph.
@@ -429,6 +434,7 @@ export default function NewSessionWizard({
     setKind('agent');
     setSelKind(k);
     setSelProfile(profile);
+    setBackendPicked(true);
     setStep('name');
   }
   // Same rule as step 1: Enter only takes a backend when it is the ONLY one
@@ -443,6 +449,7 @@ export default function NewSessionWizard({
   function pickShell() {
     if (!vps || !agentAvailability(vps).ok) return;
     setKind('shell');
+    setBackendPicked(true);
     setStep('name');
   }
   function onSearchKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -456,7 +463,7 @@ export default function NewSessionWizard({
 
   function choosePath(p: string | null) {
     setPath(p); setPathChosen(true); setPathError(null);
-    setStep('name');
+    setStep(backendChosen ? 'name' : 'backend');
   }
 
   // Read-only preview; cancel stale results when the path or VPS changes.
@@ -592,7 +599,7 @@ export default function NewSessionWizard({
         onCreatedSession?.({ id: r.id, vpsId: vps.id, cwd: r.cwd });
       } else {
         const shell = await api.startShell(vps.id, {
-          cwd: path ? path.trim() : null,   // null = user home
+          cwd: path && path.trim() !== '~' ? path.trim() : null,   // null = user home
           name: name.trim() || null,
         });
         onCreatedShell?.(shell);
@@ -609,6 +616,9 @@ export default function NewSessionWizard({
   const pageKey = `${step}|${kind}|${selKind}|${showAdv}|${multiAccount}|${noBackend}|${endpointChoices.length > 0}|${!!selectedEndpoint}`;
 
   const pathLabel = pathChosen ? (path == null ? '~ (home)' : path) : 'Path';
+  // The backend flow's ticked folder: machine and folder by NAME.
+  const placeLabel = [vps?.name, path == null || path === '~' ? 'home'
+    : pickList.find((p) => p.path === path)?.label ?? knownPathName({ path, label: null })].filter(Boolean).join(' · ');
 
   // Both backends switched off in Settings: there is nothing to pick, so the
   // wizard is one sentence and the way to undo it. The generic "＋ Agent"
@@ -639,7 +649,10 @@ export default function NewSessionWizard({
             <Crumb n={1} label={!backendChosen ? (shellOffered ? 'Agent or shell' : 'Agent') : kind === 'shell' ? 'Shell' : providerName(selKind)} active={step === 'backend'}
               done={backendChosen} onClick={() => setStep('backend')} />
             <IconChevronRight />
-            <Crumb n={2} label="Name" active={step === 'name'} done={false}
+            <Crumb n={2} label={placeLabel} title={path ?? '~'} active={step === 'path'}
+              done={step !== 'path'} onClick={() => setStep('path')} />
+            <IconChevronRight />
+            <Crumb n={3} label="Name" active={step === 'name'} done={false}
               disabled={!backendChosen} onClick={() => backendChosen && setStep('name')} />
           </div>
         ) : (
@@ -661,10 +674,6 @@ export default function NewSessionWizard({
           const agentUp = agentAvailability(vps);
           return (
             <>
-              <div className="confirm-target">
-                <span className="ct-name">{vps.name}</span>
-                <span className="ct-sub">{path}</span>
-              </div>
               {/* The agent layer is common to every backend: ONE "reason [fix]"
                   line, not the same one repeated under each row. */}
               {!agentUp.ok && (
@@ -1070,13 +1079,13 @@ export default function NewSessionWizard({
   );
 }
 
-function Crumb({ n, label, active, done, disabled, onClick }: {
-  n: number; label: string; active: boolean; done: boolean; disabled?: boolean; onClick: () => void;
+function Crumb({ n, label, title, active, done, disabled, onClick }: {
+  n: number; label: string; title?: string; active: boolean; done: boolean; disabled?: boolean; onClick: () => void;
 }) {
   return (
     <button type="button"
       className={`wiz-crumb${active ? ' active' : ''}${done ? ' done' : ''}`}
-      disabled={disabled} aria-current={active ? 'step' : undefined}
+      disabled={disabled} title={title} aria-current={active ? 'step' : undefined}
       onClick={onClick}
     >
       <i>{done ? <IconTick /> : n}</i>
