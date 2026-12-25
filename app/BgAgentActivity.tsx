@@ -6,20 +6,24 @@ import { summarizeAgentActivity, type AgentActivity, type AgentToolActivity } fr
 import { prettyOutputJson } from './backgroundOutput';
 import { useWorkflowOutput } from './useWorkflowOutput';
 import { shortModel } from './resumeHistory';
+import { fmtDuration } from './taskTime';
+import { agentSteps, relativeTo, stepKind } from './bgWall';
+import { NowCard, StepGlyph, StepTarget } from './BgScreen';
 
 function time(value: string | null | undefined) {
   return value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—';
 }
 const ResultBlock = memo(function ResultBlock({ content }: { content: string }) { return <pre>{prettyOutputJson(content)}</pre>; });
 function actionName(name?: string) { return (text.toolActions as Record<string, string>)[name || ''] || name || text.toolResult; }
-function ToolCard({ call, expanded, toggle }: { call: AgentToolActivity; expanded: boolean; toggle: () => void }) {
+function ToolCard({ call, cwd, expanded, toggle }: { call: AgentToolActivity; cwd: string | null; expanded: boolean; toggle: () => void }) {
   const state = call.result ? call.result.error ? 'failed' : 'completed' : 'unknown';
   const duration = call.at && call.result?.at ? Date.parse(call.result.at) - Date.parse(call.at) : null;
   return <details className={`bga-event ${state}`} open={expanded} onToggle={e => { if (e.currentTarget.open !== expanded) toggle(); }}>
     <summary>
-      <span className="bga-event-icon" aria-hidden>{state === 'completed' ? '✓' : state === 'failed' ? '!' : '·'}</span>
-      <span className="bga-event-label"><strong>{actionName(call.name)}</strong><code>{call.target || call.file || text.noToolTarget}</code></span>
-      <time title={call.at || undefined}>{time(call.at)}</time>
+      <span title={actionName(call.name)}><StepGlyph kind={stepKind(call.name)} /></span>
+      <StepTarget target={relativeTo(cwd, call.target || call.file || actionName(call.name))} file={!!call.file && (!call.target || call.target === call.file)} />
+      {state === 'failed' && <strong className="bga-event-failed">{text.toolFailed}</strong>}
+      <time title={duration == null ? undefined : fmtDuration(Math.max(0, duration))}>{time(call.at)}</time>
     </summary>
     {expanded && <div className="bga-event-detail">
       <p className="bga-event-status">{call.result ? call.result.error ? text.toolFailed : text.toolSucceeded : text.resultNotLoaded}
@@ -31,7 +35,7 @@ function ToolCard({ call, expanded, toggle }: { call: AgentToolActivity; expande
 }
 
 /** Public actions and conclusions are two independent, always-visible readers. */
-function BgAgentActivity({ sessionId, task, label, phase, nativeAgent, workflowAgent, session, runShown, running, identity, preview, mission }: {
+function BgAgentActivity({ sessionId, task, label, phase, nativeAgent, workflowAgent, session, runShown, running, identity, preview, mission, cwd = null }: {
   sessionId: string; task?: string; label?: string; phase?: string; nativeAgent?: string; running: boolean;
   /** A Charon sub-session: its own transcript (§14.91). */
   session?: string;
@@ -40,6 +44,8 @@ function BgAgentActivity({ sessionId, task, label, phase, nativeAgent, workflowA
   /** With `task`: that workflow's node by native id (repeated labels are fine). */
   workflowAgent?: string;
   identity: string; preview?: string | null; mission?: string | null;
+  /** Paths are shown from there. */
+  cwd?: string | null;
 }) {
   const data = useWorkflowOutput(session ?? sessionId, session ? { agent: session }
     : nativeAgent ? { agent: nativeAgent, activity: '1' }
@@ -55,6 +61,7 @@ function BgAgentActivity({ sessionId, task, label, phase, nativeAgent, workflowA
   const olderBusy = useRef(false);
   const prefilled = useRef(0);
   const summary = useMemo(() => summarizeAgentActivity(data.entries), [data.entries]);
+  const steps = useMemo(() => (running ? agentSteps(data.entries, cwd) : []), [running, data.entries, cwd]);
   const visible = useMemo(() => summarizeAgentActivity(shown.activity), [shown.activity]);
   const visibleOutput = useMemo(() => shown.output.filter(e => e.kind === 'text' || e.kind === 'result'), [shown.output]);
   const activityIds = useMemo(() => new Set(shown.activity.map(e => e.id)), [shown.activity]);
@@ -149,13 +156,14 @@ function BgAgentActivity({ sessionId, task, label, phase, nativeAgent, workflowA
         {!summary.files.length && <p>{text.noFiles}</p>}
       </details>
     </div>
+    {steps.length > 0 && <NowCard steps={steps} />}
     {data.error && <div className="tm-error">{data.error} <button type="button" onClick={() => void data.refresh()}>{text.retry}</button></div>}
     {data.notice && <p className="bgc-output-hint" role="status">{data.notice}</p>}
     <section className="bga-pane bga-activity">
       <header><strong>{text.activity}</strong><span>{data.loading ? text.loading : data.linked ? text.savedActivity : text.preview}</span></header>
       <div className="bga-scroll" ref={activity} onScroll={() => scroll('activity')} tabIndex={0} role="region" aria-label={text.activity}>
         {data.before != null && earlier}
-        {timeline.map(e => e.kind === 'tool' ? <ToolCard key={e.id} call={e} expanded={expanded.has(e.id)} toggle={() => toggle(e.id)} /> :
+        {timeline.map(e => e.kind === 'tool' ? <ToolCard key={e.id} call={e} cwd={cwd} expanded={expanded.has(e.id)} toggle={() => toggle(e.id)} /> :
           <details className="bga-event" key={e.id} open={expanded.has(e.id)} onToggle={event => { if(event.currentTarget.open !== expanded.has(e.id)) toggle(e.id); }}>
             <summary><span className="bga-event-label"><strong>{text.earlierToolResult}</strong><span>{e.error ? text.toolFailed : text.toolSucceeded}</span></span><time>{time(e.at)}</time></summary>
             {expanded.has(e.id) && <pre>{prettyOutputJson(e.content || text.emptyToolResult)}</pre>}

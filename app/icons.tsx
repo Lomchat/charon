@@ -509,6 +509,9 @@ export const IconPlus = (p: Props) => <svg {...line} {...p}><path d="M8 2.5v11M2
 export const IconArrowUp = (p: Props) => <svg {...line} strokeWidth="1.6" {...p}><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" /></svg>;
 export const IconArrowDown = (p: Props) => <svg {...line} strokeWidth="1.6" {...p}><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5" /></svg>;
 export const IconTick = (p: Props) => <svg {...line} strokeWidth="2" {...p}><path d="m3 8.5 3.2 3.2L13 4.8" /></svg>;
+/** Tiles side by side, or one in front and the others down its side. */
+export const IconTiles = (p: Props) => <svg {...line} strokeWidth="1.5" {...p}><rect x="2" y="2.5" width="5" height="4.5" rx="1" /><rect x="9" y="2.5" width="5" height="4.5" rx="1" /><rect x="2" y="9" width="5" height="4.5" rx="1" /><rect x="9" y="9" width="5" height="4.5" rx="1" /></svg>;
+export const IconTileFocus = (p: Props) => <svg {...line} strokeWidth="1.5" {...p}><rect x="1.8" y="2.5" width="8.4" height="11" rx="1" /><path d="M13.2 3v2.2M13.2 6.9v2.2M13.2 10.8V13" /></svg>;
 /** Six dots: a row that drags. */
 export const IconGrip = (p: Props) => (
   <svg {...base} width="10" height="16" viewBox="0 0 10 16" {...p}>

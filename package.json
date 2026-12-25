@@ -1,6 +1,6 @@
 {
   "name": "charon",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "Self-hosted hub and remote workspace for Claude Code and OpenAI Codex sessions across a VPS fleet.",
   "license": "Apache-2.0",

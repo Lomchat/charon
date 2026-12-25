@@ -4,8 +4,7 @@ import { api, sessionApi } from '@/lib/api';
 import { backgroundWorkText as text } from '@/lib/providerText';
 import type { SubSessionUsage } from '@/lib/types/api';
 import { createLatestGate } from './sync/revResource';
-import TaskModal from './TaskModal';
-import BgFrise from './BgFrise';
+import BgWall from './BgWall';
 import { bgTaskOwnAgent, bgWorkItems, CODEX_TERMINAL_TASK_PREFIX, effectiveBgStatus } from './bgTasks';
 import { useBgAgentRuns } from './AgentRunTag';
 import { useCharonAgents } from './charonAgents';
@@ -16,9 +15,8 @@ import type { SessionProvider } from '@/lib/sessionCapabilities';
 // ── BgTasksBar ───────────────────────────────────────────────────────────────
 // Slim status line above the chat input: shows the session's BACKGROUND tasks
 // (Bash run_in_background / background subagents / Charon sub-sessions at any
-// depth, §14.91) — how many are running and what the freshest one is doing. Click → the modal: ONE frise of every
-// command, agent, workflow and process (`BgFrise`), the selected one's detail
-// underneath.
+// depth, §14.91) — how many are running and what the freshest one is doing. Click → the modal (`BgWall`): a screen for each
+// one that runs, everything on a strip underneath.
 //
 // Rendering rules:
 //   - visible while ≥1 task is running, plus a grace window after the last
@@ -61,7 +59,6 @@ function BgTasksBarImpl({ tasks, olderEnded = 0, sessionId, provider, sessionSta
   onResumeWorkflow?: (prompt: string) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [nowS, setNowS] = useState(() => Math.floor(Date.now() / 1000));
   // taskId → in-flight/failed kill. Pessimistic (§14.18): the row keeps saying
   // "running" until the CLI's own terminal event arrives, because only the CLI
@@ -234,7 +231,6 @@ function BgTasksBarImpl({ tasks, olderEnded = 0, sessionId, provider, sessionSta
   // A sub-session blocked on you: the bar says so first (its prompt would be
   // in this session, were it a native sub-agent).
   const charonWaiting = useMemo(() => charon.find((a) => a.waiting) ?? null, [charon]);
-  const charonEnded = charon.length - charonRunning.length;
   const lastEndedAt = useMemo(
     () => Math.max(view.reduce((m, { t }) => Math.max(m, t.endedAt ?? 0), 0),
       ...charon.map((a) => Math.floor((a.endMs ?? 0) / 1000))),
@@ -251,7 +247,6 @@ function BgTasksBarImpl({ tasks, olderEnded = 0, sessionId, provider, sessionSta
     return () => clearInterval(iv);
   }, [anyRunning, open]);
 
-  const defaultTask = running[running.length - 1] ?? ended[0]?.t;
   // What each background agent runs on (model + effort), read while open.
   const agentIds = useMemo(() => view.flatMap(({ t }) => { const id = bgTaskOwnAgent(t, provider); return id ? [id] : []; }).slice(-50),
     [view, provider]);
@@ -285,8 +280,7 @@ function BgTasksBarImpl({ tasks, olderEnded = 0, sessionId, provider, sessionSta
       <button
         type="button"
         className={`bgtasks-bar${runningCount > 0 ? ' active' : ''}${charonWaiting ? ' needs-you' : ''}`}
-        // Pin the task shown at opening: a later launch must not swap it out.
-        onClick={() => { setSelectedTaskId(charonWaiting ? `charon:${charonWaiting.id}` : defaultTask?.taskId ?? null); setOpen(true); }}
+        onClick={() => setOpen(true)}
         title="click for background task details"
       >
         <span className={`bgtasks-dot ${runningCount > 0 ? 'running' : 'done'}`} aria-hidden />
@@ -318,27 +312,15 @@ function BgTasksBarImpl({ tasks, olderEnded = 0, sessionId, provider, sessionSta
       </button>
 
       {open && (
-        <TaskModal
-          icon={<span className={`bgtasks-dot ${runningCount > 0 ? 'running' : 'done'}`} />}
-          tone="work"
-          wide
-          title="Background work"
-          subtitle={<>
-            {runningCount > 0 ? `${runningCount} running` : 'Nothing running'}
-            {ended.length + olderEnded + charonEnded > 0 && ` · ${ended.length + olderEnded + charonEnded} finished`}
-            {usageTotal.tokens > 0 && ` · sub-sessions ${fmtTokens(usageTotal.tokens)} tokens${usageTotal.cost != null ? ` · $${usageTotal.cost.toFixed(2)}` : ''}`}
-            {' · stopping one leaves the session running'}
-          </>}
-          onClose={close}
-        >
-          <BgFrise rows={view} terminals={terminals} terminalError={terminalError} olderEnded={olderEnded}
-            sessionId={sessionId} vpsId={vpsId} cwd={cwd} provider={provider} nowS={nowS}
-            killing={killing} onStop={kill} terminalKilling={terminalKilling} onStopTerminal={killTerminal}
-            runs={agentRuns} agentLabels={agentLabels} initialSelected={selectedTaskId}
-            charon={charon} charonUsage={charonUsage} onOpenSession={onOpenSession ? openAgent : undefined}
-            interrupting={interrupting} onInterrupt={interrupt}
-            resuming={resuming} onResume={onResumeWorkflow ? resumeWorkflow : undefined} />
-        </TaskModal>
+        <BgWall rows={view} terminals={terminals} terminalError={terminalError} olderEnded={olderEnded}
+          icon={<span className={`bgtasks-dot ${runningCount > 0 ? 'running' : 'done'}`} />} onClose={close}
+          usage={usageTotal.tokens > 0 ? `sub-sessions ${fmtTokens(usageTotal.tokens)} tokens${usageTotal.cost != null ? ` · $${usageTotal.cost.toFixed(2)}` : ''}` : null}
+          sessionId={sessionId} vpsId={vpsId} cwd={cwd} provider={provider} nowS={nowS}
+          killing={killing} onStop={kill} terminalKilling={terminalKilling} onStopTerminal={killTerminal}
+          runs={agentRuns} agentLabels={agentLabels}
+          charon={charon} charonUsage={charonUsage} onOpenSession={onOpenSession ? openAgent : undefined}
+          interrupting={interrupting} onInterrupt={interrupt}
+          resuming={resuming} onResume={onResumeWorkflow ? resumeWorkflow : undefined} />
       )}
     </>
   );

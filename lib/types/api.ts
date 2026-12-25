@@ -1760,6 +1760,13 @@ export type AgentSessionToolCallsResponse = {
   total: number;               // tool_use rows of the session
 };
 
+// GET …/tool-calls?task=<id>: an ended background command's own call.
+export type BgTaskCallResponse = {
+  command: string | null;
+  /** The end of its output, when the call answered with it. */
+  result: string | null;
+};
+
 // loadMore response (GET ...?before=<id>): LEAN — exactly these fields; the
 // session-wide envelope belongs to the window GET.
 export type AgentSessionMessageWindow = {

@@ -48,7 +48,7 @@ import {
 } from '../thinkingMessages';
 import { rebuildStateFromMessages } from '../sessionRebuild';
 import {
-  applyBgTaskEvent, applyBgTaskProgress, bgTasksAfterWindowAnswer, bgTasksToArray, isBgLaunchToolUse,
+  applyBgTaskEvent, applyBgTaskProgress, bgTasksAfterWindowAnswer, bgTasksToArray, isBgLaunchToolUse, MAX_BG_LAUNCHES,
   markRunningBgTasksStale, reconcileAuthoritativeBgTasks, type BgLaunchCandidate, type BgTask,
 } from '../bgTasks';
 import type { WindowReason } from './windowSync';
@@ -767,6 +767,7 @@ export function applyFrame(s: TranscriptState, ev: SessionFrame, ctx: Transcript
           command: typeof ev.input?.command === 'string' ? ev.input.command : null,
           description: typeof ev.input?.description === 'string' ? ev.input.description : null,
         });
+        if (bgLaunches.size > MAX_BG_LAUNCHES) bgLaunches.delete(bgLaunches.keys().next().value!);
         st = { ...st, bgLaunches };
       }
       if (!technical) st = { ...st, messages: reduceRowIdRename(st.messages, ev, nowMs) };

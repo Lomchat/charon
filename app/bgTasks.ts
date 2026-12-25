@@ -413,8 +413,11 @@ export function bgTaskOwnAgent(t: Pick<BgTask, 'taskType' | 'taskId'>, provider:
   return null;
 }
 
-/** True when the tool_use is a background launch we should keep as a
- *  command-string candidate for the next 'started' event. */
+/** True when the tool_use can launch a background command: its command line is
+ *  kept for the 'started' event that names it. Any Bash call: one sent without
+ *  `run_in_background` becomes a task too, once it lasts. */
 export function isBgLaunchToolUse(name: string | undefined, input: any): boolean {
-  return name === 'Bash' && !!input && input.run_in_background === true;
+  return name === 'Bash' && typeof input?.command === 'string';
 }
+/** Candidates kept by a live view: `started` follows its call closely. */
+export const MAX_BG_LAUNCHES = 200;

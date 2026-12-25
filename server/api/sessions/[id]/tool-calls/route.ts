@@ -2,11 +2,12 @@ import { eq } from 'drizzle-orm';
 import { db, agentSessions } from '@/lib/db';
 import { requireApiSession } from '@/lib/server/session';
 import {
-  loadToolCalls, TOOL_CALLS_DEFAULT_LIMIT, TOOL_CALLS_MAX_LIMIT,
+  loadBgTaskCall, loadToolCalls, TOOL_CALLS_DEFAULT_LIMIT, TOOL_CALLS_MAX_LIMIT,
 } from '@/lib/server/hub/conversationSources';
 import { timeSection } from '@/lib/server/perf/loopLag';
 
 // GET /api/sessions/[id]/tool-calls?before=<rowId>&limit=N
+// GET /api/sessions/[id]/tool-calls?task=<id> → one background command's call
 //
 // The calls tab in conversation view (CLAUDE.md §14.25): the window GET no
 // longer carries tool rows, so the tab pages them here — newest page first,
@@ -24,6 +25,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         .where(eq(agentSessions.id, id)).get();
       if (!exists) return Response.json({ error: 'not found' }, { status: 404 });
       const url = new URL(req.url);
+      const task = url.searchParams.get('task');
+      if (task) return Response.json(loadBgTaskCall(id, task));
       const rawLimit = Number(url.searchParams.get('limit') ?? TOOL_CALLS_DEFAULT_LIMIT);
       const limit = Number.isFinite(rawLimit)
         ? Math.min(Math.max(Math.floor(rawLimit), 1), TOOL_CALLS_MAX_LIMIT)

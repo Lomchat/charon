@@ -46,7 +46,7 @@ describe('workflow journal → timed nodes', () => {
   });
 });
 
-describe('the frise layout', () => {
+describe('a workflow in time', () => {
   const node = (agentId: string, label: string, start: number, last: number, state: string | null, outcome: any = null) => ({
     index: 0, label, state, model: null, phaseTitle: 'Loop', tokens: null, toolCalls: null, durationMs: null, resultPreview: null,
     agentId, startedAt: T0 + start * MIN, lastActivityAt: T0 + last * MIN, outcome,
@@ -58,13 +58,12 @@ describe('the frise layout', () => {
     node('f2', 'fix-2', 125, 300, null),
   ];
 
-  it('lines rounds up by role, marks parallel starts, flags a step far slower than before', () => {
+  it('names rounds by role, flags a step far slower than before', () => {
     expect(workflowRole('r2:directeur-artistique')).toBe('directeur-artistique');
     expect(workflowRole('correction-2')).toBe('correction');
     expect(workflowRole('commit')).toBe('commit');
     const tl = workflowTimeline(agents, { startedAt: T0 / 1000, endedAt: null }, 'running', T0 + 340 * MIN)!;
-    expect(tl.lanes.map((l) => [l.role, l.agents.length])).toEqual([['art', 2], ['player', 2], ['fix', 2]]);
-    expect(tl.waves.map((w) => w.label)).toEqual(['R1', 'R2']);
+    expect(tl.agents.map((a) => a.role)).toEqual(['art', 'player', 'fix', 'art', 'player', 'fix']);
     expect(tl.agents.find((a) => a.id === 'j1')!.status).toBe('negative');
     expect(tl.running.map((a) => a.id)).toEqual(['f2']);
     expect(tl.done).toBe(5);
@@ -72,7 +71,7 @@ describe('the frise layout', () => {
     expect(tl.slow?.usual).toBe(36 * MIN);
   });
 
-  it('an ended run has no running bar, and no times means no frise', () => {
+  it('an ended run has nothing running, and no times means no timeline', () => {
     const tl = workflowTimeline(agents, { startedAt: T0 / 1000, endedAt: (T0 + 310 * MIN) / 1000 }, 'killed', T0 + 400 * MIN)!;
     expect(tl.running).toEqual([]);
     expect(tl.agents.find((a) => a.id === 'f2')!.status).toBe('unknown');

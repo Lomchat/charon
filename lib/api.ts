@@ -60,7 +60,7 @@ import type {
   SessionAttachmentsResponse, ReserveAttachmentsBody, ReserveAttachmentsResponse,
   OkResponse, OkOrErrorResponse,
   SendAgentInputBody, SendAgentInputResponse, ActionSyncStamp, CancelInputResponse, InterruptResponse,
-  SessionWindowQuery, SessionProbeResponse, AgentSessionToolCallsResponse, CachedUsageBatchResponse,
+  SessionWindowQuery, SessionProbeResponse, AgentSessionToolCallsResponse, BgTaskCallResponse, CachedUsageBatchResponse,
   SubSessionUsage,
 } from '@/lib/types/api';
 import type { TranscriptView } from '@/lib/transcriptRows';
@@ -745,6 +745,9 @@ export const api = {
     return send<AgentSessionToolCallsResponse>('GET', `/api/sessions/${id}/tool-calls${qs ? '?' + qs : ''}`,
       undefined, { signal });
   },
+  /** An ended background command's line and output, from its own call. */
+  getBgTaskCall: (id: string, task: string, signal?: AbortSignal) =>
+    send<BgTaskCallResponse>('GET', `/api/sessions/${id}/tool-calls?task=${encodeURIComponent(task)}`, undefined, { signal }),
   // The latest before/after diff content of THESE files (≤ 100). The session
   // GET strips edit_snapshot content (§14.41); the edits tab asks for the
   // cards it is about to draw (useSessionStream § loadEditContents).

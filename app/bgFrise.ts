@@ -1,5 +1,5 @@
-// The session's background work as ONE frise: every command, agent, workflow
-// and Codex process on a shared clock axis. Pure layout — `BgFrise.tsx` draws.
+// The session's background work on one clock axis: its kinds, its statuses, the
+// visible window. Pure — the wall (`BgWall.tsx`) and its strip draw.
 import { codexTerminalProcessId, isBgCommandTask, type BgTask, type BgTaskStatus } from './bgTasks';
 import type { TimelineStatus } from './bgWorkflowTimeline';
 
@@ -86,4 +86,14 @@ export function friseWindow(spans: FriseSpan[], range: FriseRange, nowMs: number
   }
   const span = Math.max(t1 - t0, 60_000);
   return { t0: t1 - span * 1.03, t1, live };
+}
+
+/** When this page first saw a Codex process its registry lists with no task
+ *  (the registry gives no start). */
+const seenAt = new Map<string, number>();
+export function processSeenAt(sessionId: string, pid: string): number {
+  const key = `${sessionId}:${pid}`;
+  let at = seenAt.get(key);
+  if (at == null) seenAt.set(key, at = Date.now());
+  return at;
 }
