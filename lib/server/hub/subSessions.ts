@@ -14,6 +14,7 @@ import {
 } from '@/lib/sessionCapabilities';
 import { getAgentClientForVpsId } from '@/lib/server/agent/AgentClientPool';
 import { noteSessionViewed, settleAutoSleep } from './autoSleepState';
+import { childUsageWarning } from './peerUsage';
 import { isBackendEnabled } from './settings';
 
 export const MAX_SUBSESSION_DEPTH = 3;
@@ -258,7 +259,8 @@ export async function handlePeerSpawnRequest(parentId: string, ev: SpawnRequest)
     const r = await resolveRequest(parentId, ev);
     const { client: _c, ...rest } = r;
     createdId = r.session_id;
-    params = { request_id: ev.request_id, ok: true, ...rest };
+    const warning = await childUsageWarning(r.session_id).catch(() => null);
+    params = { request_id: ev.request_id, ok: true, ...rest, ...(warning ? { usage_warning: warning } : {}) };
   } catch (e) {
     const msg = (e as Error)?.message ?? String(e);
     console.warn(`[sub-sessions] spawn from ${parentId} refused: ${msg}`);

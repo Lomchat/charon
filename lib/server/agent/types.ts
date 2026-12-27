@@ -491,6 +491,9 @@ export type AgentEvent = (
   // deletes its own reminders (charon_peer `schedule_*`, §14.142); answered by
   // `peer_schedule_resolve`.
   | { event: 'peer_schedule_request'; session_id: string; request_id: string; op: string; args?: Record<string, unknown> }
+  // TRANSIENT (agent >= 0.191.0): the session's agent asks what is left of the
+  // plans (charon_peer `usage_limits`); answered by `peer_usage_resolve`.
+  | { event: 'peer_usage_request'; session_id: string; request_id: string }
   // turn_error (agent >= 0.36.0): typed failure off AssistantMessage.error
   // (authentication_failed, billing_error, …) — the same fact §14.65 infers by
   // regexing prose, stated.
@@ -537,6 +540,8 @@ export type AgentMethodName =
   | 'peer_kill_resolve'
   | 'peer_schedule'
   | 'peer_schedule_resolve'
+  | 'peer_usage'
+  | 'peer_usage_resolve'
   | 'ping'
   | 'list_sessions'
   | 'get_usage'

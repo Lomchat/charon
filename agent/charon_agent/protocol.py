@@ -221,6 +221,10 @@ METHODS = {
     # A session's own reminders; the hub keeps them (agent >= 0.184.0, §14.142).
     "peer_schedule",
     "peer_schedule_resolve",
+    # What is left of the plans a sub-session would run on; the hub polls them
+    # (agent >= 0.191.0, §14.93).
+    "peer_usage",
+    "peer_usage_resolve",
     "peer_status",
     "peer_conversation",
     "peer_inbox",
@@ -237,7 +241,8 @@ METHODS = {
     # The SDK's `stop_task` control request - unlike interrupt/force_stop it
     # targets a single task_id, so the sub-agent dies and the main agent keeps
     # working. Terminal state arrives on the normal stream as a bg_task with a
-    # terminal status. Claude-kind only; Codex has no equivalent.
+    # terminal status. Codex (agent >= 0.191.0): its sub-agents, one
+    # `turn/interrupt` per thread.
     "stop_bg_task",
     # Read a waiting input NOW (Claude: interrupt `send_now` + its uuid): the
     # CLI stops the running step and takes it (agent >= 0.142.0).

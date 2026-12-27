@@ -164,10 +164,7 @@ export const providerText = {
     `${providerName(kind)} writes a note here when it learns something worth keeping — or when you tell it to remember.`,
   memoryForgetEffect: (kind: Kind) => `${providerName(kind)} will no longer recall it.`,
 
-  /** A provider with no per-item stop API (§14.91). */
-  cannotStopItem: (kind: Kind) =>
-    `${providerName(kind)} cannot stop this item on its own — interrupt the turn to stop its work`,
-  /** Same fact, phrased for the bar's inline hint rather than a thrown error. */
+  /** An item with no stop of its own (§14.91). */
   noPerItemStop: (kind: Kind) =>
     `${providerName(kind)} has no per-item stop for this kind of work — interrupt the turn to end it`,
 
@@ -286,6 +283,7 @@ export const backgroundWorkText = {
   parentStop: 'Select the workflow node to stop the task. Individual workflow agents have no stop handle.',
   tokens: 'Tokens', elapsed: 'Elapsed', workflow: 'Workflow', task: 'Task',
   stop: 'Stop', stopping: 'stopping…', stopHint: 'Stop this task. The session keeps running.',
+  stopAll: 'Stop all', stopAllTitle: (n: number) => `Stop ${n} running items?`, stopAllBody: 'The session keeps running.',
   resume: 'Resume', resuming: 'resuming…', resumeHint: 'Finished agents are not run again',
   resumePrompt: (run: string) =>
     `Resume the workflow run ${run} with the Workflow tool's resumeFromRunId. Agents that already finished are not run again.`,

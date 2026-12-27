@@ -354,7 +354,12 @@ async def run(method: str, params: dict[str, Any], session: Any, host: Any) -> A
     """Answer one session RPC against the live object `session`."""
     if method == "interrupt":
         s = session
-        await s.interrupt()
+        # `subagents` (agent >= 0.191.0): the user's Stop reaches a Codex
+        # thread's sub-agents too, which outlive its turn (§14.91).
+        if params.get("subagents") is True and getattr(s, "kind", "claude") == "codex":
+            await s.interrupt(subagents=True)
+        else:
+            await s.interrupt()
         return {"ok": True}
 
     # NB: top-level branch on purpose - a dispatch nested under another
@@ -366,7 +371,7 @@ async def run(method: str, params: dict[str, Any], session: Any, host: Any) -> A
         if not isinstance(task_id, str) or not task_id:
             raise RpcError(ERR_INVALID_PARAMS, "task_id must be a non-empty string")
         fn = getattr(s, "stop_bg_task", None)
-        if fn is None:  # Codex session: no per-task stop in that SDK
+        if fn is None:  # a provider with no per-task stop
             raise RpcError(ERR_INVALID_PARAMS,
                            "stop_bg_task is not supported for this session kind")
         await fn(task_id)

@@ -130,7 +130,8 @@ _TOOLS = [
             "<charon-peer-reply>, once its background work and its own sub-sessions are "
             "done (a failure too), so end your turn instead of polling. Left idle it "
             "falls asleep (send_message wakes it), and is deleted about a day later. Never "
-            "more permissions than this session."
+            "more permissions than this session. usage_warning in the result: its plan is "
+            "nearly or fully used up, so it may stop before it finishes."
         ),
         "inputSchema": {
             "type": "object",
@@ -152,6 +153,16 @@ _TOOLS = [
             "additionalProperties": False,
         },
         "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False},
+    },
+    {
+        "name": "usage_limits",
+        "description": (
+            "What is left of the plan limits a sub-session would run on, per provider: "
+            "percent left and reset time of each window. Read it before you hand out "
+            "long or parallel work, to pick the provider."
+        ),
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
     },
     {
         "name": "interrupt_sub_session",
@@ -404,6 +415,11 @@ def _handle(request: dict[str, Any], source_session_id: str, socket_path: str) -
                         spawn[key] = args[key]
                 # Hub answer (25 s) + child readiness (20 s) + slack.
                 value = _agent_call(socket_path, "peer_spawn", spawn, timeout=75.0)
+            elif name == "usage_limits":
+                # Hub answer (25 s) + slack.
+                value = _agent_call(socket_path, "peer_usage", {
+                    "source_session_id": source_session_id,
+                }, timeout=45.0)
             elif name == "interrupt_sub_session":
                 value = _agent_call(socket_path, "peer_interrupt", {
                     "source_session_id": source_session_id,

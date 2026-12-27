@@ -610,7 +610,8 @@ export const PROVIDERS: Readonly<Record<SessionProvider, ProviderDescriptor>> = 
   },
   cursor: {
     id: 'cursor',
-    label: 'Cursor',
+    // Renamed by its maker on 2026-11-30; package, key and `.cursor/` keep the old name.
+    label: 'Grok Build (Cursor)',
     logo: '/agents/cursor.png',
     modes: CURSOR_MODES,
     defaultMode: 'agent',
@@ -703,7 +704,7 @@ export const PROVIDERS: Readonly<Record<SessionProvider, ProviderDescriptor>> = 
       login: {
         action: 'cursor-login',
         label: 'cursor login',
-        title: 'sign in to Cursor (browser link — no shell needed)',
+        title: 'sign in to Grok Build, formerly Cursor (browser link — no shell needed)',
       },
       install: {
         label: '⇩ install cursor',

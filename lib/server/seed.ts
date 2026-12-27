@@ -1,6 +1,7 @@
 import 'server-only';
 import { armRoutineScheduler } from '@/lib/server/hub/routines';
 import { armAutoSleep } from '@/lib/server/hub/autoSleep';
+import { armToolOutputTrim } from '@/lib/server/hub/toolOutputTrim';
 import { armModelWatch } from './hub/modelWatch';
 import { migrationV2IfNeeded } from './migrationV2';
 import { migrateSessionIdsToHashed, cleanupExpiredSessions } from './auth';
@@ -122,6 +123,7 @@ const STEPS: Step[] = [
   { name: 'reminders', run: () => armReminders() },
   // Auto-sleep (§14.137): idle sessions doze to free their processes.
   { name: 'autoSleep', run: () => armAutoSleep() },
+  { name: 'toolOutputTrim', run: () => armToolOutputTrim() },
   // The usage ledger (§14.141): what every machine's transcripts gained.
   { name: 'usageLedger', run: () => armUsageLedger() },
 ];

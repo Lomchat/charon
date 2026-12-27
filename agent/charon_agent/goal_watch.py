@@ -24,7 +24,7 @@ from typing import Any
 
 GOAL_MARK = b'"goal_status"'
 _MAX_REASON = 2000
-_MAX_OBJECTIVE = 4000
+_MAX_OBJECTIVE = 8000  # the CLI's own limit (>= 2.1.354)
 _CHUNK = 1 << 20
 
 

@@ -24,7 +24,7 @@ import type { GitMessageResponse } from '@/lib/types/api';
 //    textbook one. They cost one extra `git log` and are fetched ONLY here.
 //  - real diff hunks, not just filenames — a message written from a file list
 //    can only ever restate the file list.
-const MODEL = 'claude-opus-5';
+const MODEL = 'claude-sonnet-5-6';
 // Bounded on purpose: this is a summary task, and a 400-file changeset would
 // otherwise cost more than the commit is worth. The prompt says the sample was
 // truncated so the model doesn't overstate its coverage.
@@ -122,35 +122,35 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   const client = new Anthropic({ apiKey });
   try {
-    const res = await client.messages.create({
+    const res = await client.beta.messages.create({
       model: MODEL,
-      max_tokens: 4000,
-      // Short, scoped summarization: `low` keeps the ✨ button feeling
-      // instant. Thinking stays at the Opus 5 default (on) — disabling it can
-      // leak <thinking> tags into the visible answer, and this answer is
-      // pasted verbatim into a commit.
-      output_config: { effort: 'low' },
-      // STRUCTURED, not prose. The answer is pasted verbatim into a commit, so
-      // "the model wrapped it in a fence" or "the model added a preamble" used
-      // to land in the repository history — hence the strip-the-fence
-      // belt-and-braces below. A forced tool call makes the shape a contract
-      // instead of a hope: subject and body come back as fields.
-      tools: [{
-        name: 'commit_message',
-        description: 'Return the commit message for this change.',
-        input_schema: {
-          type: 'object',
-          properties: {
-            subject: { type: 'string', description: 'Under 72 chars, imperative mood, says WHY.' },
-            body: { type: 'string', description: 'Optional. One to three short lines, or empty.' },
+      // A diff about security can trip the safeguards: another model then
+      // answers inside the same call.
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      max_tokens: 8000,
+      output_config: {
+        // Short, scoped summarization: `low` keeps the ✨ button feeling
+        // instant. Thinking cannot be turned off on this model.
+        effort: 'low',
+        // STRUCTURED, not prose: the answer is pasted verbatim into a commit,
+        // so a fence or a preamble would land in the repository history. (A
+        // forced tool call, the older way, is a 400 on this model.)
+        format: {
+          type: 'json_schema',
+          schema: {
+            type: 'object',
+            properties: {
+              subject: { type: 'string', description: 'Under 72 chars, imperative mood, says WHY.' },
+              body: { type: 'string', description: 'One to three short lines, or empty when the subject says it all.' },
+            },
+            required: ['subject', 'body'],
+            additionalProperties: false,
           },
-          required: ['subject'],
         },
-      }],
-      tool_choice: { type: 'tool', name: 'commit_message' },
+      },
       system: [
-        'You write git commit messages. Output ONLY the commit message — no preamble,',
-        'no code fences, no commentary.',
+        'You write git commit messages, in plain text: no code fences, no commentary.',
         'A subject line under 72 characters, in the imperative mood, describing WHY the',
         'change was made rather than restating the diff. Then, only if the change genuinely',
         'needs it, a blank line and a short body of one to three lines.',
@@ -162,29 +162,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (res.stop_reason === 'refusal') {
       return json<GitMessageResponse>({ ok: false, error: 'the model declined this diff' });
     }
-    // Validated fields first. Text is the fallback for a model that answered
-    // in prose anyway (or an older API that ignored tool_choice) — and it
-    // keeps the fence-stripping, because that path is exactly the one that
-    // used to commit a code fence into the repo.
-    const toolUse = res.content.find(
-      (b): b is Anthropic.ToolUseBlock => b.type === 'tool_use' && b.name === 'commit_message');
-    let text = '';
-    if (toolUse && toolUse.input && typeof toolUse.input === 'object') {
-      const { subject, body } = toolUse.input as { subject?: unknown; body?: unknown };
-      const subj = typeof subject === 'string' ? subject.trim() : '';
-      const rest = typeof body === 'string' ? body.trim() : '';
-      text = rest ? `${subj}\n\n${rest}` : subj;
+    // Only a complete answer is read: `max_tokens` cuts the JSON short, and
+    // `schema_enforcement_failed` is one that never fitted the schema.
+    if (res.stop_reason !== 'end_turn') {
+      return json<GitMessageResponse>({ ok: false, error: 'no usable answer — try again' });
     }
-    if (!text) {
-      text = res.content
-        .filter((b): b is Anthropic.TextBlock => b.type === 'text')
-        .map((b) => b.text)
-        .join('')
-        .trim()
-        .replace(/^```[a-z]*\n?/i, '')
-        .replace(/\n?```$/, '')
-        .trim();
-    }
+    const answer = res.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text').at(-1)?.text ?? '';
+    const { subject, body } = JSON.parse(answer || '{}') as { subject?: unknown; body?: unknown };
+    const text = [subject, body].map((v) => (typeof v === 'string' ? v.trim() : '')).filter(Boolean).join('\n\n');
     if (!text) return json<GitMessageResponse>({ ok: false, error: 'empty response' });
     return json<GitMessageResponse>({ ok: true, message: text });
   } catch (e: unknown) {

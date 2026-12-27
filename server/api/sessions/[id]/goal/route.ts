@@ -5,7 +5,7 @@ import { dismissGoal, readGoal, recordGoal } from '@/lib/server/hub/goalState';
 import { markSummaryDirty } from '@/lib/server/sync/syncBus';
 import { syncAfter } from '@/lib/server/sync/sessionSummaries';
 import { asSessionProvider, supportsSessionCapability } from '@/lib/sessionCapabilities';
-import { claudeGoalCommand, goalIsLive, type WireSessionGoal } from '@/lib/sessionGoal';
+import { claudeGoalCommand, GOAL_MAX_CHARS, goalIsLive, type WireSessionGoal } from '@/lib/sessionGoal';
 
 const RUNNING = new Set(['active', 'thinking', 'starting', 'background', 'failed']);
 
@@ -36,7 +36,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (raw !== null && (typeof raw !== 'string' || !raw.trim())) {
     return Response.json({ error: 'objective must be a non-empty string or null' }, { status: 400 });
   }
-  const objective = typeof raw === 'string' ? raw.trim().slice(0, 4000) : null;
+  const objective = typeof raw === 'string' ? raw.trim() : null;
+  const max = GOAL_MAX_CHARS[kind];
+  if (objective && max && objective.length > max) {
+    return Response.json({
+      error: `Goal too long: ${objective.length.toLocaleString('en-US')} characters, ${max.toLocaleString('en-US')} at most.`,
+    }, { status: 400 });
+  }
   const budget = typeof body?.tokenBudget === 'number' && Number.isInteger(body.tokenBudget) && body.tokenBudget > 0
     ? body.tokenBudget : null;
 

@@ -3,7 +3,8 @@ import { SWITCH_ON_FLAG_SETTING, pushSwitchOnFlag, switchesOnFlag } from '@/lib/
 import { emitGlobalSettingsChanged } from '@/lib/server/agent/sessionOps';
 import { requireApiSession } from '@/lib/server/session';
 import { currentRev } from '@/lib/server/sync/syncBus';
-import { getAllSettings, setSetting } from '@/lib/server/hub/settings';
+import { getAllSettings, getSetting, setSetting } from '@/lib/server/hub/settings';
+import { armToolOutputTrim, TRIM_TOOL_OUTPUTS_SETTING } from '@/lib/server/hub/toolOutputTrim';
 import {
   PROVIDERS, SESSION_PROVIDERS, isSessionMode, providerSettingKey,
 } from '@/lib/sessionCapabilities';
@@ -90,11 +91,12 @@ export async function POST(req: Request) {
   if (!body || typeof body !== 'object') return Response.json({ error: 'object required' }, { status: 400 });
   const rejected: string[] = [];
   const switched = switchesOnFlag();
+  const trimmed = getSetting(TRIM_TOOL_OUTPUTS_SETTING);
   for (const [k, v] of Object.entries(body)) {
     if (!SETTINGS_WRITE_ALLOWLIST.includes(k)) continue;
     const val = String(v);
     const enabledKeys = SESSION_PROVIDERS.map((p) => PROVIDERS[p].settings.enabledKey);
-    if ((k.startsWith('telegram.notify.') || k === 'telegram.enabled'
+    if ((k.startsWith('telegram.notify.') || k === 'telegram.enabled' || k === TRIM_TOOL_OUTPUTS_SETTING
          || enabledKeys.includes(k))
         && val !== 'true' && val !== 'false') {
       rejected.push(k);
@@ -179,5 +181,6 @@ export async function POST(req: Request) {
   emitGlobalSettingsChanged();
   // Running sessions follow at once, not at their next start.
   if (switchesOnFlag() !== switched) void pushSwitchOnFlag().catch(() => {});
+  if (trimmed !== 'true' && getSetting(TRIM_TOOL_OUTPUTS_SETTING) === 'true') armToolOutputTrim(true);
   return Response.json({ ...sanitizeForResponse(getAllSettings()), ...(rejected.length ? { rejected } : {}) });
 }

@@ -29,6 +29,7 @@ export const SETTINGS_WRITE_ALLOWLIST = [
   'sessions.auto_sleep_hours',
   'sessions.sub_sleep_hours',
   'sessions.sub_delete_hours',
+  'storage.trim_tool_outputs',
   // In-app notification sounds (lib/notificationSounds.ts), validated below.
   ...Object.values(NOTIFICATION_SOUND_KEYS),
   // Hub-wide backend switches + per-provider defaults, DERIVED from the

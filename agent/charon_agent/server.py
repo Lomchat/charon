@@ -343,6 +343,8 @@ class Server:
         self.kill_waiters: dict[str, asyncio.Future] = {}
         # peer_schedule requests awaiting the hub's peer_schedule_resolve.
         self.schedule_waiters: dict[str, asyncio.Future] = {}
+        # peer_usage requests awaiting the hub's peer_usage_resolve.
+        self.usage_waiters: dict[str, asyncio.Future] = {}
         # In-flight spawns per parent: counted with the live children so parallel
         # calls cannot all pass the limit before any child exists.
         self.spawn_pending: dict[str, int] = {}
@@ -1341,7 +1343,8 @@ class Server:
             # `assistant_text` is the durable copy.
             "assistant_preview",
             "tool_progress", "edit_progress", "plan_progress",
-            "codex_signal", "peer_spawn_request", "peer_kill_request", "peer_schedule_request", "compacting",
+            "codex_signal", "peer_spawn_request", "peer_kill_request", "peer_schedule_request",
+            "peer_usage_request", "compacting",
             # Which runtime a session runs in: hello re-states it on connect.
             "session_runtime",
             # A peer answer waits for this sleeping session: the hub wakes it.
@@ -2359,6 +2362,9 @@ class Server:
             "mode": outcome.get("mode"),
             "mode_clamped": bool(outcome.get("mode_clamped")),
         }
+        warning = outcome.get("usage_warning")
+        if isinstance(warning, str) and warning:
+            result["usage_warning"] = warning[:500]
         send_params = {"source_session_id": source_id, "handle": child_handle, "message": task}
         deadline = time.monotonic() + _SPAWN_READY_TIMEOUT_S
         while time.monotonic() < deadline and not self._peer_ready(child_id):
@@ -2503,6 +2509,29 @@ class Server:
         result = outcome.get("result")
         return {"ok": True, **(result if isinstance(result, dict) else {})}
 
+    async def _peer_usage(self, params: dict[str, Any]) -> dict[str, Any]:
+        """What is left of the plans a sub-session would run on. The hub alone
+        polls the accounts: this carries the question there."""
+        source_id = params.get("source_session_id")
+        if not isinstance(source_id, str) or source_id not in self.sessions:
+            raise RpcError(ERR_SESSION_NOT_FOUND, "peer source session not found")
+        if not self.subscribers.get(source_id):
+            raise RpcError(ERR_SESSION_DEAD, "the Charon hub is not connected")
+        request_id = uuid.uuid4().hex
+        fut: asyncio.Future = asyncio.get_running_loop().create_future()
+        self.usage_waiters[request_id] = fut
+        try:
+            self._emit({"event": "peer_usage_request", "session_id": source_id, "request_id": request_id})
+            outcome = await asyncio.wait_for(fut, _SPAWN_HUB_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            raise RpcError(ERR_INTERNAL, "the hub did not answer (it may be too old to tell)")
+        finally:
+            self.usage_waiters.pop(request_id, None)
+        if not outcome.get("ok"):
+            raise RpcError(ERR_INTERNAL, str(outcome.get("error") or "the hub could not tell")[:500])
+        result = outcome.get("result")
+        return {"ok": True, **(result if isinstance(result, dict) else {})}
+
     def _peer_abandon_source(self, source_id: str) -> None:
         """A deleted session hears nothing more: answers waiting for it go."""
         for row in self.peer_messages.values():
@@ -2573,6 +2602,7 @@ class Server:
         "cli_agents",
         "peer_list", "peer_send", "peer_spawn", "peer_spawn_resolve", "peer_interrupt",
         "peer_kill", "peer_kill_resolve", "peer_schedule", "peer_schedule_resolve",
+        "peer_usage", "peer_usage_resolve",
         "peer_status", "peer_conversation", "peer_inbox", "peer_read", "peer_hidden_set",
         "hello", "ping", "list_sessions", "get_usage", "account_profiles",
         "accounts_set", "accounts_list", "accounts_merge_history", "accounts_transcript_check",
@@ -2790,6 +2820,17 @@ class Server:
 
         if method == "peer_schedule":
             return await self._peer_schedule(params)
+
+        if method == "peer_usage":
+            return await self._peer_usage(params)
+
+        if method == "peer_usage_resolve":
+            request_id = params.get("request_id")
+            fut = self.usage_waiters.get(request_id) if isinstance(request_id, str) else None
+            if fut is None or fut.done():
+                return {"ok": True, "known": False}
+            fut.set_result(params)
+            return {"ok": True, "known": True}
 
         if method == "peer_schedule_resolve":
             request_id = params.get("request_id")

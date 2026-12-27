@@ -5,6 +5,7 @@ import { sessionCapabilities } from '@/lib/sessionCapabilities';
 import { bgTaskOwnAgent, codexTerminalProcessId, type BgAgent } from './bgTasks';
 import AgentRunTag, { type AgentRun } from './AgentRunTag';
 import TaskModal from './TaskModal';
+import { askConfirm } from './dialogs';
 import BgDetail, { commandPreview, SlowAlert, stopOf, workflowDone, WorkflowScreen, type BgContext } from './BgDetail';
 import BgFinished, { type FinishedTab } from './BgFinished';
 import BgStrip, { type StripGroup, type StripItem } from './BgStrip';
@@ -227,6 +228,12 @@ function BgWall(props: Props) {
     else if (chosen && others.length) { e.preventDefault(); setChosen(null); }
   };
   const ranges = ['auto', '1h', '6h', 'all'] as const;
+  const stops = live.flatMap((i) => { const s = stopOf(i, props); return s && s.state !== 'pending' ? [s.stop] : []; });
+  const stopAll = async () => {
+    if (await askConfirm({ title: text.stopAllTitle(stops.length), body: text.stopAllBody, confirmLabel: text.stopAll, tone: 'danger' })) {
+      for (const stop of stops) stop();
+    }
+  };
 
   return <TaskModal wide tone="work" icon={props.icon} title="Background work" onClose={onClose} onKey={onKey}
     subtitle={<>{live.length ? text.nRunning(live.length) : text.nothingRunning}
@@ -256,6 +263,7 @@ function BgWall(props: Props) {
           <button type="button" key={i.key} className="bgw-fail" title={i.title} onClick={() => select(i.key)}><b aria-hidden>!</b>{i.title}</button>)}
         {terminalError && <span className="tm-error">Process list refresh failed: {terminalError}</span>}
         <span className="bgw-spacer" />
+        {stops.length > 1 && <button type="button" className="st-btn sm danger" onClick={() => void stopAll()}>{text.stopAll}</button>}
         <div className="st-seg" role="radiogroup" aria-label="Time range">
           {ranges.map((r) => <button type="button" key={r} role="radio" aria-checked={range === r} className={range === r ? 'on' : ''} onClick={() => setRange(r)}>{text.ranges[r]}</button>)}
         </div>

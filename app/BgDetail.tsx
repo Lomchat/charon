@@ -61,7 +61,8 @@ export function stopOf(item: Item, ctx: BgContext): { state: string | undefined;
   }
   const t = item.row?.t;
   const pid = item.terminal ? terminalId(item.terminal) : t ? codexTerminalProcessId(t.taskId) : null;
-  if (t) return ctx.provider !== 'codex' || pid ? { state: ctx.killing[t.taskId], stop: () => ctx.onStop(t.taskId) } : null;
+  if (t) return ctx.provider !== 'codex' || pid || bgTaskOwnAgent(t, ctx.provider)
+    ? { state: ctx.killing[t.taskId], stop: () => ctx.onStop(t.taskId) } : null;
   return pid ? { state: ctx.terminalKilling[pid], stop: () => ctx.onStopTerminal(pid), hint: 'Stop this process. The session keeps running.' } : null;
 }
 

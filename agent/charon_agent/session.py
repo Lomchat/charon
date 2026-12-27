@@ -124,7 +124,7 @@ AUTO_ALLOW_TOOLS = {
     # ordinary @session communication unusably noisy.
     "mcp__charon_peer__list_sessions", "mcp__charon_peer__send_message",
     "mcp__charon_peer__get_message_status", "mcp__charon_peer__get_conversation",
-    "mcp__charon_peer__list_inbox",
+    "mcp__charon_peer__list_inbox", "mcp__charon_peer__usage_limits",
     # The session's own reminders, kept by the hub: they bring back its own
     # words, under the same permissions as any turn (§14.142).
     "mcp__charon_peer__schedule_create", "mcp__charon_peer__schedule_list",
@@ -1283,6 +1283,26 @@ class AgentSession:
             except asyncio.TimeoutError:
                 if self._turn_done is turn_done and self.status == "thinking":
                     await self.force_stop()
+
+    def _late_task_run(self, task_id: Any, data: Any) -> bool:
+        """True for a frame of a background task's EARLIER run. A resumed
+        sub-agent keeps its task_id and gets a new `run_id`; the SDK says one
+        task's run ids sort, as strings, in the order the runs opened. A late
+        "finished" would end the run at work. No run_id (older CLI) ⇒ False."""
+        run = data.get("run_id") if isinstance(data, dict) else None
+        if not isinstance(task_id, str) or not isinstance(run, str) or not run:
+            return False
+        runs = getattr(self, "_task_runs", None)
+        if runs is None:
+            runs = self._task_runs = {}
+        newest = runs.get(task_id)
+        if newest is not None and run < newest:
+            return True
+        runs.pop(task_id, None)
+        runs[task_id] = run
+        while len(runs) > 500:
+            runs.pop(next(iter(runs)))
+        return False
 
     async def stop_bg_task(self, task_id: str) -> None:
         """Stop ONE background task, leaving the session itself alone.
@@ -2594,6 +2614,8 @@ class AgentSession:
                     "TaskNotificationMessage": "finished",
                 }[ev_type]
                 _data = getattr(ev, "data", None)
+                if self._late_task_run(getattr(ev, "task_id", None), _data):
+                    return out
                 # A sub-agent that ended a PASS, not its run (CLI ≥ 2.1.333): it
                 # waits for agents it started, or for its own background work.
                 # Its summary is no result, and its next started/notification
@@ -2678,7 +2700,7 @@ class AgentSession:
                 _data = getattr(ev, "data", None)
                 _data = _data if isinstance(_data, dict) else {}
                 tid = getattr(ev, "task_id", None) or _data.get("task_id")
-                if tid:
+                if tid and not self._late_task_run(tid, _data):
                     prog: dict[str, Any] = {"event": "bg_task_progress", "task_id": tid}
                     desc = getattr(ev, "description", None) or _data.get("description")
                     if desc:

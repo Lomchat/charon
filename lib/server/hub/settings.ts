@@ -107,6 +107,9 @@ const DEFAULTS = {
   // is deleted; '0' = off (§14.137). SUB_SLEEP_HOURS / SUB_DELETE_HOURS.
   'sessions.sub_sleep_hours': '1',
   'sessions.sub_delete_hours': '24',
+  // 'true' = long tool outputs of sessions idle for 30 days lose their middle,
+  // for good (lib/server/hub/toolOutputTrim.ts).
+  'storage.trim_tool_outputs': 'false',
   // The zone of the last browser a human used: what "9 o'clock" means to a
   // reminder (§14.142). '' = the hub's own. Written by POST /api/focus.
   'user.timezone': '',

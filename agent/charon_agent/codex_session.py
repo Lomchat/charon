@@ -1156,6 +1156,7 @@ class CodexSession:
             if item_id in self._user_items_seen:
                 return
             self._user_items_seen.add(item_id)
+        self._pv_keep()
         client_id = getattr(item, "client_id", None)
         if isinstance(client_id, str) and client_id:
             at = next((i for i, (c, _) in enumerate(self._steered) if c == client_id), None)
@@ -1175,17 +1176,23 @@ class CodexSession:
         cmid, _ = self._steered.pop(at)
         self._note_inputs_taken([cmid])
 
-    async def interrupt(self) -> None:
+    async def interrupt(self, subagents: bool = False) -> None:
+        """`subagents`: the user's Stop. Codex interrupts one thread's turn;
+        the sub-agents it started work on, its turn over or not."""
         turn = self._active_turn
-        if turn is None:
-            return
-        try:
-            res = turn.interrupt()
-            if asyncio.iscoroutine(res):
-                await res
-            self._emit("interrupted")
-        except Exception as e:
-            self._emit("error", msg=f"interrupt: {e}")
+        if turn is not None:
+            try:
+                res = turn.interrupt()
+                if asyncio.iscoroutine(res):
+                    await res
+                self._emit("interrupted")
+            except Exception as e:
+                self._emit("error", msg=f"interrupt: {e}")
+        if subagents and getattr(self, "_subagents_open", None):
+            try:
+                await self._stop_subagents(None)
+            except Exception as e:
+                self._emit("error", msg=f"stop sub-agents: {e}")
 
     async def set_permission_mode(self, mode: str) -> None:
         # Applies on the NEXT turn. Three modes select only a sandbox level;
@@ -1452,6 +1459,18 @@ class CodexSession:
                     "model": getattr(thread, "model", None) or None,
                     "effort": effort if isinstance(effort, str) and effort else None,
                 }
+
+    def _remember_subagent_run(self, agent_id: str, item: Any) -> None:
+        """What a sub-agent runs on, as its own start says it: no `thread/read`
+        needed, which can fail while the child is being born."""
+        model = getattr(item, "model", None)
+        if not isinstance(model, str) or not model:
+            return
+        known = getattr(self, "_known_descendants", None)
+        if known is None or len(known) > 1000:
+            known = self._known_descendants = {}
+        effort = _enum_val(getattr(item, "reasoning_effort", None))
+        known[agent_id] = {"model": model, "effort": effort if isinstance(effort, str) and effort else None}
 
     async def subagents(self) -> dict[str, Any]:
         descendants = await self._codex_descendants()
@@ -2273,7 +2292,8 @@ class CodexSession:
             "review_thread_id": review_thread_id,
         }
 
-    async def background_terminals(self) -> dict[str, Any]:
+    async def background_terminals(self, thread_id: str | None = None) -> dict[str, Any]:
+        """The commands a thread left running: ours, or a sub-agent's."""
         if self._client is None or not self.claude_session_id:
             return {"ok": False, "error": "Codex thread is not running"}
         from pydantic import BaseModel, ConfigDict, Field
@@ -2289,7 +2309,7 @@ class CodexSession:
             while True:
                 response = await self._client._client.request(
                     "thread/backgroundTerminals/list",
-                    {"threadId": self.claude_session_id, "limit": 100,
+                    {"threadId": thread_id or self.claude_session_id, "limit": 100,
                      **({"cursor": cursor} if cursor else {})},
                     response_model=_List,
                 )
@@ -2460,6 +2480,76 @@ class CodexSession:
                            task_type="codex_subagent", status=status, terminal=True)
         if open_:
             self._ensure_subagent_monitor()
+
+    async def _subagent_scope(self, root: str | None) -> set[str]:
+        """`root` and every sub-agent under it (None: all of this thread's)."""
+        ids = {root} if root else set(getattr(self, "_subagents_open", None) or {})
+        try:
+            rows = await self._codex_descendants()
+        except Exception:
+            return ids  # what the stream told us is enough to stop them
+        parents = {str(getattr(t, "id", "")): getattr(t, "parent_thread_id", None) for t, _ in rows}
+        for tid in parents:
+            up, hops = tid, 0
+            while root and isinstance(up, str) and up != root and hops < 32:
+                up, hops = parents.get(up), hops + 1
+            if not root or up == root:
+                ids.add(tid)
+        return ids
+
+    async def _stop_subagents(self, root: str | None) -> int:
+        """Interrupt the running turn of `root` and of everything under it
+        (None: every sub-agent), then end the commands those turns were
+        running: they outlive an interrupt (measured, CLI 0.180). Their end
+        is read from their rollouts, as ever. Again after a moment: a child
+        being born has no turn yet. → how many were stopped."""
+        from openai_codex.generated.v2_all import TurnInterruptResponse
+        parent, client = self.claude_session_id, self._client
+        if client is None or not parent:
+            raise RuntimeError("session is not running")
+        asked: set[tuple[str, str]] = set()
+        for pause in (0.0, 0.3, 0.7, 1.5):
+            if pause:
+                await asyncio.sleep(pause)
+            scope = await self._subagent_scope(root)
+            running = await asyncio.to_thread(
+                codex_subagent_lifecycle.running_turns, self._codex_home(), parent, scope)
+            for tid, turn_id in running.items():
+                if (tid, turn_id) in asked:
+                    continue
+                await client._client.request("turn/interrupt", {"threadId": tid, "turnId": turn_id},
+                                             response_model=TurnInterruptResponse)
+                asked.add((tid, turn_id))
+            await self._sync_subagents()
+            open_ = getattr(self, "_subagents_open", None) or {}
+            if asked and (root not in open_ if root else not open_):
+                break
+        stopped = {tid for tid, _ in asked}
+        for tid in stopped:
+            await self._end_thread_commands(tid)
+        return len(stopped)
+
+    async def _end_thread_commands(self, thread_id: str) -> None:
+        from openai_codex.generated.v2_all import TurnInterruptResponse  # an empty answer model
+        listed = await self.background_terminals(thread_id)
+        for row in listed.get("terminals") or []:
+            process_id = self._background_terminal_id(row) if isinstance(row, dict) else ""
+            if not process_id:
+                continue
+            try:
+                await self._client._client.request(
+                    "thread/backgroundTerminals/terminate",
+                    {"threadId": thread_id, "processId": process_id}, response_model=TurnInterruptResponse)
+            except Exception as e:
+                print(f"codex: command {process_id} of {thread_id} not ended: {e}", file=sys.stderr)
+
+    async def stop_bg_task(self, task_id: str) -> None:
+        """Stop ONE sub-agent (with those it started); the session keeps
+        running. Its terminal state comes back through the event stream."""
+        if await self._subagent_info(task_id) is None:
+            raise RuntimeError("not a sub-agent of this session")
+        if not await self._stop_subagents(task_id):
+            raise RuntimeError("this sub-agent is not working right now")
 
     async def stop_background_terminal(self, process_id: str) -> dict[str, Any]:
         if self._client is None or not self.claude_session_id:
@@ -3139,11 +3229,32 @@ class CodexSession:
     def _pv_reset(self) -> None:
         self._pv_item: str | None = None
         self._pv_sent_u16 = 0   # UTF-16 units sent: the wire offset
+        self._pv_text: list[str] = []
 
     def _pv_retract(self, out: list[dict[str, Any]]) -> None:
         if getattr(self, "_pv_sent_u16", 0):
             out.append({"event": "assistant_preview", "clear": True})
         self._pv_reset()
+
+    def _pv_keep(self) -> None:
+        """A steer was read while an answer streams. Codex may never complete
+        that item: what it wrote is an answer the user read, not a retry's
+        fragment, so it is written now, before the steer. Its completion, if
+        it comes, adds only the rest (`_pv_rest`)."""
+        item, text = getattr(self, "_pv_item", None), "".join(getattr(self, "_pv_text", None) or [])
+        if item is None or not text:
+            return
+        kept = getattr(self, "_pv_kept", None)
+        if kept is None or len(kept) > 100:
+            kept = self._pv_kept = {}
+        kept[item] = kept.get(item, "") + text
+        self._pv_reset()
+        self._emit("assistant_text", delta=text, uuid=getattr(self, "_completed_turn_id", None))
+
+    def _pv_rest(self, item_id: str, text: str) -> str:
+        """An answer's text minus what `_pv_keep` already wrote of it."""
+        kept = (getattr(self, "_pv_kept", None) or {}).pop(item_id, "")
+        return text[len(kept):] if kept and text.startswith(kept) else text
 
     def _pv_settle(self, turn: Any, out: list[dict[str, Any]]) -> None:
         """Turn end with a preview open (its item never completed): the text
@@ -3153,7 +3264,7 @@ class CodexSession:
         for wrapper in getattr(turn, "items", None) or []:
             item = getattr(wrapper, "root", wrapper)
             if getattr(item, "id", None) == self._pv_item and type(item).__name__ == "AgentMessageThreadItem":
-                text = getattr(item, "text", "") or ""
+                text = self._pv_rest(self._pv_item, getattr(item, "text", "") or "")
                 if text:
                     self._pv_reset()
                     out.append({"event": "assistant_text", "delta": text, "uuid": getattr(turn, "id", None)})
@@ -3182,7 +3293,8 @@ class CodexSession:
                         self._pv_retract(out)
                         open_item = None
                     if open_item is None:
-                        self._pv_item = item_id
+                        self._pv_item, self._pv_text = item_id, []
+                    self._pv_text.append(delta)
                     sent = getattr(self, "_pv_sent_u16", 0)
                     out.append({"event": "assistant_preview", "offset": sent, "delta": delta})
                     self._pv_sent_u16 = sent + len(delta.encode("utf-16-le")) // 2
@@ -3697,7 +3809,7 @@ class CodexSession:
                 if getattr(self, "_pv_item", None) not in (None, item_id):
                     self._pv_retract(out)
                 self._pv_reset()
-                text = getattr(item, "text", "") or ""
+                text = self._pv_rest(item_id, getattr(item, "text", "") or "")
                 if text:
                     out.append({"event": "assistant_text", "delta": text,
                                 "uuid": getattr(self, "_completed_turn_id", None)})
@@ -3723,6 +3835,7 @@ class CodexSession:
             if kind == "started":
                 ev["kind"] = "started"
                 self._subagent_opened(task_id, since)
+                self._remember_subagent_run(task_id, item)
             elif kind in ("completed", "interrupted"):
                 # Its end, said once per item phase: the task's terminal word.
                 ev.update(kind="finished", terminal=True,

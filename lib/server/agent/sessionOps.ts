@@ -24,6 +24,7 @@ import type { PermissionMode } from '@/lib/server/hub/types';
 import type { WorkerEvent, WorkerStatus, AccountUsage, WaitingInput } from '@/lib/server/hub/types';
 import { getAgentClientForVpsId } from './AgentClientPool';
 import { deleteSubtree, handlePeerKillRequest, handlePeerSpawnRequest, wakeForParentMessage, wakeForPeerAnswer } from '@/lib/server/hub/subSessions';
+import { handlePeerUsageRequest } from '@/lib/server/hub/peerUsage';
 import { handlePeerScheduleRequest, settleReminderTurn, userTimezone } from '@/lib/server/hub/reminderStore';
 import { peerPendingFromWire } from '@/lib/peerPending';
 import type { AgentSessionInfo } from './types';
@@ -2878,6 +2879,10 @@ export class SessionStream {
       case 'inputs_taken':
         // Replayed too: the list is durable, and only a listed input moves
         // (to when it was read, on the agent's clock like its turn's rows).
+        // Codex: an answer written before the input was read is its own bubble,
+        // above it (its texts come whole; other backends stream theirs, and a
+        // cut could fall mid-sentence).
+        if (this.kind === 'codex' && !this._flushAssistant()) break;
         if (Array.isArray(ev.client_message_ids)) this._takeWaiting(ev.client_message_ids, this.currentEventTs);
         break;
       case 'provider_notice': {
@@ -3020,6 +3025,14 @@ export class SessionStream {
         // Hub-internal and transient, like peer_spawn_request (§14.142).
         void handlePeerScheduleRequest(this.id, ev).catch((e) => {
           console.warn(`[reminders] request failed: ${(e as Error)?.message ?? e}`);
+        });
+        break;
+      }
+      case 'peer_usage_request': {
+        // Hub-internal and transient, like peer_spawn_request.
+        if (this.isReplaying) break;
+        void handlePeerUsageRequest(this.id, ev).catch((e) => {
+          console.warn(`[sub-sessions] usage request failed: ${(e as Error)?.message ?? e}`);
         });
         break;
       }
@@ -4140,7 +4153,8 @@ export class SessionStream {
   async sendInterrupt(manual = false): Promise<void> {
     if (manual && (this.status === 'thinking' || this.status === 'starting')) this.interruptManual = true;
     const client = getAgentClientForVpsId(this.vpsId);
-    await client.call('interrupt', { session_id: this.id });
+    // Codex: the sub-agents its turn started work on without it (§14.91).
+    await client.call('interrupt', { session_id: this.id, ...(manual ? { subagents: true } : {}) });
   }
 
   /** `@handle` of the session that spawned this one (§14.93), or null. */
@@ -7118,20 +7132,13 @@ export async function stopBackgroundTask(sessionId: string, taskId: string): Pro
   const [row] = db.select().from(agentSessions).where(eq(agentSessions.id, sessionId)).all();
   if (!row) throw new Error('session not found');
   const client = getAgentClientForVpsId(row.vpsId);
-  // `stop_bg_task` is the SDK's `stop_task` — Claude-only, and the agent
-  // answers -32602 for anything else. A Codex session's rows in the same bar
-  // are its native background terminals reconciled into the common lifecycle
-  // (§14.95), so the kill is `stop_background_terminal` and the process id is
+  // `stop_bg_task`: the SDK's `stop_task` (Claude), a sub-agent's own
+  // `turn/interrupt` (Codex, agent >= 0.191.0; an older one answers -32602).
+  // A Codex session's native background terminals sit in the same bar
+  // (§14.95): their kill is `stop_background_terminal`, and the process id is
   // already in the task id. Translated HERE, not agent-side, so it works on
-  // every agent already deployed (the RPC exists since 0.53.0) instead of
-  // needing a fleet rollout.
-  const isCodex = row.kind === 'codex';
-  const processId = isCodex ? codexTerminalProcessId(taskId) : null;
-  if (isCodex && !processId) {
-    // Sub-agent spawns and peer turns: real background work, but the provider
-    // exposes no per-item stop. Say what DOES stop it.
-    throw new Error(providerText.cannotStopItem(row.kind));
-  }
+  // every agent already deployed (the RPC exists since 0.53.0).
+  const processId = row.kind === 'codex' ? codexTerminalProcessId(taskId) : null;
   try {
     const res: any = processId
       ? await client.call('stop_background_terminal', { session_id: sessionId, process_id: processId })
@@ -7151,6 +7158,9 @@ export async function stopBackgroundTask(sessionId: string, taskId: string): Pro
       throw new Error(processId
         ? "this machine's agent is too old to stop a background process — update it (needs 0.53.0)"
         : "this machine's agent is too old to stop a task — update it (needs 0.35.0)");
+    }
+    if (row.kind === 'codex' && e instanceof AgentRpcError && e.code === -32602) {
+      throw new Error("this machine's agent is too old to stop a sub-agent — update it (needs 0.191.0)");
     }
     throw e;
   }

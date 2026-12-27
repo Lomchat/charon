@@ -31,6 +31,7 @@ const VPS_ID = 'waitvps';
 const SID = 'c'.repeat(32);
 const RESTARTED = 'd'.repeat(32);
 const WITHDRAWN = 'e'.repeat(32);
+const CUT = 'f'.repeat(32);
 
 let db: any;
 let schema: any;
@@ -94,6 +95,24 @@ describe('inputs the provider has not read yet', () => {
     ev({ event: 'status', status: 'thinking', seq: 6 });
     await s.sendUserMessage('untracked', undefined, { clientMessageId: 'w-2' });
     expect(s.waitingInputs()).toEqual([]);
+  });
+
+  it('Codex: an answer cut by the message keeps its own bubble, above it', async () => {
+    db.insert(schema.agentSessions).values({ id: CUT, vpsId: VPS_ID, cwd: '/tmp', status: 'active', kind: 'codex' }).run();
+    const stream = getOrCreateStream(CUT);
+    let seq = 0;
+    const emit = (event: string, extra: Record<string, unknown> = {}) =>
+      stream._onAgentEvent({ event, session_id: CUT, seq: ++seq, ts: Date.now() / 1000 + seq, ...extra });
+    emit('status', { status: 'thinking' });
+    await stream.sendUserMessage('and the second?', undefined, { clientMessageId: 'cut-msg-1' });
+    emit('assistant_text', { delta: 'The first answer' });
+    emit('inputs_taken', { client_message_ids: ['cut-msg-1'] });
+    emit('assistant_text', { delta: 'The second answer.' });
+    emit('stop', { subtype: 'success', inputs: ['cut-msg-1'] });
+    const rows = db.select().from(schema.sessionMessages).where(eq(schema.sessionMessages.sessionId, CUT)).all()
+      .filter((r: any) => r.role === 'user' || r.role === 'assistant')
+      .sort((a: any, b: any) => a.tsMs - b.tsMs || a.id - b.id);
+    expect(rows.map((r: any) => r.content)).toEqual(['The first answer', 'and the second?', 'The second answer.']);
   });
 
   it('can be withdrawn till read: the row is deleted, a too-late cancel reads it', async () => {

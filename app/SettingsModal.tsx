@@ -105,7 +105,7 @@ const NAV_GROUPS: { id: string; label: string; cats: { id: Cat; label: string }[
 
 /** What the nav search also matches, beyond each section's name. */
 const NAV_KEYWORDS: Partial<Record<Cat, string>> = {
-  general: 'message box lines scroll composer connection ssh key public url',
+  general: 'message box lines scroll composer connection ssh key public url storage database disk tool outputs',
   style: 'theme colours display size density file icons look',
   notifications: 'telegram browser sound events exceptions bot chat',
   endpoints: 'endpoint api server provider test model',
@@ -409,6 +409,12 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                       onSubSleep={(v) => set('sessions.sub_sleep_hours', v)}
                       subDelete={s['sessions.sub_delete_hours']}
                       onSubDelete={(v) => set('sessions.sub_delete_hours', v)} />
+                    <SetCard title="Storage" aside="Whole hub">
+                      <SetRow label="Trim old tool outputs" hint="Sessions idle for 30 days · start and end kept · cannot be undone">
+                        <Toggle checked={s['storage.trim_tool_outputs'] === 'true'} size="sm"
+                          onChange={(v) => set('storage.trim_tool_outputs', v ? 'true' : 'false')} label="Trim old tool outputs" />
+                      </SetRow>
+                    </SetCard>
                     <SetCard title="Connection">
                       <SetRow label="SSH key" hint="Path on the hub server">
                         <input className="st-input st-mono" aria-label="SSH key path" value={s['ssh.private_key_path'] ?? ''}
