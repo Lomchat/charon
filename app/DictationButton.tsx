@@ -7,14 +7,18 @@ import { useDictationLang, type Dictation } from './useDictation';
 export default function DictationButton({ dictation, onToggle }: { dictation: Dictation; onToggle: () => void }) {
   const lang = useDictationLang();
   if (!dictation.supported) return null;
-  const { on, heard } = dictation;
+  const { phase, heard } = dictation;
+  const [cls, label, title] = {
+    off: ['', 'dictate', `Dictate in ${dictationLangLabel(lang)}\nOther language: Settings › General`],
+    waiting: [' is-waiting', 'cancel dictation', 'Waiting for the browser (Esc)\nIts question or its download'],
+    live: [' is-on', 'stop dictation', 'Stop dictation (Esc)'],
+  }[phase] as [string, string, string];
   return (
-    <button type="button" className={`ci-mic${on ? ' is-on' : ''}${heard ? ' is-heard' : ''}`}
+    <button type="button" className={`ci-mic${cls}${heard ? ' is-heard' : ''}`}
       // The caret stays in the text: that is where the words go.
       onMouseDown={(e) => e.preventDefault()} onClick={onToggle}
-      aria-pressed={on} aria-label={on ? 'stop dictation' : 'dictate'}
-      title={on ? 'Stop dictation (Esc)' : `Dictate in ${dictationLangLabel(lang)}\nOther language: Settings › General`}>
-      {on ? <span className="ci-mic-bars" aria-hidden="true"><i /><i /><i /><i /></span> : <IconMic />}
+      aria-pressed={phase === 'live'} aria-busy={phase === 'waiting'} aria-label={label} title={title}>
+      {phase === 'live' ? <span className="ci-mic-bars" aria-hidden="true"><i /><i /><i /><i /></span> : <IconMic />}
     </button>
   );
 }

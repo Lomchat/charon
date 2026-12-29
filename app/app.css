@@ -3765,7 +3765,8 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
 .app-input-bar .ci-attach:active { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 /* Dictation (DictationButton.tsx): in the text's bottom-right corner on a
    desktop (grid, below), an icon beside 📎 elsewhere. On: the accent, bars
-   that move with the voice, a ring that breathes. */
+   that move with the voice, a ring that breathes. Waiting for the browser's
+   own prompt: a turning arc, never the accent fill (nothing is heard yet). */
 .app-input-bar .ci-mic {
   position: relative; flex-shrink: 0;
   display: flex; align-items: center; justify-content: center;
@@ -3781,6 +3782,13 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
   content: ''; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none;
   border: 2px solid var(--accent); animation: ci-mic-ring 1.8s ease-out infinite;
 }
+.app-input-bar .ci-mic.is-waiting { color: var(--warning-strong); border-color: color-mix(in srgb, var(--warning) 35%, transparent); }
+.app-input-bar .ci-mic.is-waiting::after {
+  content: ''; position: absolute; top: 50%; left: 50%; width: 28px; height: 28px; margin: -14px 0 0 -14px;
+  border-radius: 50%; pointer-events: none;
+  border: 2px solid transparent; border-top-color: var(--warning-strong); border-right-color: var(--warning-strong);
+  animation: ci-spin 0.9s linear infinite;
+}
 .ci-mic-bars { display: flex; align-items: center; gap: 2px; height: 14px; }
 .ci-mic-bars i {
   width: 2px; height: 100%; border-radius: var(--radius-sm); background: currentColor;
@@ -3794,6 +3802,7 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
 @keyframes ci-mic-ring { from { opacity: .7; transform: scale(1); } to { opacity: 0; transform: scale(1.45); } }
 @media (prefers-reduced-motion: reduce) {
   .app-input-bar .ci-mic.is-on::after { animation: none; opacity: 0; }
+  .app-input-bar .ci-mic.is-waiting::after { animation-duration: 2.4s; }
   .ci-mic.is-heard .ci-mic-bars i { animation: none; transform: scaleY(.7); }
 }
 .app-input-bar .ci-file-input { display: none; }

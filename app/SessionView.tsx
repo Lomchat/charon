@@ -2693,7 +2693,7 @@ const ChatInputBar = memo(function ChatInputBar({
   const cancelDictation = dictation.cancel;
   const toggleDictation = () => {
     // Touch: focusing would open the keyboard over the conversation.
-    if (!dictation.on && !window.matchMedia?.('(pointer: coarse)').matches) taRef.current?.focus();
+    if (dictation.phase === 'off' && !window.matchMedia?.('(pointer: coarse)').matches) taRef.current?.focus();
     dictation.toggle();
   };
 
@@ -3036,7 +3036,7 @@ const ChatInputBar = memo(function ChatInputBar({
           : ghost ?? undefined}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
-          if (dictation.on && e.key === 'Escape') { e.preventDefault(); toggleDictation(); return; }
+          if (dictation.phase !== 'off' && e.key === 'Escape') { e.preventDefault(); toggleDictation(); return; }
           if (armed && e.key === 'Escape') { e.preventDefault(); disarmSend(sessionId); return; }
           // The grey suggestion: Tab writes it out, Escape drops it.
           if (ghost && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
