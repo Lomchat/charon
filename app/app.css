@@ -2154,9 +2154,12 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
   min-height: 0;
   overflow-y: auto; overflow-x: hidden;
   padding: 18px 26px;
-  /* column-reverse: DOM[0] = visual bottom, scrollTop=0 = truly at the bottom.
-     The layout itself is what keeps the view stable — the bottom origin means
-     content appended at either end doesn't move what you're reading. */
+  /* column-reverse around ONE child (.app-chat-flow): scrollTop=0 = truly at
+     the bottom. The layout itself is what keeps the view stable — the bottom
+     origin means content appended at either end doesn't move what you're
+     reading. ⚠ Never the messages as direct children: their DOM order would be
+     the reverse of the screen's, and a text selection follows the DOM — past a
+     bubble's edge it flips and takes everything (CLAUDE.md §14.92). */
   display: flex; flex-direction: column-reverse; gap: 10px;
   /* ⚠ Load-bearing, do not drop (CLAUDE.md §14.92). Scroll anchoring computes
      its correction in the BLOCK FLOW direction, against the block-start edge of
@@ -2175,6 +2178,18 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
   user-select: text;
   -webkit-user-select: text;
 }
+
+/* While text is being selected (mouse held; on touch, as long as it is), what
+   floats over the chat lets the pointer through to the text under it: an end
+   dropped on the capsule, lit by the very scroll, would select everything. */
+.app-chat:active ~ :is(.app-scroll-nav, .app-jump-msg-start-pill),
+.app-chat:active ~ .app-chat-map > .app-chat-tick { pointer-events: none; }
+@media (pointer: coarse) {
+  .app-chat.is-selecting ~ :is(.app-scroll-nav, .app-jump-msg-start-pill) { pointer-events: none; }
+}
+
+/* The messages, in reading order. */
+.app-chat-flow { flex: none; min-width: 0; display: flex; flex-direction: column; gap: inherit; }
 
 /* ONE capsule for the three jumps at the chat's bottom-right (▴▴ your
    previous message, ▴ the agent's previous one, ▾ the bottom). Faded while
@@ -2325,12 +2340,12 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
    per row, laid out like the column itself so a bubble inside keeps its flex
    item behaviour (align-self, blockification); a row that draws nothing is
    no item at all (no gap). The two spacers stand for the unmounted rows. */
-.app-chat > .vrow { display: flex; flex-direction: column; gap: inherit; flex: none; min-width: 0; }
-.app-chat > .vrow:empty { display: none; }
-.app-chat > .vspace { flex: none; }
-.app-chat > .vrow.search-hit-flash > * { animation: peer-request-glow .35s ease-in-out 4; }
+.app-chat-flow > .vrow { display: flex; flex-direction: column; gap: inherit; flex: none; min-width: 0; }
+.app-chat-flow > .vrow:empty { display: none; }
+.app-chat-flow > .vspace { flex: none; }
+.app-chat-flow > .vrow.search-hit-flash > * { animation: peer-request-glow .35s ease-in-out 4; }
 @media (prefers-reduced-motion: reduce) {
-  .app-chat > .vrow.search-hit-flash > * { animation: none; outline: 2px solid var(--attention); outline-offset: 2px; }
+  .app-chat-flow > .vrow.search-hit-flash > * { animation: none; outline: 2px solid var(--attention); outline-offset: 2px; }
 }
 ::highlight(charon-search) { background-color: color-mix(in srgb, var(--warning) 45%, transparent); color: var(--text-strong); }
 
@@ -2383,8 +2398,7 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
 
 /* History loading placeholder — shown when we haven't yet
    applied any data (neither cache nor fetch). Distinguishes "empty session" from
-   "session not yet loaded". column-reverse forces centering
-   via the flex parent (margin auto doesn't work the same way in reverse). */
+   "session not yet loaded". */
 .app-history-loading {
   display: flex;
   align-items: center;
@@ -2407,8 +2421,8 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
 @keyframes app-history-spin {
   to { transform: rotate(360deg); }
 }
-/* "Not up to date yet" cue — the FIRST DOM child, so in column-reverse it
-   sits at the visual bottom, where the messages still loading will land. */
+/* "Not up to date yet" cue: at the bottom, where the messages still loading
+   will land. */
 .app-sync-indicator {
   display: flex;
   align-items: center;
@@ -2429,8 +2443,7 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
   from { opacity: 0; }
   to   { opacity: 1; }
 }
-/* "Load older" / "loading in progress" indicator — in column-reverse,
-   it's the last DOM child, so visually at the top of the chat. */
+/* "Load older" / "loading in progress" indicator, at the top of the chat. */
 .app-loadmore-indicator {
   display: flex;
   align-items: center;
@@ -5469,11 +5482,12 @@ button.mem-by:hover { color: var(--accent-strong); text-decoration: underline; }
   .app-scroll-nav > button { height: 40px; }
   /* Ticks a few px tall cannot be aimed with a finger. */
   .app-chat-map { display: none; }
-  /* TWO lines at most: label, interrupt and figures on the first (the label
-     ellipsizes before the figures do), the step on its own second line. */
+  /* ONE line, always: label, interrupt and figures (the label ellipsizes
+     before the figures do). The step's object (a file, a command) comes and
+     goes: a second line for it would resize the chat at each step. */
   .thinking-bar {
     display: grid; grid-template-columns: auto minmax(0, max-content) auto 1fr;
-    column-gap: 8px; row-gap: 4px; padding: 8px 12px;
+    column-gap: 8px; padding: 8px 12px;
   }
   .pending-inputs { padding: 6px 12px 0; }
   .pending-item { flex-wrap: wrap; row-gap: 4px; }
@@ -5484,7 +5498,7 @@ button.mem-by:hover { color: var(--accent-strong); text-decoration: underline; }
   .thinking-bar .t-label     { grid-area: 1 / 2; }
   .thinking-bar .t-interrupt { grid-area: 1 / 3; }
   .thinking-bar .t-meta      { grid-area: 1 / 4; }
-  .thinking-bar .t-now       { grid-area: 2 / 1 / 3 / -1; margin-right: 0; }
+  .thinking-bar .t-now       { display: none; }
   .thinking-bar .t-sdk-speed,
   .thinking-bar .t-meta:has(.t-speed) .t-step,
   .thinking-bar .t-meta:has(.t-speed) .t-count { display: none; }

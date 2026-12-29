@@ -110,7 +110,7 @@ import AttachmentChips from './AttachmentChips';
 import DictationButton from './DictationButton';
 import { useDictation } from './useDictation';
 import { IconPaperclip, IconSend, IconUpload } from './icons';
-import { chatBubbleAbove } from './chatScroll';
+import { chatBubbleAbove, newestBubble, slideChatTo } from './chatScroll';
 import { shouldShowChatRole, transcriptViewFor } from './chatVisibility';
 import { canCompactSession } from './sessionInsightState';
 import { useSessionContext } from './useSessionContext';
@@ -121,6 +121,7 @@ import { attentionForRow } from '@/lib/sessionAttention';
 import { usePeerMessageNavigation } from './usePeerMessageNavigation';
 import { outcome } from './outcome';
 import { useChatWindow, type ChatWindowController } from './chatWindow';
+import { useChatSelection } from './useChatSelection';
 import { parseAsyncQuestion } from '@/lib/asyncQuestions';
 import SessionSearch from './SessionSearch';
 import type { TranscriptView } from '@/lib/transcriptRows';
@@ -820,6 +821,8 @@ export default function SessionView({
   }, [isSyncing]);
 
   const chatBodyRef = useRef<HTMLDivElement | null>(null);
+  const chatFlowRef = useRef<HTMLDivElement | null>(null);
+  useChatSelection(chatBodyRef);
   // The transcript's mounted window (chatWindow.ts): its navigation.
   const chatWindowRef = useRef<ChatWindowController | null>(null);
   const peerTurns = useMemo(() => peerRequestTurns(messages), [messages]);
@@ -1279,9 +1282,8 @@ export default function SessionView({
     // discards the paginated pages mid-read (CLAUDE.md §14 gotcha 24).
     setHistoryHold(!atBottom || isPeerJumping || isQuestionJumping);
     // Near-top detect → loadMore. The hook guards against concurrent calls
-    // and hasMore=false. The browser does scroll anchoring natively when
-    // we append to the end of the DOM (= visual top in column-reverse),
-    // so the position is preserved without manually fiddling with scrollTop.
+    // and hasMore=false. Older rows grow the list away from its bottom, the
+    // scroll origin: the position holds without fiddling with scrollTop.
     const max = el.scrollHeight - el.clientHeight;
     const distFromTop = max - Math.abs(el.scrollTop);
     // One screenful of lead time, so a wheel flick doesn't outrun the fetch.
@@ -1300,15 +1302,12 @@ export default function SessionView({
       loadMoreHistory();
     }
     setIsAtTop(max <= 0 || distFromTop < 4);
-    // Jump-to-message-start pill visibility. In column-reverse the FIRST
-    // [data-msg-role] element in DOM order is the newest user/assistant
-    // bubble (tool/thinking cards don't carry the attribute — irrelevant
-    // here). Show only when that bubble is an assistant one AND its top sits
-    // >4px above the visible top (start of the message out of view). Cheap:
-    // querySelector stops at the first match, which is near the DOM start.
+    // Jump-to-message-start pill visibility: only when the newest bubble
+    // (tool/thinking cards don't count) is an assistant one AND its top sits
+    // >4px above the visible top (start of the message out of view).
     // Only while the newest rows are mounted (the window, chatWindow.ts):
-    // further up, the first [data-msg-role] is not the newest bubble.
-    const newest = chatWindowRef.current?.atNewest() === false ? null : el.querySelector<HTMLElement>('[data-msg-role]');
+    // further up, the last mounted bubble is not the newest one.
+    const newest = chatWindowRef.current?.atNewest() === false ? null : newestBubble(chatFlowRef.current);
     let jumpable = false;
     if (newest && newest.dataset.msgRole === 'assistant') {
       const gap = el.getBoundingClientRect().top - newest.getBoundingClientRect().top;
@@ -1371,7 +1370,8 @@ export default function SessionView({
     // In a window around a hit, ↓ is "back to the present".
     if (detachedRef.current) { exitDetached(true); return; }
     const el = chatBodyRef.current;
-    if (el) el.scrollTo({ top: 0, behavior: 'smooth' });
+    // From far up, only the last screens slide by: the rest is not mounted.
+    if (el) slideChatTo(el, 0, Math.max(el.scrollTop, -3 * el.clientHeight));
   }, [detachedRef, exitDetached]);
 
   // ── Scroll-up, message by message ─────────────────────────────────────
@@ -1425,12 +1425,10 @@ export default function SessionView({
       // again to keep scrolling up.
       loadMoreHistory();
     } else {
-      // Visual top reached: align the last DOM child (= visually at the
-      // very top in column-reverse) with the top of the container.
+      // Visual top reached: align the list's first child with it.
       const oldest = shownRows[0]?.msg.id;
       if (win && oldest && !win.rowElement(oldest)) { win.scrollToKey(oldest); return; }
-      const last = el.lastElementChild as HTMLElement | null;
-      if (last) last.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      chatFlowRef.current?.firstElementChild?.scrollIntoView({ block: 'start', behavior: 'smooth' });
     }
   }, [hasMore, isLoadingMore, loadMoreHistory, roleByRowId, shownRows, detachedRef, loadDetached]);
   const onScrollUpUserClick = useCallback(() => scrollUpToRole('user'), [scrollUpToRole]);
@@ -1442,32 +1440,18 @@ export default function SessionView({
   const showScrollUpButton = !isAtTop || hasMore || isLoadingMore;
 
   // ── Jump to the start of the last (assistant) message ─────────────────
-  // Fast deterministic scroll (~240ms ease-out) instead of native
-  // scrollIntoView({behavior:'smooth'}): a long recap means a multi-thousand-px
-  // hop, and native smooth is slow/inconsistent across browsers for that.
-  // Absolute scrollTop math is sign-agnostic (Chrome AND Firefox use negative
-  // scrollTop in column-reverse; the delta is continuous either way), and
-  // appended older pages (visual top = DOM end) don't shift existing
-  // coordinates, so the animation stays stable even if loadMore fires.
+  // Older pages (the visual top) don't shift existing coordinates: the slide
+  // stays stable even if loadMore fires.
   const onJumpToMsgStart = useCallback(() => {
     const el = chatBodyRef.current;
     if (!el) return;
-    const bubble = el.querySelector<HTMLElement>('[data-msg-role="assistant"]');
+    const bubble = newestBubble(chatFlowRef.current, 'assistant');
     if (!bubble) return;
-    const start = el.scrollTop;
     // Land with the bubble's top 8px below the container top (breathing room;
     // also puts the post-jump gap at -8 < 4 → the pill auto-hides).
     const delta = bubble.getBoundingClientRect().top - el.getBoundingClientRect().top - 8;
     if (Math.abs(delta) < 2) return;
-    const t0 = performance.now();
-    const DURATION = 240;
-    const step = (now: number) => {
-      const p = Math.min(1, (now - t0) / DURATION);
-      const ease = 1 - Math.pow(1 - p, 3); // ease-out cubic
-      el.scrollTop = start + delta * ease;
-      if (p < 1) requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
+    slideChatTo(el, el.scrollTop + delta);
   }, []);
 
   // Count new VISIBLE messages when the user is NOT at the bottom, for the ↓ N
@@ -1724,7 +1708,9 @@ export default function SessionView({
             <SessionSearch sessionId={sessionId} view={transcriptView ?? 'full'} focusSignal={searchFocus}
               onJump={jumpToHit} onClose={closeSearch} />
           )}
-          <div className="app-chat" ref={chatBodyRef} onScroll={onChatScroll}>
+          {/* The scroller counts from the bottom, its one child is in READING
+              order: a text selection follows the DOM (§14.92). */}
+          <div className="app-chat" ref={chatBodyRef} onScroll={onChatScroll}><div className="app-chat-flow" ref={chatFlowRef}>
             {isLoadingHistory && messages.length === 0 ? (
               // Placeholder during the 1st refetch — differentiates "empty
               // session" from "history not yet loaded". Disappears as soon
@@ -1736,11 +1722,12 @@ export default function SessionView({
             ) : detached && detachedRenderable ? (
               // A window around a search hit (read-only), paged both ways.
               <>
-                {detachedPaging === 'newer' && (
+                {(detached.hasMore || detachedPaging === 'older') && (
                   <div className="app-loadmore-indicator" role="status"><span className="app-history-loading-spinner" aria-hidden /></div>
                 )}
+                {!detached.hasMore && <div className="app-history-start">— start of history —</div>}
                 <MessageHistory key={`around-${detached.nonce}`}
-                  scrollerRef={chatBodyRef} windowRef={chatWindowRef} followNewest={false} onResize={onChatResize}
+                  scrollerRef={chatBodyRef} listRef={chatFlowRef} windowRef={chatWindowRef} followNewest={false} onResize={onChatResize}
                   siblings={siblings} onOpenPeerSession={onOpenSession}
                   onPeerRequestHover={hoverRequest} onPeerRequestJump={jumpToRequest}
                   foldByDefault={foldByDefault}
@@ -1759,30 +1746,27 @@ export default function SessionView({
                   finishMsgId={null} finishCue={null}
                   turnInFlight={false}
                 />
-                {(detached.hasMore || detachedPaging === 'older') && (
+                {detachedPaging === 'newer' && (
                   <div className="app-loadmore-indicator" role="status"><span className="app-history-loading-spinner" aria-hidden /></div>
                 )}
-                {!detached.hasMore && <div className="app-history-start">— start of history —</div>}
               </>
             ) : (
               <>
-                {/* First DOM child = visual BOTTOM (column-reverse): the cue
-                    sits exactly where the missing messages will land, so a
-                    cached transcript never reads as a finished one. */}
-                {showSyncing && (
-                  <div className="app-sync-indicator" role="status" aria-live="polite"
-                    title="What you see may be out of date — fetching the latest from the server">
-                    <span className="app-history-loading-spinner" aria-hidden />
-                    <span>checking for new messages…</span>
+                {/* "Loading older" / "start of history": the top of the chat. */}
+                {(hasMore || isLoadingMore) && (
+                  <div className="app-loadmore-indicator" role="status" aria-live="polite">
+                    {isLoadingMore ? (
+                      <><span className="app-history-loading-spinner" aria-hidden /> loading history…</>
+                    ) : (
+                      <button type="button" onClick={() => loadMoreHistory()}>↑ load older</button>
+                    )}
                   </div>
                 )}
-                {shownRecap && <RecapNote recap={shownRecap} />}
-                {liveMessage?.id === '__streaming' && (
-                  <Message m={{ ...liveMessage, model: effectiveModel, substitutedFor: substitution?.got ? substitution.asked : null }} streaming kind={sessionKind}
-                    onPeerRequestHover={hoverRequest} onPeerRequestJump={jumpToRequest} />
+                {!hasMore && !isLoadingMore && messages.length > 0 && (
+                  <div className="app-history-start">— start of history —</div>
                 )}
                 <MessageHistory key="live"
-                  scrollerRef={chatBodyRef} windowRef={chatWindowRef} onResize={onChatResize}
+                  scrollerRef={chatBodyRef} listRef={chatFlowRef} windowRef={chatWindowRef} onResize={onChatResize}
                   siblings={siblings} onOpenPeerSession={onOpenSession}
                   onPeerRequestHover={hoverRequest} onPeerRequestJump={jumpToRequest}
                   foldByDefault={foldByDefault}
@@ -1809,24 +1793,24 @@ export default function SessionView({
                   turnInFlight={status === 'thinking' || status === 'starting'
                     || status === 'reconnecting' || !!currentAssistant}
                 />
-                {/* "Loading older" / "start of history" indicator.
-                    In column-reverse, the last DOM child renders visually at
-                    the TOP of the chat — exactly where the user wants it. */}
-                {(hasMore || isLoadingMore) && (
-                  <div className="app-loadmore-indicator" role="status" aria-live="polite">
-                    {isLoadingMore ? (
-                      <><span className="app-history-loading-spinner" aria-hidden /> loading history…</>
-                    ) : (
-                      <button type="button" onClick={() => loadMoreHistory()}>↑ load older</button>
-                    )}
-                  </div>
+                {liveMessage?.id === '__streaming' && (
+                  <Message m={{ ...liveMessage, model: effectiveModel, substitutedFor: substitution?.got ? substitution.asked : null }} streaming kind={sessionKind}
+                    onPeerRequestHover={hoverRequest} onPeerRequestJump={jumpToRequest} />
                 )}
-                {!hasMore && !isLoadingMore && messages.length > 0 && (
-                  <div className="app-history-start">— start of history —</div>
+                {shownRecap && <RecapNote recap={shownRecap} />}
+                {/* Last = visual bottom: the cue sits exactly where the missing
+                    messages will land, so a cached transcript never reads as
+                    a finished one. */}
+                {showSyncing && (
+                  <div className="app-sync-indicator" role="status" aria-live="polite"
+                    title="What you see may be out of date — fetching the latest from the server">
+                    <span className="app-history-loading-spinner" aria-hidden />
+                    <span>checking for new messages…</span>
+                  </div>
                 )}
               </>
             )}
-          </div>
+          </div></div>
           {/* Top-center pill: jump to the START of the last assistant message
               (the long end-of-turn recap). Only when the turn is over (not
               thinking/starting) and the message start is scrolled out of view. */}
@@ -2130,7 +2114,7 @@ const MessageHistory = memo(function MessageHistory({
   renderable, kind, vpsId, cwd, onReauth, authMsgId, continuableMsgId, schedulableMsgId, onContinue, onScheduleResume, onCancelScheduledResume, turnInFlight,
   limitMsgId, currentAccount, onContinueWithAccount, finishMsgId, finishCue,
   siblings, onOpenPeerSession, onPeerRequestHover, onPeerRequestJump, foldByDefault, onForkFrom,
-  liveRow, scrollerRef, windowRef, followNewest = true, onResize,
+  liveRow, scrollerRef, listRef, windowRef, followNewest = true, onResize,
 }: {
   /** False for a window around a search hit: pages loaded toward the live
    *  end never move what is read (chatWindow.ts). */
@@ -2138,9 +2122,11 @@ const MessageHistory = memo(function MessageHistory({
   /** The chat or a row changed size without a scroll (chatWindow.ts). */
   onResize?: () => void;
   renderable: { msg: Msg; attached?: Msg }[];
-  /** The chat column (the window's scroller) and the window's controller
-   *  (chatWindow.ts): only the rows near the viewport are mounted. */
+  /** The chat (the window's scroller), the column its rows are children of
+   *  and the window's controller (chatWindow.ts): only the rows near the
+   *  viewport are mounted. */
   scrollerRef: RefObject<HTMLDivElement | null>;
+  listRef: RefObject<HTMLDivElement | null>;
   windowRef: { current: ChatWindowController | null };
   // A persisted row the live text is extending (`assistant_reopened`): drawn
   // in its place with the buffer appended, as a streaming bubble.
@@ -2178,11 +2164,11 @@ const MessageHistory = memo(function MessageHistory({
   /** A persisted user row's fork button (stable). */
   onForkFrom?: (m: Msg) => void;
 }) {
-  // Newest first: the column is reversed (DOM start = visual bottom).
+  // Newest first: the window counts from the bottom (chatWindow.ts).
   const order = useMemo(() => [...renderable].reverse(), [renderable]);
   const keys = useMemo(() => order.map((e) => e.msg.id), [order]);
   const estimate = useCallback((i: number) => estimateRowHeight(order[i]!.msg), [order]);
-  const { start, end, bottomSpace, topSpace } = useChatWindow({ keys, estimate, scrollerRef, controllerRef: windowRef, followNewest, onResize });
+  const { start, end, bottomSpace, topSpace } = useChatWindow({ keys, estimate, scrollerRef, listRef, controllerRef: windowRef, followNewest, onResize });
   const rows = order.slice(start, end).map(({ msg, attached }) => {
     // One wrapper per row: the window measures it (`.vrow:empty` = a row
     // that draws nothing, no height and no gap).
@@ -2209,12 +2195,12 @@ const MessageHistory = memo(function MessageHistory({
       finishCue={msg.id === finishMsgId ? finishCue : null}
       onForkFrom={msg.role === 'user' && /^m\d+$/.test(msg.id) ? onForkFrom : undefined}
     /></div>;
-  });
+  }).reverse();
   return (
     <>
-      {bottomSpace > 0 && <div className="vspace" style={{ height: bottomSpace }} aria-hidden="true" />}
-      {rows}
       {topSpace > 0 && <div className="vspace" style={{ height: topSpace }} aria-hidden="true" />}
+      {rows}
+      {bottomSpace > 0 && <div className="vspace" style={{ height: bottomSpace }} aria-hidden="true" />}
     </>
   );
 });

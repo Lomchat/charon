@@ -4,10 +4,10 @@
 // estimated) heights. Every mounted bubble is paid on each style, layout and
 // hit test — a session switch used to build all of them at once.
 //
-// The chat column is `flex-direction: column-reverse` (SessionView): DOM order
-// = newest first = visual bottom first, and the browser keeps `scrollTop` =
-// the distance from the BOTTOM. So the window is computed in "distance from
-// the list's bottom" coordinates:
+// The scroller is `flex-direction: column-reverse` around ONE child, the list
+// (SessionView § app-chat-flow): the browser keeps `scrollTop` = the distance
+// from the BOTTOM, while the rows are in the DOM in READING order. So the
+// window is computed in "distance from the list's bottom" coordinates:
 //   · `keys` are newest first; row i's bottom sits `S[i]` above the list's
 //     bottom, its top `S[i] + h(i)` (S = prefix sums of h + gap; a row that
 //     draws nothing, `.vrow:empty`, takes no height and no gap);
@@ -19,7 +19,10 @@
 //     it always did);
 //   · the range is kept by KEYS (a new row at either end never shifts it),
 //     with hysteresis: re-cut only when the viewport ± HALF the overscan
-//     leaves it, then to ± the overscan.
+//     leaves it, then to ± the overscan;
+//   · the rows a text selection starts and ends in stay mounted, with those
+//     between them: a removed end jumps to the edge of the list, and the
+//     selection with it over everything on the way.
 // Hidden (a kept-alive pane, <Activity>): effects are unmounted, nothing is
 // measured at size 0; shown again, the layout effect re-measures.
 
@@ -32,6 +35,9 @@ const INITIAL_ROWS = 24;
 const MIN_OVERSCAN_PX = 900;
 /** Alignment passes of one `scrollToKey` (estimates converge in 2–3). */
 const ALIGN_TRIES = 5;
+/** A selection further than this from the viewport is let go: a word left
+ *  selected must not mount the whole transcript behind a long scroll. */
+const MAX_HELD_ROWS = 300;
 /** Where an aligned row's top lands below the chat's top edge. */
 const ALIGN_MARGIN_PX = 16;
 
@@ -54,12 +60,28 @@ export type ChatWindowController = {
 
 type Range = { startKey: string | null; endKey: string | null };
 
+/** The first and last rows (indices) an end of the text selection is in. */
+function selectedRows(list: Element, index: ReadonlyMap<string, number>): [number, number] | null {
+  const sel = document.getSelection();
+  if (!sel || sel.isCollapsed) return null;
+  const at: number[] = [];
+  for (const end of [sel.anchorNode, sel.focusNode]) {
+    let node = end;
+    while (node && node.parentNode !== list) node = node.parentNode;
+    const i = index.get((node as HTMLElement | null)?.dataset?.vkey ?? '');
+    if (i != null) at.push(i);
+  }
+  return at.length ? [Math.min(...at), Math.max(...at)] : null;
+}
+
 export function useChatWindow(o: {
   /** Newest first. */
   keys: readonly string[];
   /** Height guess for a row never measured (0 = draws nothing). */
   estimate: (index: number) => number;
   scrollerRef: RefObject<HTMLElement | null>;
+  /** The scroller's one child, whose children are the rows. */
+  listRef: RefObject<HTMLElement | null>;
   controllerRef?: { current: ChatWindowController | null };
   /** False: rows appearing at the newest end (a window around an old row,
    *  paging toward the live end) never move what is read. True (the live
@@ -70,7 +92,7 @@ export function useChatWindow(o: {
    *  (the scroll pills) reads it again. */
   onResize?: () => void;
 }): { start: number; end: number; bottomSpace: number; topSpace: number } {
-  const { keys, estimate, scrollerRef, controllerRef, followNewest = true } = o;
+  const { keys, estimate, scrollerRef, listRef, controllerRef, followNewest = true } = o;
   const onResizeRef = useLatest(o.onResize);
   const heights = useRef(new Map<string, number>()).current;
   const gapRef = useRef(10);
@@ -116,7 +138,8 @@ export function useChatWindow(o: {
   const settleRef = useRef<() => void>(() => {});
   settleRef.current = () => {
     const el = scrollerRef.current;
-    if (!el || el.clientHeight === 0) return;   // hidden: nothing to read
+    const list = listRef.current;
+    if (!el || !list || el.clientHeight === 0) return;   // hidden: nothing to read
     const { keys: ks, estimate: est, range: cur } = live.current;
     const gap = gapRef.current;
     const box = el.getBoundingClientRect();
@@ -135,7 +158,7 @@ export function useChatWindow(o: {
     //    just appeared at the newest end (not following it): their whole
     //    height, mounted or not.
     const mounted = new Map<string, Element>();
-    for (const child of el.children) {
+    for (const child of list.children) {
       const key = (child as HTMLElement).dataset?.vkey;
       if (key != null && index.has(key)) mounted.set(key, child);
     }
@@ -214,8 +237,11 @@ export function useChatWindow(o: {
     };
     const curStart = cur.startKey == null ? 0 : (index.get(cur.startKey) ?? 0);
     const curEnd = cur.endKey == null ? Math.min(n, curStart + INITIAL_ROWS) : (index.get(cur.endKey) ?? curStart) + 1;
-    const needStart = firstFrom(lo - over / 2);
-    const needEnd = Math.max(needStart + 1, Math.min(n, firstAtOrAbove(hi + over / 2)));
+    let needStart = firstFrom(lo - over / 2);
+    let needEnd = Math.max(needStart + 1, Math.min(n, firstAtOrAbove(hi + over / 2)));
+    let held = selectedRows(list, index);
+    if (held && Math.max(needEnd, held[1] + 1) - Math.min(needStart, held[0]) > MAX_HELD_ROWS) held = null;
+    if (held) { needStart = Math.min(needStart, held[0]); needEnd = Math.max(needEnd, held[1] + 1); }
     // A pending jump's row must be inside.
     const pin = alignRef.current ? index.get(alignRef.current.key) : undefined;
     // Covered, and not grown far past the need (a reader parked at the live
@@ -227,6 +253,7 @@ export function useChatWindow(o: {
     let s = firstFrom(lo - over);
     let e = Math.max(s + 1, Math.min(n, firstAtOrAbove(hi + over)));
     if (pin != null) { s = Math.min(s, pin); e = Math.max(e, pin + 1); }
+    if (held) { s = Math.min(s, held[0]); e = Math.max(e, held[1] + 1); }
     const next: Range = { startKey: s === 0 ? null : ks[s]!, endKey: ks[e - 1]! };
     if (next.startKey !== cur.startKey || next.endKey !== cur.endKey) setRange(next);
   };
