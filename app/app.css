@@ -10230,6 +10230,7 @@ button.rcal-use:focus-visible { outline: 1px solid var(--tone, var(--accent)); o
 .pc-stamp { color: var(--text); }
 .pc-stamp.muted { color: var(--text-muted); }
 .pc-messages { display: flex; flex-direction: column; gap: 8px; padding: 0 18px 12px; }
+.pc-risk { flex: none; max-height: 50%; padding-top: 12px; overflow-y: auto; border-top: 1px solid var(--border); }
 .pc-notice { margin: 0; padding: 8px 11px; border: 1px solid var(--success-deep); border-radius: var(--radius-md); background: color-mix(in srgb, var(--success) 10%, transparent); font-size: 12.5px; color: var(--success); }
 /* A question, not a status: it takes its own line before the buttons do. */
 .paused-cleanup .am-note:has(.pc-warn) { flex-basis: 260px; }

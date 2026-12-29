@@ -30,6 +30,7 @@ import {
 } from './tabStore';
 import ShellTerminal from './ShellTerminal';
 import ConfirmModal from './ConfirmModal';
+import DeleteSessionsModal from './DeleteSessionsModal';
 import PermissionPopup from './PermissionPopup';
 import InstallNotificationPopup from './InstallNotificationPopup';
 import { useCrossSessionInteractionFeed } from './useCrossSessionInteractionFeed';
@@ -1919,7 +1920,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
   }
 
   // Permanent deletion (DB cascade on the server side). The caller must
-  // have confirmed — the context menu goes through `<ConfirmModal>`
+  // have confirmed — the context menu goes through `<DeleteSessionsModal>`
   // (`confirmDelete` state), no native confirm() here. No more soft-kill
   // (`status='killed'` which kept the row in DB for post-mortem inspection)
   // — the rework merged kill→delete (cf. CLAUDE.md §10). To pause the
@@ -3001,54 +3002,18 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
         />
       )}
 
-      {confirmDelete && (() => {
-        // A session never goes without its sub-sessions (§14.93): named, in red.
-        const alsoDeleted = subSessionsDeletedWith(confirmDelete.map((s) => s.id), sessions);
-        const total = confirmDelete.length + alsoDeleted.length;
-        return (
-        <ConfirmModal
-          title={confirmDelete.length === 1 ? 'Delete session' : `Delete ${confirmDelete.length} sessions`}
-          confirmLabel={total === 1 ? 'Delete permanently' : `Delete ${total} permanently`}
-          busyLabel="Deleting…"
+      {confirmDelete && (
+        <DeleteSessionsModal
+          targets={confirmDelete}
+          sessions={sessions}
           onConfirm={() => {
             // Start, close, then let the red sidebar card own progress.
             for (const session of confirmDelete) deleteSessionOne(session.id);
             setConfirmDelete(null);
           }}
           onClose={() => setConfirmDelete(null)}
-        >
-          {confirmDelete.length === 1 ? (
-            <div className="confirm-target">
-              <span className="ct-name">
-                {confirmDelete[0].name || confirmDelete[0].cwd.split('/').slice(-2).join('/')}
-              </span>
-              <span className="ct-sub">{confirmDelete[0].cwd}</span>
-            </div>
-          ) : (
-            <ul className="confirm-list">
-              {confirmDelete.map((session) => (
-                <li key={session.id}>{session.name || session.cwd.split('/').slice(-2).join('/')}</li>
-              ))}
-            </ul>
-          )}
-          {alsoDeleted.length > 0 && (
-            <div className="confirm-cascade" role="alert">
-              <p>
-                <b>{alsoDeleted.length} sub-session{alsoDeleted.length === 1 ? '' : 's'}</b>
-                {confirmDelete.length === 1 ? ' of this session' : ' of these sessions'} will be deleted too:
-              </p>
-              <ul className="confirm-list">
-                {alsoDeleted.map((s) => <li key={s.id}>{s.name || (s.handle ? `@${s.handle}` : s.id.slice(0, 8))}</li>)}
-              </ul>
-            </div>
-          )}
-          <p className="confirm-text">
-            {confirmDelete.length === 1 ? 'The session and its whole history are deleted for good. To keep them, pause the session instead.'
-              : 'These sessions and their whole histories are deleted for good. To keep them, pause them instead.'}
-          </p>
-        </ConfirmModal>
-        );
-      })()}
+        />
+      )}
     </div>
     </PanelLayoutProvider>
   );
