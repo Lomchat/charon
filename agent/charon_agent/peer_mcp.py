@@ -140,6 +140,10 @@ _TOOLS = [
                 "name": {"type": "string", "description": "Optional display name"},
                 "provider": {"type": "string", "enum": ["claude", "codex", "antigravity", "cursor"],
                              "description": "Default: same as this session"},
+                "account": {"type": "string",
+                            "description": "Which of the provider's accounts, by its number (\"2\") or its name, "
+                                           "as usage_limits lists them. Default: this session's own account for "
+                                           "its provider, else the provider's first"},
                 "model": {"type": "string"},
                 "effort": {"type": "string"},
                 "mode": {"type": "string", "description": "Permission mode, capped at this session's"},
@@ -157,9 +161,10 @@ _TOOLS = [
     {
         "name": "usage_limits",
         "description": (
-            "What is left of the plan limits a sub-session would run on, per provider: "
-            "percent left and reset time of each window. Read it before you hand out "
-            "long or parallel work, to pick the provider."
+            "The user's accounts, for each provider, and what is left of each one's plan "
+            "limits: percent left and reset time of each window. default marks the account "
+            "a sub-session takes when you name none. Read it before you hand out long or "
+            "parallel work, to pick the provider and the account."
         ),
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
         "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
@@ -410,9 +415,12 @@ def _handle(request: dict[str, Any], source_session_id: str, socket_path: str) -
                 })
             elif name == "start_sub_session":
                 spawn = {"source_session_id": source_session_id}
-                for key in ("task", "name", "provider", "model", "effort", "mode", "cwd", "unattended"):
+                for key in ("task", "name", "provider", "account", "model", "effort", "mode", "cwd", "unattended"):
                     if args.get(key) is not None:
                         spawn[key] = args[key]
+                # A model may well write the number as a number.
+                if type(spawn.get("account")) is int:
+                    spawn["account"] = str(spawn["account"])
                 # Hub answer (25 s) + child readiness (20 s) + slack.
                 value = _agent_call(socket_path, "peer_spawn", spawn, timeout=75.0)
             elif name == "usage_limits":

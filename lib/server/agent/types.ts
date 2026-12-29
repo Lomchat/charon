@@ -483,6 +483,8 @@ export type AgentEvent = (
       effort?: string | null; mode?: string | null; cwd?: string | null;
       // agent >= 0.134.0: nobody will watch the child (§14.119).
       unattended?: boolean;
+      // agent >= 0.192.0: which of the provider's accounts, by number or name.
+      account?: string | null;
     }
   // TRANSIENT (agent >= 0.139.0): the parent asks the hub to DELETE one of its
   // sub-sessions (charon_peer `kill_sub_session`); answered by `peer_kill_resolve`.

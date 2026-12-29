@@ -58,19 +58,21 @@ class PeerSpawnTestCase(unittest.TestCase):
 
     def test_spawn_delivers_through_peer_ledger(self):
         async def run():
-            task = asyncio.create_task(self._spawn())
+            task = asyncio.create_task(self._spawn(account="2"))
             while not self.events:
                 await asyncio.sleep(0.01)
             ev = self.events[0]
             self.assertEqual(ev["event"], "peer_spawn_request")
+            self.assertEqual(ev["account"], "2")
             self.server.sessions["c"] = _Fake("c", "kid", parent="p")
             res = await self.server.dispatch("peer_spawn_resolve", {
                 "request_id": ev["request_id"], "ok": True, "session_id": "c",
-                "handle": "kid", "provider": "claude", "mode": "normal"}, None)
+                "handle": "kid", "provider": "claude", "account": 2, "mode": "normal"}, None)
             self.assertEqual(res, {"ok": True, "known": True})
             return await task
 
         out = asyncio.run(run())
+        self.assertEqual(out["account"], 2)
         self.assertEqual(out["status"], "delivered")
         self.assertEqual(out["handle"], "kid")
         child = self.server.sessions["c"]

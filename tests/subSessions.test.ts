@@ -82,6 +82,24 @@ describe('childSpawnMode', () => {
   });
 });
 
+describe('the account a spawn names (§14.93)', () => {
+  const acc = (provider: string, number: number, name = '', status = 'ok') =>
+    ({ id: `${provider}${number}`, provider, number, name, status }) as any;
+  const all = [acc('claude', 1), acc('claude', 2, 'Perso'), acc('claude', 3, '', 'expired'), acc('codex', 1, 'Perso')];
+  const pick = (kind: any, wanted: string, list = all) => sub.spawnAccount(kind, wanted, list).id;
+
+  it('by number, label or name, within its provider', () => {
+    expect(['2', '#2', 'Claude 2', ' perso '].map((w) => pick('claude', w))).toEqual(Array(4).fill('claude2'));
+    expect(pick('codex', 'Perso')).toBe('codex1');
+  });
+  it('unknown, signed out or ambiguous: refused with the choices, never another account', () => {
+    expect(() => pick('claude', '4')).toThrow(/no Claude account "4"\. Accounts: 1, 2 \(Perso\), 3 \[signed out\]/);
+    expect(() => pick('codex', '2')).toThrow(/no Codex account/);
+    expect(() => pick('claude', '3')).toThrow(/signed out/);
+    expect(() => pick('claude', 'perso', [...all, acc('claude', 4, 'perso')])).toThrow(/several/);
+  });
+});
+
 describe('limits', () => {
   it('depth: a root parent => child depth 1; refused past MAX_SUBSESSION_DEPTH', () => {
     insert('r');

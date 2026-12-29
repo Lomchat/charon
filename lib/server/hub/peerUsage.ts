@@ -6,13 +6,14 @@ import { PROVIDERS, SESSION_PROVIDERS, asSessionProvider, type SessionProvider }
 import type { AgentEvent } from '@/lib/server/agent/types';
 import type { AccountUsage } from '@/lib/server/hub/types';
 import { getAgentClientForVpsId } from '@/lib/server/agent/AgentClientPool';
+import { defaultAccountFor, publicAccounts } from '@/lib/server/accounts/store';
 import { isBackendEnabled } from './settings';
 
 // What is left of the plans, for the agents that hand out work (§14.93):
 // charon_peer `usage_limits` (the transient `peer_usage_request`, answered by
-// `peer_usage_resolve`) and `start_sub_session`'s `usage_warning`. Percentages
-// and reset times only: never an account's name or email. Informs, never blocks:
-// a reading can lag a reset.
+// `peer_usage_resolve`) and `start_sub_session`'s `usage_warning`. An account is
+// told by its number and the user's own name for it: never its email or the
+// provider's display name. Informs, never blocks: a reading can lag a reset.
 
 export type PlanWindow = { limit: string; left_percent: number; resets_at: string | null };
 
@@ -68,28 +69,44 @@ export async function childUsageWarning(childId: string): Promise<string | null>
   return usageWarning(asSessionProvider(row.kind), planWindows(accountUsage(accountProfileId(row.providerConfig))), row.model);
 }
 
-/** Each enabled provider's plan, as a sub-session of `sessionId` would use it:
- *  the session's own account for its provider, else the provider's default. */
+/** Every account of every enabled provider, with what is left of its plan.
+ *  `default` = the one a sub-session of `sessionId` takes when it names none:
+ *  the session's own for its provider, else the provider's first usable one. */
 export async function planUsageFor(sessionId: string): Promise<Record<string, unknown>> {
   const row = db.select({ kind: agentSessions.kind, providerConfig: agentSessions.providerConfig })
     .from(agentSessions).where(eq(agentSessions.id, sessionId)).get();
   if (!row) throw new Error('session not found');
   const own = asSessionProvider(row.kind);
+  const ownConfig = JSON.parse(row.providerConfig || 'null') as { customEndpoint?: unknown } | null;
   const { accountUsage, pollAccountUsage } = await import('@/lib/server/accounts/engine');
-  const { defaultAccountFor, isGlobalAccountId } = await import('@/lib/server/accounts/store');
-  const providers = await Promise.all(SESSION_PROVIDERS.filter((p) => isBackendEnabled(p)).map(async (provider) => {
-    const mine = provider === own ? accountProfileId(row.providerConfig) : null;
-    const id = mine && isGlobalAccountId(mine) ? mine : defaultAccountFor(provider);
+  const reading = async (id: string) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const usage = id ? await Promise.race([
+    return await Promise.race([
       pollAccountUsage(id).catch(() => null),
       new Promise<null>((resolve) => { timer = setTimeout(resolve, POLL_WAIT_MS, null); }),
-    ]).finally(() => clearTimeout(timer)) ?? accountUsage(id) : null;
-    const windows = planWindows(usage);
-    return { provider, name: PROVIDERS[provider].label, ...(provider === own ? { this_session: true } : {}),
-      windows, ...(windows.length ? {} : { note: 'no reading' }) };
+    ]).finally(() => clearTimeout(timer)) ?? accountUsage(id);
+  };
+  const all = publicAccounts();
+  const accounts = await Promise.all(SESSION_PROVIDERS.filter((p) => isBackendEnabled(p)).flatMap<Promise<Record<string, unknown>>>((provider) => {
+    const name = PROVIDERS[provider].label;
+    const accs = all.filter((a) => a.provider === provider);
+    if (!accs.length) return [Promise.resolve({ provider, name, note: 'no account' })];
+    // On a custom endpoint a child inherits the endpoint: it takes no account.
+    const endpoint = provider === own && !!ownConfig?.customEndpoint;
+    const mine = provider === own && !endpoint ? accs.find((a) => a.id === accountProfileId(row.providerConfig))?.id : undefined;
+    const byDefault = endpoint ? null : mine ?? defaultAccountFor(provider);
+    return accs.map(async (a) => {
+      const windows = a.status === 'expired' ? [] : planWindows(await reading(a.id));
+      return {
+        provider, name, account: a.number, ...(a.name.trim() ? { account_name: a.name.trim() } : {}),
+        ...(a.id === mine ? { this_session: true } : {}), ...(a.id === byDefault ? { default: true } : {}),
+        windows,
+        ...(a.status === 'expired' ? { note: 'signed out: unusable until the user signs in again' }
+          : windows.length ? {} : { note: 'no reading' }),
+      };
+    });
   }));
-  return { now: new Date().toISOString(), providers };
+  return { now: new Date().toISOString(), accounts };
 }
 
 type UsageRequest = Extract<AgentEvent, { event: 'peer_usage_request' }>;

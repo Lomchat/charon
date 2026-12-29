@@ -2286,6 +2286,7 @@ class Server:
         if len(task.encode("utf-8")) > _PEER_MESSAGE_MAX:
             raise RpcError(ERR_INVALID_PARAMS, "task exceeds 16 KiB")
         name = self._spawn_text(params, "name")
+        account = self._spawn_text(params, "account")
         model = self._spawn_text(params, "model")
         effort = self._spawn_text(params, "effort")
         mode = self._spawn_text(params, "mode")
@@ -2336,6 +2337,7 @@ class Server:
                 "request_id": request_id, "task": task, "name": name,
                 "provider": provider, "model": model, "effort": effort,
                 "mode": mode, "cwd": cwd, **({"unattended": True} if unattended else {}),
+                **({"account": account} if account else {}),
             })
             try:
                 outcome = await asyncio.wait_for(fut, _SPAWN_HUB_TIMEOUT_S)
@@ -2362,6 +2364,8 @@ class Server:
             "mode": outcome.get("mode"),
             "mode_clamped": bool(outcome.get("mode_clamped")),
         }
+        if type(outcome.get("account")) is int:
+            result["account"] = outcome["account"]
         warning = outcome.get("usage_warning")
         if isinstance(warning, str) and warning:
             result["usage_warning"] = warning[:500]
