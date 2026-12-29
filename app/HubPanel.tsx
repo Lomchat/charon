@@ -50,6 +50,7 @@ import type { SyncRev } from '@/lib/sync/rev';
 import { applyTheme } from './themeClient';
 import { applyDensity } from './density';
 import { applyFileIcons } from './fileIconStyle';
+import { applyDictationLang } from './dictation';
 import SessionContextMenu from './SessionContextMenu';
 import ProviderAccountMenu from './ProviderAccountMenu';
 import { useAccountList } from './accountsStore';
@@ -1677,6 +1678,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
         return sameBackends(prev, next) ? prev : next;
       });
       setNotificationSoundChoice({ finished: s[NOTIFICATION_SOUND_KEYS.finished], error: s[NOTIFICATION_SOUND_KEYS.error] });
+      applyDictationLang(s['app.dictation_lang']);
       const look = { theme: s['app.theme'], density: s['app.density'], icons: s['app.file_icons'] };
       setSavedLook((prev) => (prev && prev.theme === look.theme && prev.density === look.density
         && prev.icons === look.icons ? prev : look));

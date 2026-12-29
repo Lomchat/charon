@@ -48,6 +48,7 @@ import {
 } from './composerSize';
 import { applyFileIcons, currentFileIcons, DEFAULT_FILE_ICONS, resolveFileIcons, type FileIconStyle } from './fileIconStyle';
 import { FileIconSample } from './fileIcons';
+import { applyDictationLang, DICTATION_LANGS, resolveDictationLang } from './dictation';
 import { useCodexSpeedChoices } from './codexModelsCache';
 import { CLAUDE_FAST_BILLING, CLAUDE_FAST_HINT, CLAUDE_FAST_PRICE, CLAUDE_FAST_SPEED, codexSpeedRange } from '@/lib/speedCosts';
 import { tipAttrs } from './tooltipText';
@@ -105,7 +106,7 @@ const NAV_GROUPS: { id: string; label: string; cats: { id: Cat; label: string }[
 
 /** What the nav search also matches, beyond each section's name. */
 const NAV_KEYWORDS: Partial<Record<Cat, string>> = {
-  general: 'message box lines scroll composer connection ssh key public url storage database disk tool outputs',
+  general: 'message box lines scroll composer dictation microphone voice speech language connection ssh key public url storage database disk tool outputs',
   style: 'theme colours display size density file icons look',
   notifications: 'telegram browser sound events exceptions bot chat',
   endpoints: 'endpoint api server provider test model',
@@ -201,6 +202,7 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
     applyTheme(openedWith.current);
     applyDensity(openedDensity.current);
     applyFileIcons(openedFileIcons.current);
+    applyDictationLang(resp['app.dictation_lang']);
   }
 
   async function save() {
@@ -401,6 +403,13 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                           <button type="button" aria-label="more lines" disabled={composerMaxLines >= COMPOSER_MAX_LINES_MAX}
                             onClick={() => writeComposerMaxLines(composerMaxLines + 1)}>+</button>
                         </div>
+                      </SetRow>
+                    </SetCard>
+                    <SetCard title="Dictation" aside="Whole hub">
+                      <SetRow label="Language" hint="What the microphone listens in">
+                        <Segmented label="Dictation language" options={DICTATION_LANGS.map((l) => ({ ...l }))}
+                          value={resolveDictationLang(s['app.dictation_lang'])}
+                          onChange={(v) => set('app.dictation_lang', v)} />
                       </SetRow>
                     </SetCard>
                     <AutoSleepSettings value={s['sessions.auto_sleep_hours']}

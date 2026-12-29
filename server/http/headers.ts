@@ -5,9 +5,12 @@
 // inline seed/theme scripts without nonces.
 
 export function securityHeaders(pathname: string): Array<[string, string]> {
+  // The microphone is the composer's dictation (§14.146); a previewed page
+  // never gets it.
+  const mic = pathname.startsWith('/api/preview/') ? '()' : '(self)';
   const common: Array<[string, string]> = [
     ['X-Content-Type-Options', 'nosniff'],
-    ['Permissions-Policy', 'camera=(), microphone=(), geolocation=(), interest-cohort=()'],
+    ['Permissions-Policy', `camera=(), microphone=${mic}, geolocation=(), interest-cohort=()`],
   ];
   // HTTPS only in production: dev serves http://127.0.0.1.
   if (process.env.NODE_ENV === 'production') {

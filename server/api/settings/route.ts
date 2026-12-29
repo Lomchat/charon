@@ -12,6 +12,7 @@ import { formatSettingSources, parseSettingSources } from '@/lib/settingSources'
 import { isThemeId } from '@/app/themes';
 import { isDensity } from '@/app/density';
 import { isFileIconStyle } from '@/app/fileIconStyle';
+import { isDictationLang } from '@/app/dictation';
 import { NOTIFICATION_SOUND_KEYS, isNotificationSoundId } from '@/lib/notificationSounds';
 import { SETTINGS_WRITE_ALLOWLIST } from '@/lib/server/hub/settingsKeys';
 import { isServiceTierId } from '@/lib/providerConfigFlags';
@@ -153,6 +154,10 @@ export async function POST(req: Request) {
       continue;
     }
     if (k === 'app.file_icons' && !isFileIconStyle(val)) {
+      rejected.push(k);
+      continue;
+    }
+    if (k === 'app.dictation_lang' && !isDictationLang(val)) {
       rejected.push(k);
       continue;
     }

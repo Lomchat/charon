@@ -3763,6 +3763,39 @@ html[data-density='small'] .cs-sub-ico { width: 10px; height: 10px; }
 }
 .app-input-bar .ci-attach:hover { color: var(--accent-strong); border-color: var(--accent); }
 .app-input-bar .ci-attach:active { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+/* Dictation (DictationButton.tsx): in the text's bottom-right corner on a
+   desktop (grid, below), an icon beside 📎 elsewhere. On: the accent, bars
+   that move with the voice, a ring that breathes. */
+.app-input-bar .ci-mic {
+  position: relative; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  min-height: 40px; padding: 0 22px;
+  border: 1px solid var(--border); background: var(--bg-inset);
+  color: var(--text-muted); cursor: pointer;
+  transition: color .15s, background-color .15s, border-color .15s;
+}
+.app-input-bar .ci-mic:hover { color: var(--accent-strong); border-color: var(--accent); }
+.app-input-bar .ci-mic:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.app-input-bar .ci-mic.is-on { border-color: var(--accent); background: var(--accent); color: var(--bg); }
+.app-input-bar .ci-mic.is-on::after {
+  content: ''; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none;
+  border: 2px solid var(--accent); animation: ci-mic-ring 1.8s ease-out infinite;
+}
+.ci-mic-bars { display: flex; align-items: center; gap: 2px; height: 14px; }
+.ci-mic-bars i {
+  width: 2px; height: 100%; border-radius: var(--radius-sm); background: currentColor;
+  transform: scaleY(.28); transition: transform .2s;
+}
+.ci-mic.is-heard .ci-mic-bars i { animation: ci-mic-bar .7s ease-in-out infinite alternate; }
+.ci-mic.is-heard .ci-mic-bars i:nth-child(2) { animation-delay: -.45s; animation-duration: .55s; }
+.ci-mic.is-heard .ci-mic-bars i:nth-child(3) { animation-delay: -.2s; animation-duration: .8s; }
+.ci-mic.is-heard .ci-mic-bars i:nth-child(4) { animation-delay: -.6s; animation-duration: .6s; }
+@keyframes ci-mic-bar { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
+@keyframes ci-mic-ring { from { opacity: .7; transform: scale(1); } to { opacity: 0; transform: scale(1.45); } }
+@media (prefers-reduced-motion: reduce) {
+  .app-input-bar .ci-mic.is-on::after { animation: none; opacity: 0; }
+  .ci-mic.is-heard .ci-mic-bars i { animation: none; transform: scaleY(.7); }
+}
 .app-input-bar .ci-file-input { display: none; }
 .app-input-bar .send {
   background: var(--bg-inset);
@@ -5493,6 +5526,7 @@ button.mem-by:hover { color: var(--accent-strong); text-decoration: underline; }
   .app-input-bar .ci-grip { height: 10px; }   /* = the top padding above */
   .app-input-bar .ci-send-col { order: 2; flex: 0 0 auto; flex-direction: row; gap: 8px; }
   .app-input-bar .ci-attach,
+  .app-input-bar .ci-mic,
   .app-input-bar .aside,
   .app-input-bar .send {
     flex: 0 0 auto;
@@ -5504,6 +5538,7 @@ button.mem-by:hover { color: var(--accent-strong); text-decoration: underline; }
   /* On touch there IS no drag & drop — the paperclip is the only way in, so it
      must never be the cramped button. */
   .app-input-bar .ci-attach svg,
+  .app-input-bar .ci-mic svg,
   .app-input-bar .aside svg,
   .app-input-bar .send-icon { width: 18px; height: 18px; }
   /* One scrolling line of files, edge to edge. */
@@ -5571,6 +5606,15 @@ button.mem-by:hover { color: var(--accent-strong); text-decoration: underline; }
   }
   .app-input-bar:not(.is-compact):not(.is-collapsed) .ci-attach svg { width: 13px; height: 13px; }
   .app-input-bar:not(.is-compact):not(.is-collapsed) .attach-label { display: inline; }
+  .app-input-bar:not(.is-compact):not(.is-collapsed) .ci-mic {
+    grid-area: text; align-self: end; justify-self: end; z-index: 1;
+    width: 28px; height: 28px; min-height: 0; margin: 0 8px 5px 0; padding: 0;
+    border-color: transparent; border-radius: 50%; background: none;
+  }
+  .app-input-bar:not(.is-compact):not(.is-collapsed) .ci-mic svg { width: 15px; height: 15px; }
+  .app-input-bar:not(.is-compact):not(.is-collapsed) .ci-mic:not(.is-on):hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .app-input-bar:not(.is-compact):not(.is-collapsed) .ci-mic.is-on { background: var(--accent); }
+  .app-input-bar:not(.is-compact):not(.is-collapsed):has(.ci-mic) textarea { padding-right: 44px; }
   .app-input-bar:not(.is-compact):not(.is-collapsed) .send { grid-area: send; align-self: end; height: 34px; min-height: 0; padding: 0 12px; font-size: 11.5px; }
   .app-input-bar:not(.is-compact):not(.is-collapsed) .aside { grid-area: aside; height: 26px; min-height: 0; padding: 0 8px; gap: 5px; font-size: 9px; }
   .app-input-bar:not(.is-compact):not(.is-collapsed) .aside svg { width: 11px; height: 11px; }

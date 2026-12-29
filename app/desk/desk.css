@@ -1608,6 +1608,7 @@
 }
 .desk .dk-sv .app-input-bar.is-compact .ci-send-col { order: 2; flex: 0 0 auto; flex-direction: row; gap: 6px; }
 .desk .dk-sv .app-input-bar.is-compact .ci-send-col .ci-attach,
+.desk .dk-sv .app-input-bar.is-compact .ci-send-col .ci-mic,
 .desk .dk-sv .app-input-bar.is-compact .ci-send-col .aside,
 .desk .dk-sv .app-input-bar.is-compact .ci-send-col .send {
   flex: 0 0 auto;
@@ -1622,6 +1623,7 @@
 .desk .dk-sv .app-input-bar.is-compact .aside-label { display: none; }
 .desk .dk-sv .app-input-bar.is-compact .send-icon { display: block; }
 .desk .dk-sv .app-input-bar.is-compact .ci-attach svg,
+.desk .dk-sv .app-input-bar.is-compact .ci-mic svg,
 .desk .dk-sv .app-input-bar.is-compact .aside svg,
 .desk .dk-sv .app-input-bar.is-compact .send-icon { width: 15px; height: 15px; }
 .desk .dk-sv .app-input-bar.is-compact .ci-drop-card { padding: 14px 16px; font-size: 11px; }

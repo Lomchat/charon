@@ -107,6 +107,8 @@ import {
   settleSentUploads, useAttachmentUploads,
 } from './attachmentUploads';
 import AttachmentChips from './AttachmentChips';
+import DictationButton from './DictationButton';
+import { useDictation } from './useDictation';
 import { IconPaperclip, IconSend, IconUpload } from './icons';
 import { chatBubbleAbove } from './chatScroll';
 import { shouldShowChatRole, transcriptViewFor } from './chatVisibility';
@@ -2671,6 +2673,30 @@ const ChatInputBar = memo(function ChatInputBar({
     });
   }, [mention, setInput]);
 
+  // Dictation (§14.146): each guess replaces the previous one in the text, the
+  // caret set in the same go (as in insertWhileTyping).
+  const dictation = useDictation({
+    read: () => ({ text: inputRef.current, caret: Math.min(caretRef.current ?? inputRef.current.length, inputRef.current.length) }),
+    write: (text, caret) => {
+      disarmSend(sessionId);
+      inputRef.current = text;
+      caretRef.current = caret;
+      setSlash(null);
+      setMention(null);
+      flushSync(() => setInput(text));
+      const ta = taRef.current;
+      if (!ta) return;
+      if (document.activeElement === ta) ta.setSelectionRange(caret, caret);
+      if (caret === text.length) ta.scrollTop = ta.scrollHeight;
+    },
+  });
+  const cancelDictation = dictation.cancel;
+  const toggleDictation = () => {
+    // Touch: focusing would open the keyboard over the conversation.
+    if (!dictation.on && !window.matchMedia?.('(pointer: coarse)').matches) taRef.current?.focus();
+    dictation.toggle();
+  };
+
   // Drain "insert this path" (Files tab) and "quote this" (chat selection).
   useEffect(() => {
     if (!insertRequest) return;
@@ -2857,6 +2883,7 @@ const ChatInputBar = memo(function ChatInputBar({
   const send = useCallback((now = false) => {
     const content = input.trim();
     if (uploadFailed || (!content && !travelling)) return;
+    cancelDictation();
     if (!travelling) { void dispatch(now, permissionId !== null); return; }
     setSlash(null);
     setMention(null);
@@ -2869,7 +2896,7 @@ const ChatInputBar = memo(function ChatInputBar({
         return { text, codexInputs: skills.length ? [{ type: 'text', text }, ...skills] : undefined };
       },
     });
-  }, [sessionId, input, travelling, uploadFailed, dispatch, permissionId, slashItems]);
+  }, [sessionId, input, travelling, uploadFailed, dispatch, permissionId, slashItems, cancelDictation]);
   const dispatchRef = useLatest(dispatch);
   useEffect(() => registerComposer(sessionId, (d) => { void dispatchRef.current(d.now, d.declines); }),
     [sessionId, dispatchRef]);
@@ -2877,13 +2904,14 @@ const ChatInputBar = memo(function ChatInputBar({
   const aside = useCallback(async () => {
     const question = input.trim();
     if (!question || !onAside || travelling) return;
+    cancelDictation();
     setInput('');
     inputRef.current = '';
     caretRef.current = 0;
     settleSentUploads(sessionId);
     try { await onAside(question); }
     catch { setInput(question); inputRef.current = question; }
-  }, [sessionId, input, travelling, onAside, setInput]);
+  }, [sessionId, input, travelling, onAside, setInput, cancelDictation]);
 
   return (
     <footer
@@ -3008,6 +3036,7 @@ const ChatInputBar = memo(function ChatInputBar({
           : ghost ?? undefined}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
+          if (dictation.on && e.key === 'Escape') { e.preventDefault(); toggleDictation(); return; }
           if (armed && e.key === 'Escape') { e.preventDefault(); disarmSend(sessionId); return; }
           // The grey suggestion: Tab writes it out, Escape drops it.
           if (ghost && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -3098,6 +3127,7 @@ const ChatInputBar = memo(function ChatInputBar({
         >
           <IconPaperclip /><span className="attach-label">attach</span>
         </button>
+        <DictationButton dictation={dictation} onToggle={toggleDictation} />
         {onAside && (
           <button type="button" className="aside" onClick={() => void aside()} disabled={!input.trim() || travelling}
             aria-label="ask aside"

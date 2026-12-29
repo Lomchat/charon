@@ -8,6 +8,7 @@ import { getEnvAesKey } from '@/lib/server/masterKey';
 import { parseSettingSources } from '@/lib/settingSources';
 import { DEFAULT_THEME_ID } from '@/app/themes';
 import { DEFAULT_DENSITY } from '@/app/density';
+import { DEFAULT_DICTATION_LANG } from '@/app/dictation';
 import { PROVIDERS, type SessionProvider } from '@/lib/sessionCapabilities';
 
 // ── At-rest encryption of secret settings (P0.7) ────────────────────────────
@@ -115,6 +116,8 @@ const DEFAULTS = {
   'user.timezone': '',
   // How file icons are drawn hub-wide: 'colored' | 'mono' | 'classic'.
   'app.file_icons': 'colored',
+  // The language the composer's microphone listens in (app/dictation.ts).
+  'app.dictation_lang': DEFAULT_DICTATION_LANG,
   // The in-app notification sounds, ids from lib/notificationSounds.ts.
   'notifications.sound_finished': DEFAULT_NOTIFICATION_SOUNDS.finished,
   'notifications.sound_error': DEFAULT_NOTIFICATION_SOUNDS.error,

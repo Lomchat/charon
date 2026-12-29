@@ -25,6 +25,8 @@ export const SETTINGS_WRITE_ALLOWLIST = [
   'app.density',
   // Hub-wide file icon style (app/fileIconStyle.ts), validated below.
   'app.file_icons',
+  // What the composer's microphone listens in (app/dictation.ts), validated below.
+  'app.dictation_lang',
   // Auto-sleep after N hours idle (lib/autoSleep.ts), validated below.
   'sessions.auto_sleep_hours',
   'sessions.sub_sleep_hours',

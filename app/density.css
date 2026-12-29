@@ -73,6 +73,7 @@ html[data-density='small'] .app-input-bar textarea { font-size: 13px; padding: 8
 html[data-density='small'] .app-input-bar .ci-send-col { gap: 4px; }
 html[data-density='small'] .app-input-bar:not(.is-collapsed) .ci-grip { height: 8px; }
 html[data-density='small'] .app-input-bar .ci-attach,
+html[data-density='small'] .app-input-bar .ci-mic,
 html[data-density='small'] .app-input-bar .send { min-height: 34px; }
 
 html[data-density='small'] .tp-tabs button { padding: 7px 8px; }
@@ -103,6 +104,7 @@ html[data-density='small'] .files-list .f-actions { margin-top: 5px; }
   /* One line at rest, like app.css's phone box (padding here is 8px). */
   html[data-density='small'] .app-input-bar textarea { font-size: 16px; min-height: calc(1.4em + 18px); }
   html[data-density='small'] .app-input-bar .ci-attach,
+  html[data-density='small'] .app-input-bar .ci-mic,
   html[data-density='small'] .app-input-bar .send { min-height: 40px; }
 }
 /* Desktop only: on a phone the runtime panel is the compact toolbar of the
