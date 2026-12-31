@@ -88,6 +88,10 @@ export class UsageLedger {
   private prices = new Map<number, Array<{ since: number; price: ModelPrice }>>();
   private priceRev = '';
   private names = new Map<number, string>();
+  /** Per ledger session, the logins it ran on, oldest first (usage_session_accounts). */
+  private ranOn = new Map<number, Array<{ since: number; owner: number | null }>>();
+  private ranOnRev = new Set<string>();
+  private lastTs = new Map<number, number>();
 
   constructor(private db: Database.Database) {}
 
@@ -95,6 +99,7 @@ export class UsageLedger {
   rev(accounts: DatasetAccount[], now: number): string {
     const one = (sql: string) => Object.values(this.db.prepare(sql).get() as object).join(',');
     return [one('SELECT max(seq) FROM usage_requests'), one('SELECT count(*), max(ts) FROM usage_gauges'), one('SELECT count(*) FROM usage_resets'),
+      one('SELECT count(*), max(since) FROM usage_session_accounts'),
       one('SELECT count(*), max(since) FROM usage_prices'),
       one(`SELECT count(*), sum(archived), sum(length(coalesce(name, ''))), count(parent_session_id), count(native_session_id), sum(hidden) FROM agent_sessions`),
       accounts.map((a) => `${a.id}${a.number}${a.name}`).join(), Math.floor(now / FINE_MS)].join('|');
@@ -102,7 +107,7 @@ export class UsageLedger {
 
   private reset(): void {
     this.lastSeq = 0; this.n = 0;
-    this.whos = []; this.whoAt.clear();
+    this.whos = []; this.whoAt.clear(); this.lastTs.clear();
     this.byOwner.clear(); this.hours.clear(); this.fine.clear(); this.slices.clear(); this.activity.clear();
   }
 
@@ -120,6 +125,28 @@ export class UsageLedger {
       list.push({ since: r.since, price: JSON.parse(r.price) as ModelPrice });
       this.prices.set(r.id, list);
     }
+  }
+
+  private loadSessionAccounts(): void {
+    const rows = this.db.prepare(`SELECT u.id AS session, a.since, a.owner FROM usage_session_accounts a JOIN usage_sessions u ON u.charon_id = a.charon_id ORDER BY a.since`)
+      .all() as Array<{ session: number; since: number; owner: number | null }>;
+    this.ranOn.clear();
+    let late = false;
+    for (const { session, since, owner } of rows) {
+      const list = this.ranOn.get(session);
+      if (list) list.push({ since, owner }); else this.ranOn.set(session, [{ since, owner }]);
+      const key = `${session}|${since}|${owner}`;
+      if (this.ranOnRev.has(key)) continue;
+      this.ranOnRev.add(key);
+      late ||= (this.lastTs.get(session) ?? 0) >= since;
+    }
+    // Learnt after its requests were counted under another login: start over.
+    if (late) this.reset();
+  }
+  /** Whose limit a request ate: the account Charon ran the session on, else
+   *  the login its transcript names. 0 = none. */
+  private ownerOf(r: LedgerRow): number {
+    return this.ranOn.get(r.session)?.findLast((x) => x.since <= r.ts)?.owner ?? r.owner ?? 0;
   }
 
   private costOf(r: LedgerRow): RequestCost {
@@ -153,13 +180,15 @@ export class UsageLedger {
   /** Reads what the ledger gained. */
   private load(fineFrom: number): void {
     this.loadPrices();
+    this.loadSessionAccounts();
     let who = -1; let opener = -1; let last: Who | undefined;
     const page = this.db.prepare(`SELECT ${COLUMNS} FROM usage_requests WHERE seq > ? ORDER BY seq LIMIT ${PAGE}`);
     for (let rows = page.all(this.lastSeq) as LedgerRow[]; rows.length; rows = page.all(this.lastSeq) as LedgerRow[]) for (const r of rows) {
       const c = this.costOf(r);
       const i = this.n++;
       this.lastSeq = r.seq;
-      const owner = r.owner ?? 0;
+      const owner = this.ownerOf(r);
+      if (r.ts > (this.lastTs.get(r.session) ?? 0)) this.lastTs.set(r.session, r.ts);
       // A transcript's requests follow one another: mostly the same as the last.
       if (!last || last.session !== r.session || last.model !== r.model || last.owner !== owner || last.sub !== r.sub) {
         who = this.whoIs(r.session, r.model, owner, r.sub);
@@ -342,9 +371,10 @@ export class UsageLedger {
     const fine = new Map(this.fine);
     for (const m of moved) {
       for (const raw of db.prepare(`SELECT ${COLUMNS} FROM usage_requests WHERE ts >= ? AND ts < ?`).all(m.from, m.until) as LedgerRow[]) {
-        if (raw.seq > this.lastSeq || foreign(raw.owner ?? 0, raw.session) || account(raw.owner ?? 0, raw.session, raw.model) !== m.account) continue;
+        const owner = this.ownerOf(raw);
+        if (raw.seq > this.lastSeq || foreign(owner, raw.session) || account(owner, raw.session, raw.model) !== m.account) continue;
         const tail = UsageLedger.tail(raw, this.costOf(raw));
-        const w = this.whoIs(raw.session, raw.model, raw.owner ?? 0, raw.sub);
+        const w = this.whoIs(raw.session, raw.model, owner, raw.sub);
         const h = Math.floor(raw.ts / HOUR_MS);
         shift(hours, keyOf(h, w), keyOf(h - 1, w), tail);
         const f = Math.floor(raw.ts / FINE_MS);

@@ -130,6 +130,34 @@ describe('the ledger', () => {
     expect(d.accounts[d.hours[0]![3]]!.id).toBe('A'); // the only login: unnamed requests are its own
   });
 
+  it("counts a session on the account it runs on, not on the one that created its transcript", async () => {
+    const account = sql.prepare(`INSERT INTO provider_accounts (id, provider, name, account_key, credentials) VALUES (?, 'claude', '', ?, '')`);
+    account.run('aaaaaaaaaaaaaaaa', 'login-a'); account.run('bbbbbbbbbbbbbbbb', 'login-b');
+    sql.prepare("INSERT INTO agent_sessions (id, native_session_id, vps_id, cwd, name, status, kind) VALUES ('s9', 'n9', 'v', '/srv/app', 'Moved', 'active', 'claude')").run();
+    const both = [...accounts, { id: 'B', provider: 'claude' as const, number: 2, name: 'Claude 2', tag: 'login-b' }];
+    const row = (key: number, at: number) => [key, 0, 0, 0, at, 0, 0, 1, 1, 0, 0, 0, 0];
+    const ledger = new dataset.UsageLedger(sql);
+    const counted = () => { const d = ledger.build(both, ts + 60_000); return d.hours.flatMap((r) => (d.sessions[r[1]]!.name === 'Moved' ? [[d.accounts[r[3]]!.id, r[9]]] : [])).sort(); };
+    store.noteSessionAccount('s9', { accountProfile: 'aaaaaaaaaaaaaaaa' }, ts);
+    await store.ingestScan(answer({ sessions: [['claude', 'n9', '/srv/app', '']], rows: [row(90, ts + 10), row(91, ts + 30)] }));
+    store.syncUsageSessions();
+    expect(counted()).toEqual([['A', 2]]);
+    // The switch is learnt after a request it covers was already counted.
+    store.noteSessionAccount('s9', { accountProfile: 'bbbbbbbbbbbbbbbb' }, ts + 20);
+    expect(counted()).toEqual([['A', 1], ['B', 1]]);
+    sql.prepare("DELETE FROM usage_requests WHERE key IN (90, 91)").run();
+    sql.prepare("DELETE FROM agent_sessions WHERE id = 's9'").run();
+    sql.prepare("DELETE FROM provider_accounts").run();
+  });
+
+  it("records the turns of every provider no transcript scan reads", () => {
+    const n = () => (sql.prepare("SELECT count(*) n FROM usage_requests WHERE session IN (SELECT id FROM usage_sessions WHERE native_id LIKE 'charon:%')").get() as { n: number }).n;
+    for (const [i, kind] of ['grok', 'antigravity'].entries()) store.recordHubTurn({ id: `h${i}`, kind, model: null, cwd: '/srv/app' }, 900 + i, ts, { inputTokens: 5, outputTokens: 5, cacheReadTokens: 50 });
+    expect(n()).toBe(2);
+    expect(sql.prepare("SELECT DISTINCT input FROM usage_requests WHERE cache_read = 50").all()).toEqual([{ input: 5 }]);
+    sql.prepare("DELETE FROM usage_requests WHERE cache_read = 50").run();
+  });
+
   it("leaves out a login this hub does not hold: someone else's use of a shared machine", async () => {
     await store.ingestScan(answer({ sessions: [['claude', 'theirs', '/srv/secret', 'Not yours']], owners: ['login-b'], rows: [[3, 0, 0, 0, ts + 9, 0, 0, 1, 1, 0, 0, 0, 0]] }));
     const d = build();

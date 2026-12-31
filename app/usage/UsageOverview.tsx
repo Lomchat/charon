@@ -7,7 +7,7 @@ import {
   previousTotals, resetKind, resetMoments, seriesOf, startOf, stripBars, stripExtent, stripFits, stripLabels, ticks, time, tokens, totalsOf, tzOffset, weekday, weekdayTime, windowLabel, windowsOf,
   type Dim, type Extent, type Filters, type Metric, type resolveRange, type Series,
 } from './usageModel';
-import { AccountMark, nameOf, RESET_TEXT, Seg, seriesColor, useBox } from './usageParts';
+import { AccountMark, nameOf, RESET_TEXT, Seg, seriesColor, SliceTip, useBox } from './usageParts';
 import { hideTip, showTip, TipHead, TipRow } from './UsageTip';
 import UsageRank from './UsageRank';
 
@@ -548,12 +548,7 @@ export default function UsageOverview({ d, range, filters, metric, by, chips, sh
           setLit(key);
           const s = key == null ? undefined : series.slices.find((x) => x.key === key);
           if (!s) { hideTip(); return; }
-          showTip(<>
-            <TipHead label={nameOf(d, by, s.key)} />
-            <TipRow label="Output" value={tokens(s.tokens[1])} /><TipRow label="Cache read" value={tokens(s.tokens[2])} />
-            <TipRow label="Cache write" value={tokens(s.tokens[3])} /><TipRow label="Input" value={tokens(s.tokens[0])} />
-            <TipRow label="Requests" value={count(s.requests)} />{by !== 'session' && <TipRow label="Sessions" value={count(s.sessions)} />}
-          </>, e);
+          showTip(<SliceTip d={d} by={by} s={s} />, e);
         }} />
     </section>
   </>;

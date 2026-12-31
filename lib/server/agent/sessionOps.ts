@@ -58,7 +58,7 @@ import { pickVpsRuntimeFields } from '@/lib/vpsRuntimeFields';
 import { normalizeResetAtMs, resolveResetAtMs } from '@/lib/rateLimitReset';
 import { purgeSessionBlobs } from '@/lib/server/hub/attachments';
 import { deleteSessionDetached } from '@/lib/server/hub/messagePurge';
-import { recordHubTurn, rememberUsageSession } from '@/lib/server/usage/store';
+import { noteSessionAccount, recordHubTurn, rememberUsageSession } from '@/lib/server/usage/store';
 import { noteSessionRuntime } from '@/lib/server/hub/sessionRuntimes';
 import { dropTabsForRef } from '@/lib/server/hub/tabs';
 import {
@@ -6745,6 +6745,7 @@ export async function startNewSession(opts: {
   // ring buffer on the agent side and are replayed at subscribe time (replay=300).
   try {
     const client = getAgentClientForVpsId(opts.vpsId);
+    noteSessionAccount(sessionId, providerConfig);
     await client.call('start_session', {
       session_id: sessionId,
       // 'kind' selects the backend agent-side (agent >= 0.15.0). Older agents
@@ -6866,6 +6867,7 @@ export async function resumeSession(sessionId: string, opts: { fork?: boolean } 
     // event can reach us first (a later `active` overtaking a noop resume's
     // `starting`). Then the event is the newer truth (§14.117).
     const epochBefore = stream.statusEpoch;
+    noteSessionAccount(sessionId, row.providerConfig);
     try {
       // Reassert the stable handle on every resume. Claude's native --name is
       // start-time only; Charon's common bus changes immediately.

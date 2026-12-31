@@ -921,6 +921,15 @@ export const usageGauges = sqliteTable('usage_gauges', {
   resetsAt: integer('resets_at').notNull(), // s
 }, (t) => [primaryKey({ columns: [t.owner, t.win, t.ts] })]);
 
+/** The login each Charon session runs on, one row per change: a transcript only
+ *  ever names the login that created it, whatever account answers since. */
+export const usageSessionAccounts = sqliteTable('usage_session_accounts', {
+  charonId: text('charon_id').notNull(),
+  since: integer('since').notNull(), // ms
+  /** `usage_names` id; null = not known here, the transcript's word stands. */
+  owner: integer('owner'),
+}, (t) => [primaryKey({ columns: [t.charonId, t.since] })]);
+
 /** Limit resets the user spent from Charon. */
 export const usageResets = sqliteTable('usage_resets', {
   owner: integer('owner').notNull(),
