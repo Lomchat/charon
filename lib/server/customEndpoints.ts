@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { db, customEndpoints } from '@/lib/db';
 import { encrypt, decrypt } from './crypto';
 import { getEnvAesKey } from './masterKey';
+import { sameEndpointAddress } from '@/lib/opencodeModels';
 import { normalizeEndpointUrl, normalizeEndpointUsageUrl, type CustomEndpoint, type EndpointInput, type EndpointState } from '@/lib/customEndpoints';
 
 export type StoredEndpoint = CustomEndpoint & { secret?: string };
@@ -59,7 +60,7 @@ export function parseEndpoint(input: unknown, previous?: StoredEndpoint | null):
   if (!['none', 'api-key', 'bearer'].includes(auth)) throw new Error('Invalid authentication type.');
   const model = String(raw.model || '').trim();
   if (!model || model.length > 256 || /[\r\n\x00]/.test(model)) throw new Error('Enter a model ID (up to 256 characters).');
-  const sameAddress = previous?.baseUrl === baseUrl && previous.auth === auth;
+  const sameAddress = !!previous && sameEndpointAddress(previous.baseUrl, baseUrl) && previous.auth === auth;
   const usageUrl = normalizeEndpointUsageUrl(String(raw.usageUrl ?? (sameAddress ? previous?.usageUrl : '') ?? ''));
   // A changed host must never silently inherit the old host's credential.
   let secret = sameAddress ? previous?.secret : undefined;
@@ -69,7 +70,8 @@ export function parseEndpoint(input: unknown, previous?: StoredEndpoint | null):
   }
   if (auth === 'none') secret = undefined;
   if (auth !== 'none' && !secret) throw new Error('Enter a token for this endpoint.');
-  const sameCredential = sameAddress && (auth === 'none' || raw.token === undefined
+  // Another address, even of the same gateway, is tested again.
+  const sameCredential = sameAddress && previous!.baseUrl === baseUrl && (auth === 'none' || raw.token === undefined
     || raw.token === endpointToken(previous!));
   // Test results are populated server-side, never accepted from a form.
   return { name: String(raw.name || new URL(baseUrl).host).trim().slice(0, 100), baseUrl, auth, model, secret, usageUrl,

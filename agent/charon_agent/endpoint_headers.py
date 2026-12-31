@@ -1,17 +1,13 @@
 """Provider transport headers, without forwarding ambient account credentials."""
-from urllib.parse import urlsplit
-
 from . import __version__
+from .endpoint_parameters import is_opencode_go
 
 
 def endpoint_headers(endpoint: dict, path: str, session_id: str) -> dict:
     headers = {"Content-Type": "application/json", "User-Agent": f"Charon/{__version__}"}
     token = str(endpoint.get("token") or "")
     auth = endpoint.get("auth", "none")
-    address = urlsplit(endpoint.get("baseUrl") or "")
-    opencode = (address.scheme == "https" and address.hostname == "opencode.ai"
-                and address.path.rstrip("/") == "/zen/go")
-    if opencode:
+    if is_opencode_go(endpoint):
         headers["x-opencode-session"] = session_id
         # Go uses the same credential for both APIs, but different auth headers.
         if auth != "none":

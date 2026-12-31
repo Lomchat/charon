@@ -239,6 +239,8 @@ export const api = {
   startEndpointBatch: (body: EndpointBatchBody) => send<EndpointBatchResponse>('POST', '/api/custom-endpoints/test-all', body),
   cancelEndpointBatch: (id: string) => send<EndpointBatchResponse>('DELETE', '/api/custom-endpoints/test-all', { id }),
   getSessionEndpoint: (id: string) => send<EndpointState>('GET', `/api/sessions/${encodeURIComponent(id)}/endpoint`),
+  getSessionEndpointUsage: (id: string, force = false) =>
+    send<{ usage: AccountUsage | null }>('GET', `/api/sessions/${encodeURIComponent(id)}/endpoint/usage${force ? '?force=1' : ''}`),
   setSessionEndpoint: (id: string, body: SessionEndpointBody) => send<EndpointState>('POST', `/api/sessions/${encodeURIComponent(id)}/endpoint`, body, { timeoutMs: 90_000 }),
 
   // ── VPS ────────────────────────────────────────────────────────────────────

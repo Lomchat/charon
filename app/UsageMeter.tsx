@@ -225,11 +225,12 @@ function UsageBars({ usage }: { usage: AccountUsage }) {
     l.kind === 'session' || l.group === 'session' ? '5-hour session'
     : l.kind === 'weekly_all' ? 'Weekly (all)'
     : l.kind === 'weekly_scoped' ? 'Weekly'
+    : l.kind === 'monthly' ? 'Monthly'
     : l.kind || 'Limit';
   return <>
     {limits.map((l, i) => (
       <Bar key={i} label={kindLabel(l)} sub={l.scopeModel} pct={l.percent} severity={l.severity} reset={l.resetsAt}
-           pace={paceFraction(l.resetsAt, windowMsOf(l.kind, l.group), now)} />
+           pace={paceFraction(l.resetsAt, windowMsOf(l.kind, l.group, l.resetsAt), now)} />
     ))}
     {usage.extraUsage?.isEnabled ? (
       <Bar label="Extra usage" pct={usage.extraUsage.utilization ?? null} severity="normal" />
@@ -243,12 +244,13 @@ function SwitchGauges({ usage }: { usage: AccountUsage | null }) {
   return <div className="um-bars"><UsageBars usage={usage} /></div>;
 }
 
-export function UsagePopover({ usage, vpsName, onRefresh, provider, accountLabel, switchTarget, onClose }: {
+export function UsagePopover({ usage, vpsName, onRefresh, provider, accountLabel, switchTarget, onClose, children }: {
   usage: AccountUsage | null; vpsName?: string | null; onRefresh?: () => void;
   provider: AgentKind; accountLabel: string | null;
   /** A SESSION's gauges: also offer its provider's other accounts (§14.115). */
   switchTarget?: AccountSwitchTarget | null;
   onClose?: () => void;
+  children?: ReactNode;
 }) {
   const label = accountLabel;
   return (
@@ -260,12 +262,15 @@ export function UsagePopover({ usage, vpsName, onRefresh, provider, accountLabel
       </>}
       {switchTarget ? <UsageAccountSwitch target={switchTarget} provider={provider}
         renderGauges={(u) => <SwitchGauges usage={u} />} onDone={() => onClose?.()} /> : null}
+      {children}
     </div>
   );
 }
 
-export default function UsageMeter({ usage, vpsName, runtime = false, onRefresh, kind, accountLabel, switchTarget }: {
+export default function UsageMeter({ usage, vpsName, runtime = false, onRefresh, kind, accountLabel, switchTarget, children }: {
   usage: AccountUsage | null;
+  /** More blocks at the foot of the popover. */
+  children?: ReactNode;
   /** A session's meter: its popover offers the other accounts. */
   switchTarget?: AccountSwitchTarget | null;
   vpsName?: string | null;
@@ -319,7 +324,7 @@ export default function UsageMeter({ usage, vpsName, runtime = false, onRefresh,
 
   // The runtime panel keeps its third cell even before a first reading.
   if (!usage && !runtime) return null;
-  // The two headline windows; every gauge is on the hover and in the popover.
+  // The headline windows; every gauge is on the hover and in the popover.
   const cells = usageCells(usage, { scoped: false });
   const detail = [accountLabel ? `Account usage — ${accountLabel}` : 'Account usage', ...usageDetailLines(usage)].join('\n');
   // Worst severity across all limits → chip accent.
@@ -352,7 +357,7 @@ export default function UsageMeter({ usage, vpsName, runtime = false, onRefresh,
         ))}
       </button>)}
       {open ? <UsagePopover usage={usage} vpsName={vpsName} onRefresh={onRefresh} provider={provider} accountLabel={accountLabel}
-        switchTarget={switchTarget} onClose={() => setOpen(false)} /> : null}
+        switchTarget={switchTarget} onClose={() => setOpen(false)}>{children}</UsagePopover> : null}
     </div>
   );
 }

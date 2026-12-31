@@ -6,7 +6,8 @@ import SessionAccountChoice from './SessionAccountChoice';
 import type { AccountSwitchTarget } from './UsageAccountSwitch';
 import dynamic from '@/app/dynamic';
 import { useSessionEndpoint } from './useSessionEndpoint';
-import { endpointParameters, supportsCustomEndpoint, type EndpointState } from '@/lib/customEndpoints';
+import { useEndpointUsageFeed } from './useEndpointUsageFeed';
+import { endpointParameters, supportsCustomEndpoint, type CustomEndpoint, type EndpointState } from '@/lib/customEndpoints';
 import EndpointModelPicker from './EndpointModelPicker';
 import EndpointEffortPicker, { EndpointEffortSummary } from './EndpointEffortPicker';
 import { isOpenCodeGo } from '@/lib/opencodeModels';
@@ -53,7 +54,7 @@ import { SpeedRow, SwitchRow, fastModeBlocker, fastModeOffered } from './EffortS
 import { CLAUDE_FAST_BILLING, CLAUDE_FAST_HINT, CLAUDE_FAST_PRICE, CLAUDE_FAST_SPEED } from '@/lib/speedCosts';
 import { tipAttrs } from './tooltipText';
 import UsageMeter, { UsageRings } from './UsageMeter';
-import SessionTokenMeter from './SessionTokenMeter';
+import SessionTokenMeter, { SessionTokenTile } from './SessionTokenMeter';
 import type { SessionTokenUsage } from '@/lib/sessionTokenUsage';
 import type { ModelSubstitution } from '@/lib/modelSubstitution';
 import QuestionCard from './QuestionCard';
@@ -90,7 +91,7 @@ import {
 } from './sessionCache';
 import { setDraft, useInputDraft } from './inputDraftStore';
 import { useLatest, useStableCallback, useStableOptionalCallback, useStableValue, shallowEqualRows } from './useStable';
-import { useUsage } from './usageStore';
+import { useEndpointUsage, useUsage } from './usageStore';
 import { COMPOSER_MAX_VIEWPORT_SHARE, DEFAULT_COMPOSER_SIZE, revealComposer, useComposerMaxLines, useComposerSize, type ComposerSize } from './composerSize';
 import { formatQuote, insertQuoteBlock } from './chatQuote';
 import QuoteSelectionButton from './QuoteSelectionButton';
@@ -402,6 +403,7 @@ export default function SessionView({
     respondPermission, respondQuestion, respondExitPlan,
     clearPrefillInput, loadMoreHistory, trimHistory, setHistoryHold, clearError,
   } = stream;
+  const refreshEndpointUsage = useEndpointUsageFeed(sessionId, endpoint.active?.baseUrl, status === 'thinking');
 
   // ── Missing gate payload (S3 defense) ─────────────────────────────────────
   // The session summary (the cross-session store's row) lists a BLOCKING gate
@@ -1554,8 +1556,8 @@ export default function SessionView({
               </span>
             )}
             {/* The phone's account usage (CSS-gated ≤820px, where the runtime
-                panel drops its usage cell). A custom endpoint bills per token
-                instead, and the runtime panel already shows those. */}
+                panel drops its usage cell). A custom endpoint keeps that cell:
+                its own limits, or its tokens. */}
             {!endpoint.active && <LiveUsageRings vpsId={vpsId} profile={usageProfile} vpsName={selectedVps?.name}
               onRefresh={onUsageRefresh} kind={sessionKind} accountLabel={usageAccountLabel} switchTarget={accountSwitch} />}
           </div>
@@ -1568,11 +1570,11 @@ export default function SessionView({
               effort={effort} showEffort={hasEffortAxis(sessionKind) && !endpoint.active}
               context={endpoint.active && !endpoint.active.checks?.[sessionKind as 'claude' | 'codex']?.contextWindow ? null : sessionContext}
               showContext={supportsSessionCapability(sessionKind, 'contextUsage')}
-              cache={promptCache} vpsId={vpsId} accountProfile={usageProfile} showUsage={!endpoint.active}
+              cache={promptCache} vpsId={vpsId} accountProfile={usageProfile} endpointSessionId={endpoint.active ? sessionId : null}
               open={summaryOpen} onToggle={() => setSummaryOpen((v) => !v)} />
           )}
           <SessionRuntimePanel
-            tokenUsage={tokenUsage} vpsName={selectedVps?.name} onUsageRefresh={onUsageRefresh}
+            tokenUsage={tokenUsage} vpsName={selectedVps?.name} onUsageRefresh={onUsageRefresh} onEndpointUsageRefresh={refreshEndpointUsage}
             usageAccountLabel={usageAccountLabel} accountSwitch={accountSwitch}
             kind={sessionKind} accountProfile={usageProfile} profileNumber={profileNumber} vpsId={vpsId} sessionId={sessionId} endpoint={endpoint} onEndpointChanged={refreshEndpoint}
             model={model} fallbackModel={fallbackModel} effort={effort}
@@ -3333,12 +3335,24 @@ function LiveUsageRings({ vpsId, profile, kind, ...rest }: {
   return <UsageRings usage={usage} kind={kind} {...rest} />;
 }
 
+/** A custom endpoint's cell: its limits when it publishes them (OpenCode Go),
+ *  the session's tokens in their popover; otherwise the tokens alone. */
+function EndpointUsageCell({ sessionId, endpoint, kind, tokens, onRefresh }: {
+  sessionId: string; endpoint: CustomEndpoint; kind: AgentKind; tokens: SessionTokenUsage | null; onRefresh: () => void;
+}) {
+  const usage = useEndpointUsage(sessionId);
+  if (!usage?.ok) return <SessionTokenMeter usage={tokens} usageUrl={endpoint.usageUrl} />;
+  return <UsageMeter usage={usage} runtime onRefresh={onRefresh} kind={kind} accountLabel={endpoint.name}>
+    <SessionTokenTile usage={tokens} usageUrl={endpoint.usageUrl} />
+  </UsageMeter>;
+}
+
 /** Codex's Persistent reasoning, in its tooltip. */
 const CODEX_PERSISTENT_HINT = 'Keeps working until the task is done, with a clock and a time budget';
 
 /** Direct choices use the same provider catalogs as the creation/settings forms. */
 function SessionRuntimePanel({
-  tokenUsage, vpsName, onUsageRefresh, usageAccountLabel, kind, accountProfile = "default", profileNumber, vpsId, model, fallbackModel, effort,
+  tokenUsage, vpsName, onUsageRefresh, onEndpointUsageRefresh, usageAccountLabel, kind, accountProfile = "default", profileNumber, vpsId, model, fallbackModel, effort,
   ultracode = false, onSetUltracode, fastMode = false, fastModeVerdict = null, onSetFastMode,
   serviceTier = null, speedNextTurn = false, onSetServiceTier, persistent = false, onSetPersistent,
   modelPendingApply, effortPendingApply, effectiveModel, substitution,
@@ -3375,6 +3389,7 @@ function SessionRuntimePanel({
    *  renders NOTHING then, so the panel keeps its three-cell height. */
   context?: React.ReactNode;
   tokenUsage: SessionTokenUsage | null;
+  onEndpointUsageRefresh: () => void;
   vpsName?: string | null;
   onUsageRefresh?: () => void;
   usageAccountLabel: string | null;
@@ -3627,7 +3642,7 @@ function SessionRuntimePanel({
           }}>↻ Apply pending changes</button>}
         </div>}
       </div>
-      {endpoint.active ? <SessionTokenMeter usage={tokenUsage} usageUrl={endpoint.active.usageUrl} /> : <UsageMeter usage={usage} vpsName={vpsName} runtime onRefresh={onUsageRefresh} kind={kind} accountLabel={usageAccountLabel} switchTarget={accountSwitch} />}
+      {endpoint.active ? <EndpointUsageCell sessionId={sessionId} endpoint={endpoint.active} kind={kind} tokens={tokenUsage} onRefresh={onEndpointUsageRefresh} /> : <UsageMeter usage={usage} vpsName={vpsName} runtime onRefresh={onUsageRefresh} kind={kind} accountLabel={usageAccountLabel} switchTarget={accountSwitch} />}
       {context}
       {endpointOpen && supportsCustomEndpoint(kind) && <CustomEndpointModal sessionId={sessionId} engine={kind} vpsId={vpsId} initial={endpoint.active} onClose={() => setEndpointOpen(false)} onApplied={onEndpointChanged} />}
     </div>

@@ -101,6 +101,40 @@ describe('custom endpoint isolation', () => {
     expect(store.parseEndpoint({ ...input, token: undefined }, previous).secret).toBe(previous.secret);
     expect(() => store.parseEndpoint({ ...input, token: undefined, baseUrl: 'https://another.example' }, previous)).toThrow('token');
     expect(store.parseEndpoint({ ...input, auth: 'none' }, previous).secret).toBeUndefined();
+    // OpenCode Go moved: its two addresses share the key, no other path does.
+    const go = { ...store.parseEndpoint({ ...input, baseUrl: 'https://opencode.ai/zen/go/v1' }), checks: { codex: { ok: true } as any } };
+    const moved = store.parseEndpoint({ ...input, token: undefined, baseUrl: 'https://opencode.ai/inference/go/v1/responses' }, go);
+    expect(moved).toMatchObject({ baseUrl: 'https://opencode.ai/inference/go', secret: go.secret });
+    expect(moved.checks).toBeUndefined();
+    expect(() => store.parseEndpoint({ ...input, token: undefined, baseUrl: 'https://opencode.ai/zen' }, go)).toThrow('token');
+  });
+  it('reads OpenCode Go limits with its key only, and keeps them through an outage', async () => {
+    const { openCodeGoUsage } = await import('@/lib/server/opencodeUsage');
+    const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+    const body = { usage: {
+      rolling: { status: 'ok', percent: 0, resetsAt: at(5 * 3_600_000) },
+      weekly: { status: 'rate-limited', percent: 100, resetsAt: at(86_400_000) },
+      monthly: { status: 'ok', percent: 50, resetsAt: at(10 * 86_400_000) },
+    } };
+    const answers = [new Response(JSON.stringify(body)), new Response('', { status: 503 }), new Response('{}', { status: 403 })];
+    const fetched = vi.fn(async (_url: string, _init: RequestInit) => answers.shift()!);
+    vi.stubGlobal('fetch', fetched);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      expect(await openCodeGoUsage(store.parseEndpoint(input))).toBeNull();
+      expect(fetched).not.toHaveBeenCalled();
+      const go = store.parseEndpoint({ ...input, auth: 'api-key', baseUrl: 'https://opencode.ai/zen/go' });
+      const first = await openCodeGoUsage(go);
+      expect(fetched.mock.calls[0]).toMatchObject(['https://opencode.ai/inference/go/v1/usage', { redirect: 'error', headers: { Authorization: `Bearer ${input.token}` } }]);
+      expect(first).toMatchObject({ ok: true, fiveHour: { utilization: 0, resetsAt: null }, sevenDay: { utilization: 100 } });
+      expect(first!.limits!.map((l) => [l.kind, l.percent, l.severity])).toEqual([['session', 0, 'normal'], ['weekly_all', 100, 'critical'], ['monthly', 50, 'normal']]);
+      await openCodeGoUsage(go);
+      expect(fetched).toHaveBeenCalledTimes(1);
+      vi.setSystemTime(Date.now() + 61_000);
+      expect(await openCodeGoUsage(go)).toMatchObject({ ok: true, sevenDay: { utilization: 100 }, degraded: { statusCode: 503 } });
+      vi.setSystemTime(Date.now() + 121_000);
+      expect(await openCodeGoUsage(go)).toMatchObject({ ok: false, statusCode: 403 });
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
   });
   it('does not trust claimed browser capability results', () => {
     const endpoint = store.parseEndpoint({ ...input, checks: { claude: { ok: true, effortLevels: ['max'] } } });

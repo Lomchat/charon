@@ -44,6 +44,7 @@ export function usageKeyOf(vpsId: string | null | undefined, usage: AccountUsage
   const provider = asSessionProvider(usage.provider);
   const profile = usage.accountProfile ?? DEFAULT_ACCOUNT_PROFILE;
   if (usage.scope === 'account') return accountScopedUsageKey(provider, profile);
+  if (usage.scope === 'endpoint') return null; // a session's own: `putEndpointUsage`
   return vpsId ? profileUsageKey(vpsId, provider, profile) : null;
 }
 
@@ -63,6 +64,23 @@ export function putUsage(vpsId: string | null | undefined, usage: AccountUsage):
   const key = usageKeyOf(vpsId, usage);
   if (!key) return;
   const current = snapshot[key];
+  const next = newestAccountUsage(current, usage);
+  if (next === current || (current && sameUsage(current, next))) return;
+  publish({ ...snapshot, [key]: next });
+}
+
+const endpointUsageKey = (sessionId: string): string => `endpoint:${sessionId}`;
+
+/** The limits of a session's custom endpoint; null = it publishes none. */
+export function putEndpointUsage(sessionId: string, usage: AccountUsage | null): void {
+  const key = endpointUsageKey(sessionId);
+  const current = snapshot[key];
+  if (!usage) {
+    if (!current) return;
+    const { [key]: _gone, ...rest } = snapshot;
+    publish(rest);
+    return;
+  }
   const next = newestAccountUsage(current, usage);
   if (next === current || (current && sameUsage(current, next))) return;
   publish({ ...snapshot, [key]: next });
@@ -106,6 +124,15 @@ export function useUsage(
   return useSyncExternalStore(
     subscribeUsage,
     () => (vpsId ? readUsage(snapshot, vpsId, provider, profile) : null),
+    () => null,
+  );
+}
+
+/** The endpoint limits last read for a session (`useEndpointUsageFeed`). */
+export function useEndpointUsage(sessionId: string | null | undefined): AccountUsage | null {
+  return useSyncExternalStore(
+    subscribeUsage,
+    () => (sessionId ? snapshot[endpointUsageKey(sessionId)] ?? null : null),
     () => null,
   );
 }

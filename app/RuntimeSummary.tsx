@@ -6,7 +6,7 @@ import AgentLogo from './AgentLogo';
 import { CacheGaugeMark } from './PromptCacheMarks';
 import { contextUsagePercentage, type SessionContextUsage } from './sessionInsightState';
 import { UsageRingsInline } from './UsageMeter';
-import { useUsage } from './usageStore';
+import { useEndpointUsage, useUsage } from './usageStore';
 
 /** An effort that is a parameter set (`effort=high&fast=false`, §14.103)
  *  reads as its `effort` knob, else its first value: one word on one line. */
@@ -39,7 +39,7 @@ function ContextRing({ pct }: { pct: number | null }) {
  */
 export default function RuntimeSummary({
   kind, profileNumber, modelLabel, endpointName, effort, showEffort, context, showContext, cache,
-  vpsId, accountProfile, showUsage, open, onToggle,
+  vpsId, accountProfile, endpointSessionId, open, onToggle,
 }: {
   kind: AgentKind;
   profileNumber?: number;
@@ -55,12 +55,16 @@ export default function RuntimeSummary({
   cache: CacheReading | null;
   vpsId: string;
   accountProfile: string;
-  /** Account usage applies (no custom endpoint: that one bills per token). */
-  showUsage: boolean;
+  /** On a custom endpoint: the session, whose endpoint's own limits replace the
+   *  account's (nothing when it publishes none). */
+  endpointSessionId: string | null;
   open: boolean;
   onToggle: () => void;
 }) {
-  const usage = useUsage(vpsId, asSessionProvider(kind), accountProfile);
+  const accountUsage = useUsage(vpsId, asSessionProvider(kind), accountProfile);
+  const endpointUsage = useEndpointUsage(endpointSessionId);
+  const usage = endpointSessionId ? endpointUsage : accountUsage;
+  const showUsage = !endpointSessionId || !!endpointUsage?.ok;
   const pct = context?.ok ? contextUsagePercentage(context) : null;
   return (
     <button type="button" className={`runtime-summary${open ? ' is-open' : ''}`} onClick={onToggle}

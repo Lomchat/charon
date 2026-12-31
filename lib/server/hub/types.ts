@@ -244,8 +244,8 @@ export type AccountUsageWindow = {
   resetsAt: string | null;     // ISO 8601, or null when the window is idle
 };
 export type AccountUsageLimit = {
-  kind: string;                // 'session' | 'weekly_all' | 'weekly_scoped' | …
-  group?: string | null;       // 'weekly' | 'session' | …
+  kind: string;                // 'session' | 'weekly_all' | 'weekly_scoped' | 'monthly' | …
+  group?: string | null;       // 'weekly' | 'session' | 'monthly' | …
   percent: number;             // 0–100
   severity: string;            // 'normal' | 'warning' | 'critical' | …
   resetsAt?: string | null;
@@ -257,8 +257,10 @@ export type AccountUsage = {
   accountKey?: string | null;
   /** 'account' = a hub account's reading (§14.115): VPS-independent, ONE
    *  `account_usage` frame per reading (sessionId `accounts`), stored under the
-   *  account, never per VPS. Absent = a legacy per-VPS reading (sessionId = vpsId). */
-  scope?: 'account';
+   *  account, never per VPS. Absent = a legacy per-VPS reading (sessionId = vpsId).
+   *  'endpoint' = a custom endpoint's key (OpenCode Go), read by the session's
+   *  own route, never broadcast nor recorded in the usage history. */
+  scope?: 'account' | 'endpoint';
   ok: boolean;
   fetchedAt: number;           // hub Date.now() (ms) — for "updated Ns ago"
   // Which coding-agent account these gauges belong to. 'claude' (default when

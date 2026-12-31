@@ -7,6 +7,12 @@
   },
   {
     "name": "OpenCode Go",
+    "baseUrl": "https://opencode.ai/inference/go",
+    "modelsPath": "/v1/models",
+    "docs": "https://opencode.ai/docs/go/#models"
+  },
+  {
+    "name": "OpenCode Go",
     "baseUrl": "https://opencode.ai/zen/go",
     "modelsPath": "/v1/models",
     "docs": "https://opencode.ai/docs/go/#models"

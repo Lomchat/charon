@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from charon_agent.endpoint_credentials import _crypt, public_config
+from charon_agent.endpoint_headers import endpoint_headers
 from charon_agent.endpoint_proxy import request_body
 from charon_agent.endpoint_runtime import claude_env, codex_overrides, redact
 from charon_agent.state import save_state, load_state
@@ -123,6 +124,14 @@ class EndpointTests(unittest.TestCase):
         self.assertNotIn('secret-for-test', message)
         self.assertIn('[redacted]', message)
         self.assertLess(len(message), 600)
+
+    def test_both_opencode_go_addresses_authenticate_each_api_its_own_way(self):
+        for path in ('/inference/go', '/zen/go'):
+            endpoint = {**self.endpoint, 'baseUrl': 'https://opencode.ai' + path, 'auth': 'api-key'}
+            self.assertEqual(endpoint_headers(endpoint, '/v1/responses', 'one')['Authorization'], 'Bearer secret-for-test')
+            self.assertEqual(endpoint_headers(endpoint, '/v1/messages', 'one')['x-api-key'], 'secret-for-test')
+        other = endpoint_headers({**self.endpoint, 'baseUrl': 'https://opencode.ai/zen', 'auth': 'api-key'}, '/v1/responses', 'one')
+        self.assertNotIn('Authorization', other)
 
     def test_unverified_reasoning_is_omitted_even_when_the_cli_supplies_defaults(self):
         original = {'model': 'custom', 'reasoning': {'effort': 'high'}, 'service_tier': 'priority'}

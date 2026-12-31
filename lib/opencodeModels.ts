@@ -2,11 +2,18 @@ import type { EndpointModel, CustomEndpoint } from './customEndpoints';
 import type { CursorModelParameter } from './types/api';
 import { modelReleaseDate } from './endpointModelCatalog';
 
+/** Go's documented address, then the one it had before: one gateway, the same
+ *  keys and models. Twin of `is_opencode_go` (`endpoint_parameters.py`). */
+const GO_PATHS = ['/inference/go', '/zen/go'];
 export function isOpenCodeGo(baseUrl: string): boolean {
   try {
     const url = new URL(baseUrl);
-    return url.origin === 'https://opencode.ai' && url.pathname.replace(/\/$/, '') === '/zen/go';
+    return url.origin === 'https://opencode.ai' && GO_PATHS.includes(url.pathname.replace(/\/$/, ''));
   } catch { return false; }
+}
+/** May a stored credential follow from one address to the other? */
+export function sameEndpointAddress(a: string, b: string): boolean {
+  return a === b || (isOpenCodeGo(a) && isOpenCodeGo(b));
 }
 const count = (n: unknown): number | undefined => typeof n === 'number' && Number.isSafeInteger(n) && n > 0 && n <= 100_000_000 ? n : undefined;
 const text = (s: unknown, max: number): string | undefined => typeof s === 'string' && s.trim() ? s.trim().slice(0, max) : undefined;
