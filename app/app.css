@@ -441,7 +441,8 @@
   display: flex; align-items: center; gap: 7px; padding: 6px 8px 8px;
   border-bottom: 1px solid var(--border); color: var(--text-muted); font: 11px/1.3 var(--body);
 }
-.acct-nav-panel-head > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The identity whole, on as many lines as it takes (as `.um-who`). */
+.acct-nav-panel-head > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 /* The phone's fold toggle and its menu (≤820px below); the desktop strip
    never folds. */
 .acct-nav-more, .acct-nav-menu { display: none; }
