@@ -23,6 +23,13 @@ export type CustomEndpoint = {
   /** Optional dashboard link; stored metadata, never fetched by Charon. */
   usageUrl?: string;
   model: string; hasToken?: boolean; models?: EndpointModel[];
+  /** OpenCode Go: names the key without revealing it (derived by the hub, never
+   *  stored nor sent to an agent). Same key ⇒ same account, same limits. */
+  keyId?: string;
+  /** A saved OpenCode Go endpoint: its header button shows with no live session. */
+  alwaysShow?: boolean;
+  /** …and with no text: logo and gauges alone. */
+  hideName?: boolean;
   checks?: Partial<Record<EndpointEngine, EndpointCheck>>;
 };
 export type EndpointInput = CustomEndpoint & {

@@ -58,6 +58,8 @@ export function parseOpenCodeGoUsage(body: unknown, now: number): AccountUsage |
 const failed = (error: string, statusCode: number | null = null): AccountUsage =>
   ({ ok: false, scope: 'endpoint', fetchedAt: Date.now(), error, statusCode });
 
+const isRefusal = (status?: number | null) => status === 401 || status === 403;
+
 async function read(token: string, state: KeyState): Promise<AccountUsage> {
   try {
     const r = await fetch(USAGE_URL, {
@@ -67,7 +69,8 @@ async function read(token: string, state: KeyState): Promise<AccountUsage> {
     if (!r.ok) {
       const wait = Number(r.headers.get('retry-after'));
       await r.body?.cancel();
-      state.retryAt = Date.now() + (Number.isFinite(wait) && wait > 0 ? Math.min(wait * 1000, 3_600_000) : BACKOFF_MS);
+      // A refused key is an answer, not an outage: asked again as usual.
+      state.retryAt = isRefusal(r.status) ? 0 : Date.now() + (Number.isFinite(wait) && wait > 0 ? Math.min(wait * 1000, 3_600_000) : BACKOFF_MS);
       return failed('http_error', r.status);
     }
     const text = await r.text();
@@ -98,8 +101,7 @@ export async function openCodeGoUsage(endpoint: StoredEndpoint | null | undefine
   st.triedAt = now;
   st.inflight = read(token, st).then((next) => {
     // A key Go refuses has no limits any more: its old gauges would lie.
-    const refused = next.statusCode === 401 || next.statusCode === 403;
-    st.last = next.ok || refused || !st.last?.ok ? next
+    st.last = next.ok || isRefusal(next.statusCode) || !st.last?.ok ? next
       : { ...st.last, degraded: { reason: next.error ?? 'unknown', statusCode: next.statusCode ?? null, retryAt: st.retryAt } };
     return st.last;
   }).finally(() => { st.inflight = null; });

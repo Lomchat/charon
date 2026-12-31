@@ -15,6 +15,10 @@
 // the login (§4 customEndpoints), so they neither make a member nor count
 // towards `sessionCount`.
 //
+// An OpenCode Go key is an account without a harness (`EndpointAccount`): its
+// group holds the sessions running on that key, whichever engine drives them,
+// and they leave their login's group. No member: its gauges are the key's.
+//
 // Visibility: a group gets a button while at least one of its non-archived
 // sessions is LIVE (`isLiveRow`, lib/sessionAttention.ts), or ALWAYS when one
 // of its signed-in profiles is an account switched to `alwaysShow` (Accounts
@@ -29,6 +33,7 @@ import {
   accountIdentity, accountProfileId, accountProfileNumber, profileUsageKey, sessionAccountProfile, usageAccountLabel,
   type AccountProfile,
 } from './accountProfiles';
+import { OPENCODE_GO, openCodeAccountLabel, type EndpointAccount } from './providerAccounts';
 import { accountUsageReadAt } from '@/app/accountUsageState';
 import { isLiveRow } from './sessionAttention';
 
@@ -43,17 +48,25 @@ export type AccountMember = {
   sessionCount: number;
 };
 
+/** Whose logo a button carries: a provider's, or OpenCode's. */
+export type AccountBrand = SessionProvider | 'opencode';
+export const accountBrandName = (brand: AccountBrand): string => (brand === 'opencode' ? OPENCODE_GO : providerName(brand));
+
 export type AccountGroup = {
-  /** `acct:<provider>:<accountKey>` or `local:<vps>:<provider>:<profile>`. */
+  /** `acct:<provider>:<accountKey>`, `local:<vps>:<provider>:<profile>` or `endpoint:<keyId>`. */
   key: string;
-  provider: SessionProvider;
+  provider: AccountBrand;
+  /** Set iff `provider` is `opencode`. */
+  endpointAccount: EndpointAccount | null;
   accountKey: string | null;
-  /** Sorted by VPS id, then profile number. Never empty. */
+  /** Sorted by VPS id, then profile number. Empty only for an endpoint account. */
   members: AccountMember[];
   sessions: SessionListItem[];
   /** Short visible label (the logo carries the provider): the official
    *  display name, else the login email, else the profile label (unprobed). */
   label: string;
+  /** Named empty by the user: the button is its logo and gauges alone. */
+  hideLabel: boolean;
   /** Full identity: official name + email + plan + org + VPSes (tooltip/aria). */
   title: string;
   /** The login's rank within its provider (`AccountProfile.number`): the
@@ -92,10 +105,12 @@ type Draft = {
 export function buildAccountGroups(input: {
   sessions: readonly SessionListItem[];
   profiles: readonly AccountProfile[];
+  endpointAccounts?: readonly EndpointAccount[];
   enabled: Readonly<Record<SessionProvider, boolean>>;
   vpsName: (vpsId: string) => string;
 }): AccountGroup[] {
-  const { sessions, profiles, enabled, vpsName } = input;
+  const { sessions, profiles, endpointAccounts = [], enabled, vpsName } = input;
+  const onKey = new Map(endpointAccounts.map((a) => [a.keyId, [] as SessionListItem[]]));
   const drafts = new Map<string, Draft>();
   const member = (provider: SessionProvider, vpsId: string, profileId: string, profile: AccountProfile | null, number: number) => {
     const key = accountGroupKey(provider, vpsId, profileId, profile);
@@ -117,6 +132,8 @@ export function buildAccountGroups(input: {
 
   const viaEndpoint: Array<[string, SessionListItem]> = [];
   for (const s of sessions) {
+    const own = onKey.get(s.endpoint?.active?.keyId ?? '');
+    if (own) { own.push(s); continue; }
     const provider = asSessionProvider(s.kind);
     const profile = sessionAccountProfile(profiles, s) ?? null;
     if (s.endpoint?.active) {
@@ -169,10 +186,12 @@ export function buildAccountGroups(input: {
     return {
       key: d.key,
       provider: d.provider,
+      endpointAccount: null,
       accountKey: d.accountKey,
       members,
       sessions: d.sessions,
       label,
+      hideLabel: known.some((p) => p.hideName),
       title: '',
       number,
       accountLabel,
@@ -200,11 +219,22 @@ export function buildAccountGroups(input: {
     if (g.email && !g.accountLabel.includes(g.email)) parts.push(g.email);
     for (const extra of [g.plan, g.organization]) if (extra && !parts.includes(extra)) parts.push(extra);
     const full = parts.join(' · ');
-    g.title = providerText.accountButton(g.provider, full, g.vpsNames);
+    g.title = providerText.accountButton(full, g.vpsNames);
   }
 
+  endpointAccounts.forEach((a, i) => {
+    const own = onKey.get(a.keyId)!;
+    if (!a.alwaysShow && !own.some(connected)) return;
+    const accountLabel = openCodeAccountLabel(a.name);
+    groups.push({
+      key: `endpoint:${a.keyId}`, provider: 'opencode', endpointAccount: a, accountKey: null, members: [], sessions: own,
+      label: a.name, hideLabel: a.hideName, title: accountLabel, accountLabel, number: i + 1,
+      email: null, official: null, plan: null, organization: null, signedIn: true, vpsNames: [],
+    });
+  });
+
   // Stable order: buttons never move under the pointer on activity.
-  const rank = (p: SessionProvider) => SESSION_PROVIDERS.indexOf(p);
+  const rank = (p: AccountBrand) => (p === 'opencode' ? SESSION_PROVIDERS.length : SESSION_PROVIDERS.indexOf(p));
   return groups.sort((a, b) =>
     rank(a.provider) - rank(b.provider) || a.label.localeCompare(b.label) || a.key.localeCompare(b.key));
 }
@@ -222,8 +252,10 @@ export function accountGroupUsage(
   usageOf: (member: AccountMember, provider: SessionProvider) => AccountUsage | null | undefined,
 ): AccountUsage | null {
   let best: AccountUsage | null = null;
+  const { provider } = group;
+  if (provider === 'opencode') return null; // its key's reading (usageStore § readEndpointUsage)
   for (const m of group.members) {
-    const u = usageOf(m, group.provider);
+    const u = usageOf(m, provider);
     if (!u) continue;
     const expected = group.accountKey ?? m.profile?.accountKey ?? null;
     if (expected && u.accountKey && u.accountKey !== expected) continue;

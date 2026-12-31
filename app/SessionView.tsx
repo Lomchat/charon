@@ -6,7 +6,8 @@ import SessionAccountChoice from './SessionAccountChoice';
 import type { AccountSwitchTarget } from './UsageAccountSwitch';
 import dynamic from '@/app/dynamic';
 import { useSessionEndpoint } from './useSessionEndpoint';
-import { useEndpointUsageFeed } from './useEndpointUsageFeed';
+import { useEndpointUsageFeed } from './endpointUsage';
+import { openCodeAccountLabel } from '@/lib/providerAccounts';
 import { endpointParameters, supportsCustomEndpoint, type CustomEndpoint, type EndpointState } from '@/lib/customEndpoints';
 import EndpointModelPicker from './EndpointModelPicker';
 import EndpointEffortPicker, { EndpointEffortSummary } from './EndpointEffortPicker';
@@ -403,7 +404,7 @@ export default function SessionView({
     respondPermission, respondQuestion, respondExitPlan,
     clearPrefillInput, loadMoreHistory, trimHistory, setHistoryHold, clearError,
   } = stream;
-  const refreshEndpointUsage = useEndpointUsageFeed(sessionId, endpoint.active?.baseUrl, status === 'thinking');
+  const refreshEndpointUsage = useEndpointUsageFeed(sessionId, endpoint.active?.keyId, status === 'thinking');
 
   // ── Missing gate payload (S3 defense) ─────────────────────────────────────
   // The session summary (the cross-session store's row) lists a BLOCKING gate
@@ -1570,7 +1571,7 @@ export default function SessionView({
               effort={effort} showEffort={hasEffortAxis(sessionKind) && !endpoint.active}
               context={endpoint.active && !endpoint.active.checks?.[sessionKind as 'claude' | 'codex']?.contextWindow ? null : sessionContext}
               showContext={supportsSessionCapability(sessionKind, 'contextUsage')}
-              cache={promptCache} vpsId={vpsId} accountProfile={usageProfile} endpointSessionId={endpoint.active ? sessionId : null}
+              cache={promptCache} vpsId={vpsId} accountProfile={usageProfile} onEndpoint={!!endpoint.active} endpointKeyId={endpoint.active?.keyId}
               open={summaryOpen} onToggle={() => setSummaryOpen((v) => !v)} />
           )}
           <SessionRuntimePanel
@@ -3337,12 +3338,12 @@ function LiveUsageRings({ vpsId, profile, kind, ...rest }: {
 
 /** A custom endpoint's cell: its limits when it publishes them (OpenCode Go),
  *  the session's tokens in their popover; otherwise the tokens alone. */
-function EndpointUsageCell({ sessionId, endpoint, kind, tokens, onRefresh }: {
-  sessionId: string; endpoint: CustomEndpoint; kind: AgentKind; tokens: SessionTokenUsage | null; onRefresh: () => void;
+function EndpointUsageCell({ endpoint, kind, tokens, onRefresh }: {
+  endpoint: CustomEndpoint; kind: AgentKind; tokens: SessionTokenUsage | null; onRefresh: () => void;
 }) {
-  const usage = useEndpointUsage(sessionId);
+  const usage = useEndpointUsage(endpoint.keyId);
   if (!usage?.ok) return <SessionTokenMeter usage={tokens} usageUrl={endpoint.usageUrl} />;
-  return <UsageMeter usage={usage} runtime onRefresh={onRefresh} kind={kind} accountLabel={endpoint.name}>
+  return <UsageMeter usage={usage} runtime onRefresh={onRefresh} kind={kind} accountLabel={openCodeAccountLabel(endpoint.name)}>
     <SessionTokenTile usage={tokens} usageUrl={endpoint.usageUrl} />
   </UsageMeter>;
 }
@@ -3642,7 +3643,7 @@ function SessionRuntimePanel({
           }}>↻ Apply pending changes</button>}
         </div>}
       </div>
-      {endpoint.active ? <EndpointUsageCell sessionId={sessionId} endpoint={endpoint.active} kind={kind} tokens={tokenUsage} onRefresh={onEndpointUsageRefresh} /> : <UsageMeter usage={usage} vpsName={vpsName} runtime onRefresh={onUsageRefresh} kind={kind} accountLabel={usageAccountLabel} switchTarget={accountSwitch} />}
+      {endpoint.active ? <EndpointUsageCell endpoint={endpoint.active} kind={kind} tokens={tokenUsage} onRefresh={onEndpointUsageRefresh} /> : <UsageMeter usage={usage} vpsName={vpsName} runtime onRefresh={onUsageRefresh} kind={kind} accountLabel={usageAccountLabel} switchTarget={accountSwitch} />}
       {context}
       {endpointOpen && supportsCustomEndpoint(kind) && <CustomEndpointModal sessionId={sessionId} engine={kind} vpsId={vpsId} initial={endpoint.active} onClose={() => setEndpointOpen(false)} onApplied={onEndpointChanged} />}
     </div>

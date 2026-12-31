@@ -76,6 +76,7 @@ import { preloadUsage } from './usage/usageData';
 import { openUsage } from './usage/usageModalStore';
 import { accountGroupRepresentative, buildAccountGroups, type AccountGroup } from '@/lib/accountGroups';
 import { useShowHidden } from './showPaused';
+import { refreshEndpointAccountUsage, useEndpointAccountsFeed } from './endpointUsage';
 import { dropOtherLoginUsage, putUsage, useUsageFeed } from './usageStore';
 import { useKeptAlive, useLatest, useMountOrder, useStableCallback } from './useStable';
 import { backendAvailability, type VpsFixAction } from './vpsHealth';
@@ -399,6 +400,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
   const [hubLogin, setHubLogin] = useState<{ provider: AgentKind; accountId: string | null } | null>(null);
   // The list only: a usage reading must not re-render the hub (usageStore.ts).
   const accountsState = useAccountList();
+  const { endpointAccounts } = accountsState.data;
   // Unified "new session" wizard (VPS → path → name). `kind` is fixed by the
   // button that opened it (＋Agent vs ＋Shell).
   const [wizard, setWizard] = useState<null | { kind: 'agent' | 'shell'; vpsId?: string; cwd?: string | null; agentKind?: AgentKind; accountProfile?: string; offerShell?: boolean }>(null);
@@ -1021,19 +1023,24 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
     [sessions, showHidden],
   );
   const accountGroups = useMemo(
-    () => profilesLoaded ? buildAccountGroups({ sessions: viewSessions, profiles, enabled: backends, vpsName: vpsNameOf }) : [],
-    [profilesLoaded, viewSessions, profiles, backends, vpsNameOf],
+    () => profilesLoaded ? buildAccountGroups({ sessions: viewSessions, profiles, endpointAccounts, enabled: backends, vpsName: vpsNameOf }) : [],
+    [profilesLoaded, viewSessions, profiles, endpointAccounts, backends, vpsNameOf],
   );
   const vpsReachable = useCallback(
     (id: string) => vpsList.find((v) => v.id === id)?.agentStatus === 'ok',
     [vpsList],
   );
+  useEndpointAccountsFeed(accountGroups.flatMap((g) => g.endpointAccount ?? []));
   const refreshAccountGroupUsage = useCallback((g: AccountGroup) => {
+    if (g.provider === 'opencode') {
+      if (g.endpointAccount) refreshEndpointAccountUsage(g.endpointAccount.id, true);
+      return;
+    }
     const r = accountGroupRepresentative(g, vpsReachable);
     refreshUsage(r.vpsId, g.provider, r.profileId, true);
   }, [vpsReachable, refreshUsage]);
   const accountUsageTargets = accountGroups
-    .filter((g) => !PROVIDERS[g.provider].usageDashboardUrl)
+    .filter((g) => g.provider !== 'opencode' && !PROVIDERS[g.provider].usageDashboardUrl)
     .flatMap((g) => g.members.map((m) => `${m.vpsId}\u0000${g.provider}\u0000${m.profileId}`))
     .join('\u0001');
   useEffect(() => {
@@ -2672,7 +2679,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
       <ResetsModalHost />
       {/* THE usage modal (§14.141): the header button and the gauges open it. */}
       <UsageModalHost onOpenSession={openSessionFromPanel} />
-      {accountsOpen && <AccountsModal enabled={(p) => backends[p]} onClose={() => setAccountsOpen(false)}
+      {accountsOpen && <AccountsModal enabled={(p) => backends[p]} vpsList={vpsList} onClose={() => setAccountsOpen(false)}
         onLogin={(provider, account) => setHubLogin({ provider, accountId: account?.id ?? null })} />}
       {hubLogin && <AccountLoginModal key={`${hubLogin.provider}:${hubLogin.accountId ?? 'new'}`} provider={hubLogin.provider}
         accountId={hubLogin.accountId} onClose={() => { setHubLogin(null); void refreshAccountProfiles(); }} />}

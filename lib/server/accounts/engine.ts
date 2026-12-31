@@ -90,7 +90,7 @@ export function providerAccountsFor(provider: SessionProvider): ProviderAccount[
   return publicAccounts().filter((a) => a.provider === provider);
 }
 
-function emitAccountsChanged(): void {
+export function emitAccountsChanged(): void {
   try { emitGlobalAccountProfiles('global'); } catch { /* bus is best-effort */ }
 }
 
@@ -372,8 +372,10 @@ async function submitAgyCode(a: Attempt, code: string): Promise<AttemptView> {
 
 // ── Account management ───────────────────────────────────────────────────────
 
+/** An empty name is a choice: logo and gauges alone in the header. */
 export function renameAccount(id: string, name: string): void {
-  db.update(providerAccounts).set({ name: name.trim().slice(0, 80) }).where(eq(providerAccounts.id, id)).run();
+  const next = name.trim().slice(0, 80);
+  db.update(providerAccounts).set({ name: next, hideName: next ? 0 : 1 }).where(eq(providerAccounts.id, id)).run();
   const row = getAccountRow(id);
   if (row) void pushToAgents([row], { credentials: false });
   emitAccountsChanged();

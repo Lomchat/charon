@@ -104,9 +104,9 @@ export const providerText = {
 
   /** Header account buttons (app/AccountNav.tsx). `account` is the full
    *  `usageAccountLabel`, which already starts with the provider's name. */
-  accountButton: (_kind: Kind, account: string, vpsNames: readonly string[]) =>
+  accountButton: (account: string, vpsNames: readonly string[]) =>
     `${account}${vpsNames.length ? ` — on ${vpsNames.join(', ')}` : ''}`,
-  accountSessions: (kind: Kind, label: string) => `Recent sessions — ${providerName(kind)} · ${label}`,
+  accountSessions: (account: string) => `Recent sessions — ${account}`,
   accountNavLabel: 'Accounts',
 
   /** A launcher whose backend is not signed in yet. It IS the sign-in button

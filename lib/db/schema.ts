@@ -44,6 +44,8 @@ export const providerAccounts = sqliteTable('provider_accounts', {
   createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
   // 1 = its header button shows even with no live session (lib/accountGroups.ts).
   alwaysShow: integer('always_show').notNull().default(0),
+  // 1 = named EMPTY by the user: its header button is the logo and the gauges.
+  hideName: integer('hide_name').notNull().default(0),
 }, (t) => [uniqueIndex('uq_provider_accounts_provider_key').on(t.provider, t.accountKey)]);
 
 export const users = sqliteTable('users', {

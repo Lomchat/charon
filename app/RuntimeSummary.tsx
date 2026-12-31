@@ -39,7 +39,7 @@ function ContextRing({ pct }: { pct: number | null }) {
  */
 export default function RuntimeSummary({
   kind, profileNumber, modelLabel, endpointName, effort, showEffort, context, showContext, cache,
-  vpsId, accountProfile, endpointSessionId, open, onToggle,
+  vpsId, accountProfile, onEndpoint, endpointKeyId, open, onToggle,
 }: {
   kind: AgentKind;
   profileNumber?: number;
@@ -55,16 +55,17 @@ export default function RuntimeSummary({
   cache: CacheReading | null;
   vpsId: string;
   accountProfile: string;
-  /** On a custom endpoint: the session, whose endpoint's own limits replace the
-   *  account's (nothing when it publishes none). */
-  endpointSessionId: string | null;
+  /** On a custom endpoint: its key's own limits replace the account's (nothing
+   *  when it publishes none, `endpointKeyId` unset). */
+  onEndpoint: boolean;
+  endpointKeyId?: string;
   open: boolean;
   onToggle: () => void;
 }) {
   const accountUsage = useUsage(vpsId, asSessionProvider(kind), accountProfile);
-  const endpointUsage = useEndpointUsage(endpointSessionId);
-  const usage = endpointSessionId ? endpointUsage : accountUsage;
-  const showUsage = !endpointSessionId || !!endpointUsage?.ok;
+  const endpointUsage = useEndpointUsage(endpointKeyId);
+  const usage = onEndpoint ? endpointUsage : accountUsage;
+  const showUsage = !onEndpoint || !!endpointUsage?.ok;
   const pct = context?.ok ? contextUsagePercentage(context) : null;
   return (
     <button type="button" className={`runtime-summary${open ? ' is-open' : ''}`} onClick={onToggle}

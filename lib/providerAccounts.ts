@@ -23,6 +23,8 @@ export type ProviderAccount = {
   createdAt: number;
   /** Its header button shows even with no live session (lib/accountGroups.ts). */
   alwaysShow: boolean;
+  /** Named empty: the header shows no text, the name is on hover. */
+  hideName: boolean;
 };
 
 /** "Claude 2 · Perso" style: the user's name when given, else the login's
@@ -54,8 +56,15 @@ export type AccountLoginAttempt = {
   accountId: string | null;
 };
 
+/** An OpenCode Go key: an account with limits and no harness of its own. It is
+ *  a saved custom endpoint (`id`); `keyId` = what its sessions carry. */
+export type EndpointAccount = { id: string; keyId: string; name: string; alwaysShow: boolean; hideName: boolean };
+export const OPENCODE_GO = 'OpenCode Go';
+export const openCodeAccountLabel = (name: string): string => (name && name !== OPENCODE_GO ? `${OPENCODE_GO} · ${name}` : OPENCODE_GO);
+
 export type AccountsResponse = {
   accounts: ProviderAccount[];
+  endpointAccounts: EndpointAccount[];
   usage: Record<string, import('@/lib/server/hub/types').AccountUsage | null>;
   /** Sessions still on a pre-§14.115 local login: `waiting` = their account
    *  exists (moving at a quiet moment), `unmatched` = add their account. */

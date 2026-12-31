@@ -240,7 +240,7 @@ export const api = {
   cancelEndpointBatch: (id: string) => send<EndpointBatchResponse>('DELETE', '/api/custom-endpoints/test-all', { id }),
   getSessionEndpoint: (id: string) => send<EndpointState>('GET', `/api/sessions/${encodeURIComponent(id)}/endpoint`),
   getSessionEndpointUsage: (id: string, force = false) =>
-    send<{ usage: AccountUsage | null }>('GET', `/api/sessions/${encodeURIComponent(id)}/endpoint/usage${force ? '?force=1' : ''}`),
+    send<{ keyId: string | null; usage: AccountUsage | null }>('GET', `/api/sessions/${encodeURIComponent(id)}/endpoint/usage${force ? '?force=1' : ''}`),
   setSessionEndpoint: (id: string, body: SessionEndpointBody) => send<EndpointState>('POST', `/api/sessions/${encodeURIComponent(id)}/endpoint`, body, { timeoutMs: 90_000 }),
 
   // ── VPS ────────────────────────────────────────────────────────────────────
@@ -596,6 +596,11 @@ export const api = {
   submitAccountLoginCode: (attemptId: string, code: string) =>
     send<{ attempt: AccountLoginAttempt }>('POST', `/api/accounts/login/${encodeURIComponent(attemptId)}`, { code }, { timeoutMs: 60_000 }),
   cancelAccountLogin: (attemptId: string) => send<OkResponse>('DELETE', `/api/accounts/login/${encodeURIComponent(attemptId)}`),
+  addOpenCodeAccount: (name: string, token: string) => send<OkResponse>('POST', '/api/accounts/opencode', { name, token }, { timeoutMs: 40_000 }),
+  updateOpenCodeAccount: (id: string, change: { name?: string; alwaysShow?: boolean }) => send<OkResponse>('PATCH', '/api/accounts/opencode', { id, ...change }),
+  removeOpenCodeAccount: (id: string) => send<OkResponse>('DELETE', '/api/accounts/opencode', { id }),
+  openCodeAccountUsage: (id: string, force = false) =>
+    send<{ keyId: string; usage: AccountUsage | null }>('GET', `/api/accounts/opencode?id=${encodeURIComponent(id)}${force ? '&force=1' : ''}`),
   renameAccount: (id: string, name: string) => send<OkResponse>('PATCH', '/api/accounts', { id, name }),
   setAccountAlwaysShow: (id: string, alwaysShow: boolean) => send<OkResponse>('PATCH', '/api/accounts', { id, alwaysShow }),
   reorderAccounts: (provider: SessionProvider, order: string[]) => send<OkResponse>('PATCH', '/api/accounts', { provider, order }),
