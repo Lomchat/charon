@@ -423,7 +423,7 @@ export function UsageRings({ usage, vpsName, onRefresh, kind, accountLabel, lead
   lead?: ReactNode;
   /** Extra class on the root, for surfaces that restyle the rings. */
   className?: string;
-  /** Who the account is, in full (name + email + machines): replaces
+  /** Who the account is, in full (name + email + plan): replaces
    *  `accountLabel` in the button's / link's tooltip and aria-label. */
   title?: string;
   /** Controlled popover state (the header account buttons keep it exclusive

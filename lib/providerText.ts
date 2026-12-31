@@ -104,8 +104,6 @@ export const providerText = {
 
   /** Header account buttons (app/AccountNav.tsx). `account` is the full
    *  `usageAccountLabel`, which already starts with the provider's name. */
-  accountButton: (account: string, vpsNames: readonly string[]) =>
-    `${account}${vpsNames.length ? ` — on ${vpsNames.join(', ')}` : ''}`,
   accountSessions: (account: string) => `Recent sessions — ${account}`,
   accountNavLabel: 'Accounts',
 

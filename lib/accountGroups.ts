@@ -28,7 +28,7 @@
 import type { SessionListItem } from '@/lib/types/api';
 import type { AccountUsage } from '@/lib/server/hub/types';
 import { SESSION_PROVIDERS, asSessionProvider, type SessionProvider } from './sessionCapabilities';
-import { providerName, providerText } from './providerText';
+import { providerName } from './providerText';
 import {
   accountIdentity, accountProfileId, accountProfileNumber, profileUsageKey, sessionAccountProfile, usageAccountLabel,
   type AccountProfile,
@@ -67,7 +67,8 @@ export type AccountGroup = {
   label: string;
   /** Named empty by the user: the button is its logo and gauges alone. */
   hideLabel: boolean;
-  /** Full identity: official name + email + plan + org + VPSes (tooltip/aria). */
+  /** Full identity: official name + email + plan + org (tooltip/aria, sessions
+   *  menu). No machines: a hub account is on all of them (§14.115). */
   title: string;
   /** The login's rank within its provider (`AccountProfile.number`): the
    *  logo's badge, the same digit the resets calendar and the sidebar show. */
@@ -82,6 +83,7 @@ export type AccountGroup = {
   plan: string | null;
   organization: string | null;
   signedIn: boolean;
+  /** Only tells apart two logins that read alike (`clash` below). */
   vpsNames: string[];
 };
 
@@ -218,8 +220,7 @@ export function buildAccountGroups(input: {
     const parts = [g.accountLabel];
     if (g.email && !g.accountLabel.includes(g.email)) parts.push(g.email);
     for (const extra of [g.plan, g.organization]) if (extra && !parts.includes(extra)) parts.push(extra);
-    const full = parts.join(' · ');
-    g.title = providerText.accountButton(full, g.vpsNames);
+    g.title = parts.join(' · ');
   }
 
   endpointAccounts.forEach((a, i) => {

@@ -108,7 +108,6 @@ export const AccountNavItem = memo(function AccountNavItem({ group, usage, onRef
         }}
         onTriggerEnter={() => menu.onPointerEnter('usage')}
         onTriggerLeave={menu.onTriggerLeave}
-        vpsName={group.vpsNames.join(', ')}
         onRefresh={onRefresh}
         className="acct-nav-usage"
         lead={<><BrandLogo brand={group.provider} number={group.number} size={14} />{(named || !group.hideLabel) && <span className="acct-nav-label">{group.label}</span>}</>}
