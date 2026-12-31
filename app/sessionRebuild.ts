@@ -35,6 +35,8 @@ export type PersistedMessage = {
   createdAt: number;
   // Assistant rows: API-confirmed model that produced the message (nullable).
   model?: string | null;
+  // Assistant rows a stand-in answered: the model that should have (§14.143).
+  substitutedFor?: string | null;
   assistantFinal?: number | null;
   // Assistant rows: the peer request this row was sent to as its reply.
   peerReplyTo?: string | null;
@@ -287,6 +289,12 @@ export function rebuildStateFromMessages(
       });
       continue;
     }
+    if (m.role === 'provider_notice') {
+      let ev: Record<string, unknown> = {};
+      try { ev = JSON.parse(m.content); } catch {}
+      out.messages.push({ id: 'm' + m.id, role: m.role, content: providerNoticeContent(ev), createdAt: m.createdAt });
+      continue;
+    }
     // user / assistant / system / others
     out.messages.push({
       id: 'm' + m.id, role: m.role,
@@ -294,6 +302,7 @@ export function rebuildStateFromMessages(
       // Carry the per-message model stamp through (assistant rows; null
       // elsewhere) so the bubble header chip survives every refetch.
       model: m.model ?? null,
+      ...(m.substitutedFor ? { substitutedFor: m.substitutedFor } : {}),
       assistantFinal: m.assistantFinal ?? null,
       ...(m.editedAt ? { edited: true } : {}),
       ...(m.role === 'assistant' && m.turnUsageJson ? { turnUsage: parseTurnLedger(m.turnUsageJson) } : {}),

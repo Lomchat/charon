@@ -6,7 +6,7 @@ import { getAgentClient } from '@/lib/server/agent/AgentClientPool';
 import { emitGlobalVpsStatus } from '@/lib/server/agent/sessionOps';
 import { providerLoginPatch, SESSION_PROVIDERS, type SessionProvider } from '@/lib/sessionCapabilities';
 import type { ProviderAccountResponse } from '@/lib/types/api';
-import { acceptCursorIdentity, requireAccountProfile, readProfileStatus, signOutAccountProfile } from '@/lib/server/agent/accountProfiles';
+import { probesAccountProfiles, requireAccountProfile, readProfileStatus, signOutAccountProfile } from '@/lib/server/agent/accountProfiles';
 import { profileStatuses, statusKey } from '@/lib/server/agent/accountProfileState';
 
 /** Refresh public account metadata, never credentials or usage counters. */
@@ -21,6 +21,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params;
   const v = db.select().from(vpsTable).where(eq(vpsTable.id, id)).get();
   if (!v) return Response.json({ ok: false, error: 'VPS not found' }, { status: 404 });
+  // No login of its own on a machine: the hub's accounts are the answer.
+  if (!probesAccountProfiles(provider)) {
+    return Response.json({ ok: false, error: 'Signed in from Accounts' }, { status: 400 });
+  }
   const result: ProviderAccountResponse = { ok: true };
   const text = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : undefined;
   try {
@@ -47,13 +51,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         }
         break;
       }
-      case 'codex':
-      case 'cursor': {
-        const methods = { codex: 'codex_auth_status', cursor: 'cursor_auth_status' } as const;
+      case 'codex': {
         const r = await getAgentClient(v).call<{
           ok: boolean; logged_in?: boolean; email?: string; subscription_type?: string;
           auth_method?: string; expires_at_ms?: number; source?: string;
-        }>(methods[provider], {});
+        }>('codex_auth_status', {});
         if (!r?.ok || typeof r.logged_in !== 'boolean') throw new Error('Could not verify account');
         result.loggedIn = r.logged_in;
         if (r.logged_in) {
@@ -69,8 +71,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     result.checkedAt = Math.floor(Date.now() / 1000);
     const patch = providerLoginPatch(provider, result.loggedIn ? 1 : 0, result.checkedAt);
     db.update(vpsTable).set(patch).where(eq(vpsTable.id, id)).run();
-    // After the login flag lands: the header names the Cursor login by its email.
-    if (provider === 'cursor') acceptCursorIdentity(id, result.loggedIn === true, result.email);
     if (v.agentStatus === 'ok') emitGlobalVpsStatus(id, 'ok', patch);
     return Response.json(result);
   } catch (e: unknown) {

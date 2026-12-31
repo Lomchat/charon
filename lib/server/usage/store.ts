@@ -2,10 +2,12 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { rawSqlite } from '@/lib/db';
 import type { AccountUsage } from '@/lib/server/hub/types';
-import type { AccountRow } from '@/lib/server/accounts/store';
+import { getAccountRow, type AccountRow } from '@/lib/server/accounts/store';
+import { connectionConfig } from '@/lib/server/customEndpoints';
+import { accountProfileId } from '@/lib/accountProfiles';
 import { WEEK_MIN } from '@/lib/usageStats';
 import { asSessionProvider, showsTurnCost } from '@/lib/sessionCapabilities';
-import { ownerTag } from './owners';
+import { ENDPOINT_OWNER, ownerTag } from './owners';
 
 /**
  * The usage ledger's writes (§14.141), on the hub's own connection. Requests
@@ -120,17 +122,31 @@ export function recordAccountReset(row: AccountRow, ts = Date.now()): void {
   if (owner != null) rawSqlite().prepare('INSERT OR IGNORE INTO usage_resets (owner, ts) VALUES (?, ?)').run(owner, ts);
 }
 
+/** The login a session is about to run on (each start and resume): its requests
+ *  are that account's from now on, whoever created the transcript. */
+export function noteSessionAccount(id: string, providerConfig: unknown, at = Date.now()): void {
+  try {
+    const account = getAccountRow(accountProfileId(providerConfig));
+    const owner = connectionConfig(typeof providerConfig === 'string' ? providerConfig : JSON.stringify(providerConfig ?? {})).customEndpoint ? names.id('owner', ENDPOINT_OWNER) : account ? tagId(account) : null;
+    const sql = rawSqlite();
+    const last = sql.prepare('SELECT owner FROM usage_session_accounts WHERE charon_id = ? ORDER BY since DESC LIMIT 1').get(id) as { owner: number | null } | undefined;
+    if ((last?.owner ?? null) === owner) return;
+    sql.prepare('INSERT OR REPLACE INTO usage_session_accounts (charon_id, since, owner) VALUES (?, ?, ?)').run(id, at, owner);
+  } catch (e) { console.warn('[usage] account not noted:', e); } // never in a session's way
+}
+
 // ── Turns only the hub records ───────────────────────────────────────────────
 
 /** Providers whose transcripts no agent scan reads: their `turn_usage` rows ARE
- *  the record. `cacheInInput` = the reported input includes what the cache served. */
-const HUB_RECORDED: Partial<Record<string, { cacheInInput: boolean }>> = { cursor: { cacheInInput: true }, antigravity: { cacheInInput: false } };
-type TurnUsage = { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number; costUsd?: number | null };
+ *  the record. `cacheInInput` = the reported input includes what the cache served
+ *  (`cursor`: turns from before Grok Build took its place). */
+const HUB_RECORDED: Partial<Record<string, { cacheInInput: boolean }>> = { grok: { cacheInInput: false }, antigravity: { cacheInInput: false }, cursor: { cacheInInput: true } };
+type TurnUsage = { provider?: string; inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number; costUsd?: number | null };
 
 /** The turn a `turn_usage` row of the session closed; `rowId` makes it unique. */
 export function recordHubTurn(s: { id: string; kind: string; accountProfile?: string | null; model: string | null; cwd: string },
   rowId: number, ts: number, u: TurnUsage): void {
-  const how = HUB_RECORDED[s.kind];
+  const how = HUB_RECORDED[u.provider ?? s.kind];
   if (!how) return;
   const sql = rawSqlite();
   const read = count(u.cacheReadTokens); const write = count(u.cacheWriteTokens);
@@ -148,11 +164,11 @@ export function recordHubTurn(s: { id: string; kind: string; accountProfile?: st
   })();
 }
 
-/** The turns recorded before the ledger existed. */
+/** The turns the ledger missed: from before it existed, or left out by mistake. */
 export function backfillHubTurns(): void {
   const sql = rawSqlite();
   const sessions = sql.prepare(`SELECT id, kind, cwd, coalesce(effective_model, model) AS model,
-    json_extract(provider_config, '$.accountProfile') AS accountProfile FROM agent_sessions WHERE kind IN ('cursor', 'antigravity')`)
+    json_extract(provider_config, '$.accountProfile') AS accountProfile FROM agent_sessions WHERE kind IN ('grok', 'antigravity')`)
     .all() as Array<Parameters<typeof recordHubTurn>[0]>;
   const turns = sql.prepare(`SELECT id, coalesce(ts_ms, created_at * 1000) AS ts, content FROM session_messages
     WHERE session_id = ? AND role = 'event' AND content LIKE '{"type":"turn_usage"%'`);
@@ -167,7 +183,7 @@ export function backfillHubTurns(): void {
 
 const NAMED = `SELECT s.id, s.kind, s.cwd, s.parent_session_id,
   CASE WHEN s.hidden = 1 THEN 'Hidden session' ELSE s.name END AS name,
-  CASE WHEN s.kind IN ('cursor', 'antigravity') THEN 'charon:' || s.id ELSE s.native_session_id END AS native
+  CASE WHEN s.kind IN ('grok', 'antigravity') THEN 'charon:' || s.id ELSE s.native_session_id END AS native
   FROM agent_sessions s`;
 
 /** Copies the name, folder and parent of every Charon session onto its ledger

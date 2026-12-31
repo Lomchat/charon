@@ -12,7 +12,8 @@ import type { AgentKind } from '@/lib/types/api';
 import { PROVIDERS, asSessionProvider } from '@/lib/sessionCapabilities';
 import { providerText } from '@/lib/providerText';
 import type { AccountUsage, AccountUsageLimit } from '@/lib/server/hub/types';
-import AgentLogo from './AgentLogo';
+import type { AccountBrand } from '@/lib/accountGroups';
+import { BrandLogo } from './AgentLogo';
 import { accountUsageReadAt } from './accountUsageState';
 import {
   fmtPct, fmtReset, paceFraction, sevClass, usageCells, windowMsOf, type UsageCell, usageDetailLines,
@@ -143,15 +144,18 @@ function Bar({ label, sub, pct, severity, reset, pace = null }: {
 
 /** Whose usage this is (`usageAccountLabel`: provider + official identity, as in the
  *  header account buttons). Two accounts on one VPS can read near-identical numbers. */
-function UsageAccount({ accountLabel }: { accountLabel: string | null }) {
-  if (!accountLabel) return null;
-  return <div className="pop-sub" title={accountLabel}>{accountLabel}</div>;
+function UsageAccount({ accountLabel, vpsName }: { accountLabel: string | null; vpsName?: string | null }) {
+  if (!accountLabel && !vpsName) return null;
+  return <div className="um-who">
+    {accountLabel && <div>{accountLabel}</div>}
+    {vpsName && <div className="um-machines">{vpsName}</div>}
+  </div>;
 }
 
 /** The popover's head (popover kit, app.css § Popover kit): whose gauges, the
  *  plan, the banked resets (§14.126), refresh. */
-function UsageHead({ provider, vpsName, plan, onRefresh, usage }: {
-  provider?: AgentKind | null; vpsName?: string | null; plan?: string | null; onRefresh?: () => void;
+function UsageHead({ provider, plan, onRefresh, usage }: {
+  provider?: AccountBrand | null; plan?: string | null; onRefresh?: () => void;
   usage?: AccountUsage | null;
 }) {
   // Only a hub account's reading carries resets, and only it can spend one.
@@ -159,19 +163,22 @@ function UsageHead({ provider, vpsName, plan, onRefresh, usage }: {
   const account = usage?.accountProfile;
   return (
     <div className="pop-head">
-      {provider ? <AgentLogo kind={provider} size={15} /> : null}
-      <span className="pop-title">Usage{vpsName ? ` · ${vpsName}` : ''}</span>
+      {provider ? <BrandLogo brand={provider} size={15} /> : null}
+      <span className="pop-title">Usage</span>
       {plan ? <span className="pop-badge">{plan}</span> : null}
-      {resets > 0 && account ? (
-        <button type="button" className="pop-action um-resets" onClick={() => openAccountResets(account)}
-          title="banked limit resets" aria-label={`${resets} limit reset${resets > 1 ? 's' : ''} available`}>
-          <IconArrowCounterclockwise />{resets} reset{resets > 1 ? 's' : ''}
-        </button>
-      ) : null}
       {usage?.scope === 'account' && account ? (
         <button type="button" className="pop-action" onClick={() => openUsage('limits', account)} title="who used it">Details</button>
       ) : null}
       {onRefresh ? <button type="button" className="pop-icon-btn" onClick={onRefresh} title="Refresh" aria-label="Refresh usage">↻</button> : null}
+      {/* A line of its own: beside the plan it pushed ↻ under the logo. */}
+      {resets > 0 && account ? (
+        <div className="um-resets-line">
+          <button type="button" className="pop-action um-resets" onClick={() => openAccountResets(account)}
+            title="banked limit resets" aria-label={`${resets} limit reset${resets > 1 ? 's' : ''} available`}>
+            <IconArrowCounterclockwise />{resets} reset{resets > 1 ? 's' : ''}
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -180,24 +187,27 @@ function UsageHead({ provider, vpsName, plan, onRefresh, usage }: {
 function UsageDetail({ usage, vpsName, onRefresh, accountLabel }: {
   usage: AccountUsage; vpsName?: string | null; onRefresh?: () => void; accountLabel: string | null;
 }) {
+  const brand: AccountBrand | undefined = usage.scope === 'endpoint' ? 'opencode' : usage.provider;
   // Only reached when we have NO good reading at all — a degraded snapshot
   // still renders its (real, just older) gauges below. §14.72.
   if (!usage.ok) {
     const reason =
       usage.error === 'no_credentials' ? 'Not signed in on this machine.'
+      : usage.scope === 'endpoint' && usage.statusCode === 401 ? 'OpenCode refuses this key.'
+      : usage.scope === 'endpoint' && usage.statusCode === 403 ? 'No OpenCode Go subscription.'
       : usage.error === 'http_error' && usage.statusCode === 401 ? 'Token expired — will refresh on next turn.'
       : usage.error === 'http_error' && usage.statusCode === 429 ? 'Rate-limited by the usage API — retrying shortly.'
       : 'Usage temporarily unavailable.';
     return <>
-      <UsageHead provider={usage.provider} vpsName={vpsName} onRefresh={onRefresh} />
-      <UsageAccount accountLabel={accountLabel} />
+      <UsageHead provider={brand} onRefresh={onRefresh} />
+      <UsageAccount accountLabel={accountLabel} vpsName={vpsName} />
       <div className="pop-tile"><div className="um-empty">{reason}</div></div>
     </>;
   }
   const live = (usage.windowsAt ?? 0) > usage.fetchedAt;
   return <>
-    <UsageHead provider={usage.provider} vpsName={vpsName} plan={usage.subscriptionType} onRefresh={onRefresh} usage={usage} />
-    <UsageAccount accountLabel={accountLabel} />
+    <UsageHead provider={brand} plan={usage.subscriptionType} onRefresh={onRefresh} usage={usage} />
+    <UsageAccount accountLabel={accountLabel} vpsName={vpsName} />
     <div className="pop-tile um-bars"><UsageBars usage={usage} /></div>
     {/* Live 5h/7d windows outdate the poll; a failing poll then only
         stales the per-model caps. §14.72 */}
@@ -225,11 +235,12 @@ function UsageBars({ usage }: { usage: AccountUsage }) {
     l.kind === 'session' || l.group === 'session' ? '5-hour session'
     : l.kind === 'weekly_all' ? 'Weekly (all)'
     : l.kind === 'weekly_scoped' ? 'Weekly'
+    : l.kind === 'monthly' ? 'Monthly'
     : l.kind || 'Limit';
   return <>
     {limits.map((l, i) => (
       <Bar key={i} label={kindLabel(l)} sub={l.scopeModel} pct={l.percent} severity={l.severity} reset={l.resetsAt}
-           pace={paceFraction(l.resetsAt, windowMsOf(l.kind, l.group), now)} />
+           pace={paceFraction(l.resetsAt, windowMsOf(l.kind, l.group, l.resetsAt), now)} />
     ))}
     {usage.extraUsage?.isEnabled ? (
       <Bar label="Extra usage" pct={usage.extraUsage.utilization ?? null} severity="normal" />
@@ -243,29 +254,33 @@ function SwitchGauges({ usage }: { usage: AccountUsage | null }) {
   return <div className="um-bars"><UsageBars usage={usage} /></div>;
 }
 
-export function UsagePopover({ usage, vpsName, onRefresh, provider, accountLabel, switchTarget, onClose }: {
+export function UsagePopover({ usage, vpsName, onRefresh, provider, accountLabel, switchTarget, onClose, children }: {
   usage: AccountUsage | null; vpsName?: string | null; onRefresh?: () => void;
-  provider: AgentKind; accountLabel: string | null;
+  provider: AccountBrand; accountLabel: string | null;
   /** A SESSION's gauges: also offer its provider's other accounts (§14.115). */
   switchTarget?: AccountSwitchTarget | null;
   onClose?: () => void;
+  children?: ReactNode;
 }) {
   const label = accountLabel;
   return (
     <div className="usage-pop pop-kit" role="dialog" aria-label={label ? `Account usage: ${label}` : 'Account usage'}>
       {usage ? <UsageDetail usage={usage} vpsName={vpsName} onRefresh={onRefresh} accountLabel={accountLabel} /> : <>
-        <UsageHead provider={provider} vpsName={vpsName} onRefresh={onRefresh} />
-        <UsageAccount accountLabel={accountLabel} />
+        <UsageHead provider={provider} onRefresh={onRefresh} />
+        <UsageAccount accountLabel={accountLabel} vpsName={vpsName} />
         <div className="pop-tile"><div className="um-empty">No usage data yet.</div></div>
       </>}
-      {switchTarget ? <UsageAccountSwitch target={switchTarget} provider={provider}
+      {switchTarget && provider !== 'opencode' ? <UsageAccountSwitch target={switchTarget} provider={provider}
         renderGauges={(u) => <SwitchGauges usage={u} />} onDone={() => onClose?.()} /> : null}
+      {children}
     </div>
   );
 }
 
-export default function UsageMeter({ usage, vpsName, runtime = false, onRefresh, kind, accountLabel, switchTarget }: {
+export default function UsageMeter({ usage, vpsName, runtime = false, onRefresh, kind, accountLabel, switchTarget, children }: {
   usage: AccountUsage | null;
+  /** More blocks at the foot of the popover. */
+  children?: ReactNode;
   /** A session's meter: its popover offers the other accounts. */
   switchTarget?: AccountSwitchTarget | null;
   vpsName?: string | null;
@@ -319,7 +334,7 @@ export default function UsageMeter({ usage, vpsName, runtime = false, onRefresh,
 
   // The runtime panel keeps its third cell even before a first reading.
   if (!usage && !runtime) return null;
-  // The two headline windows; every gauge is on the hover and in the popover.
+  // The headline windows; every gauge is on the hover and in the popover.
   const cells = usageCells(usage, { scoped: false });
   const detail = [accountLabel ? `Account usage — ${accountLabel}` : 'Account usage', ...usageDetailLines(usage)].join('\n');
   // Worst severity across all limits → chip accent.
@@ -352,7 +367,7 @@ export default function UsageMeter({ usage, vpsName, runtime = false, onRefresh,
         ))}
       </button>)}
       {open ? <UsagePopover usage={usage} vpsName={vpsName} onRefresh={onRefresh} provider={provider} accountLabel={accountLabel}
-        switchTarget={switchTarget} onClose={() => setOpen(false)} /> : null}
+        switchTarget={switchTarget} onClose={() => setOpen(false)}>{children}</UsagePopover> : null}
     </div>
   );
 }
@@ -404,13 +419,14 @@ export function UsageRings({ usage, vpsName, onRefresh, kind, accountLabel, lead
   vpsName?: string | null;
   accountLabel: string | null;
   onRefresh?: () => void;
-  kind?: AgentKind | null;
+  /** `opencode` = an account with no agent (lib/accountGroups.ts). */
+  kind?: AccountBrand | null;
   /** Rendered first inside the button (or the dashboard link): the header
    *  account buttons put their logo + label there (app/AccountNav.tsx). */
   lead?: ReactNode;
   /** Extra class on the root, for surfaces that restyle the rings. */
   className?: string;
-  /** Who the account is, in full (name + email + machines): replaces
+  /** Who the account is, in full (name + email + plan): replaces
    *  `accountLabel` in the button's / link's tooltip and aria-label. */
   title?: string;
   /** Controlled popover state (the header account buttons keep it exclusive
@@ -426,8 +442,8 @@ export function UsageRings({ usage, vpsName, onRefresh, kind, accountLabel, lead
   onTriggerLeave?: () => void;
 }) {
   const root = `usage-rings${className ? ` ${className}` : ''}`;
-  const provider = asSessionProvider(kind);
-  const dashboard = PROVIDERS[provider].usageDashboardUrl;
+  const provider: AccountBrand = kind === 'opencode' ? kind : asSessionProvider(kind);
+  const dashboard = provider === 'opencode' ? null : PROVIDERS[provider].usageDashboardUrl;
   const [openState, setOpenState] = useState(false);
   const open = openProp ?? openState;
   const setOpen = useCallback((next: boolean) => {
@@ -439,7 +455,7 @@ export function UsageRings({ usage, vpsName, onRefresh, kind, accountLabel, lead
   const who = title ?? accountLabel;
   const now = useMinuteClock();
 
-  if (!usage && dashboard) {
+  if (!usage && dashboard && provider !== 'opencode') {
     return (
       <a className={`${root} usage-rings-link`} href={dashboard} target="_blank" rel="noopener noreferrer"
          title={`${who && lead ? `${who} — ` : ''}${providerText.usageOpenDashboard(provider)}`}

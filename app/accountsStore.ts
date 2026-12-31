@@ -17,9 +17,9 @@ type Snapshot = { loaded: boolean; data: AccountsResponse };
  *  reading never re-renders it (§14.115, app/usageStore.ts). */
 export type AccountList = Omit<AccountsResponse, 'usage' | 'resetNoticesSeen'>;
 type ListSnapshot = { loaded: boolean; data: AccountList };
-const EMPTY: AccountsResponse = { accounts: [], usage: {}, migration: { waiting: 0, unmatched: 0 }, resetNoticesSeen: [] };
+const EMPTY: AccountsResponse = { accounts: [], endpointAccounts: [], usage: {}, migration: { waiting: 0, unmatched: 0 }, resetNoticesSeen: [] };
 let snapshot: Snapshot = { loaded: false, data: EMPTY };
-let listSnapshot: ListSnapshot = { loaded: false, data: { accounts: EMPTY.accounts, migration: EMPTY.migration } };
+let listSnapshot: ListSnapshot = { loaded: false, data: { accounts: EMPTY.accounts, endpointAccounts: EMPTY.endpointAccounts, migration: EMPTY.migration } };
 let listKey = '';
 const listeners = new Set<() => void>();
 let unsubscribe: (() => void) | null = null;
@@ -29,10 +29,10 @@ function publish(next: Snapshot): void {
   snapshot = next;
   // A new list object only when the list itself changed (the 60s refetch
   // returns equal contents most of the time).
-  const key = JSON.stringify([next.loaded, next.data.accounts, next.data.migration]);
+  const key = JSON.stringify([next.loaded, next.data.accounts, next.data.endpointAccounts, next.data.migration]);
   if (key !== listKey) {
     listKey = key;
-    listSnapshot = { loaded: next.loaded, data: { accounts: next.data.accounts, migration: next.data.migration } };
+    listSnapshot = { loaded: next.loaded, data: { accounts: next.data.accounts, endpointAccounts: next.data.endpointAccounts, migration: next.data.migration } };
   }
   for (const l of listeners) l();
 }

@@ -64,7 +64,7 @@ export type LiveChange = 'beat' | 'progress' | null;
 export type LiveFoldOptions = {
   /** The stream's status is `thinking` (anything else: nothing is happening). */
   thinking: boolean;
-  /** The provider streams its text and reasoning as deltas (Codex, Cursor);
+  /** The provider streams its text and reasoning as deltas (Codex, Grok);
    *  Claude's phases come from `generation_progress.block` instead. */
   streamsText: boolean;
 };

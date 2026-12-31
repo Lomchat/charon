@@ -1,6 +1,6 @@
 import { isEffortValue } from './sessionCapabilities';
 import { decodeModelParams, encodeModelParams, isModelParamSet } from './modelParams';
-import type { CursorModelParameter, ModelPrice } from './types/api';
+import type { GrokModelParameter, ModelPrice } from './types/api';
 
 /** Public connection metadata. Credentials never belong in session list/detail payloads. */
 export type EndpointEngine = 'claude' | 'codex';
@@ -11,7 +11,7 @@ export type EndpointModel = {
   info?: { name: string; description?: string; family?: string; releaseDate?: string; input?: string[]; outputTokens?: number;
     reasoning?: boolean; tools?: boolean; price?: ModelPrice; tieredPrice?: boolean };
   /** Trusted catalog metadata, independently mapped to each native API. */
-  parameters?: Partial<Record<EndpointEngine, CursorModelParameter[]>>;
+  parameters?: Partial<Record<EndpointEngine, GrokModelParameter[]>>;
 };
 export type EndpointCheck = {
   ok: boolean; engine: EndpointEngine; model: string; vpsId?: string;
@@ -23,6 +23,13 @@ export type CustomEndpoint = {
   /** Optional dashboard link; stored metadata, never fetched by Charon. */
   usageUrl?: string;
   model: string; hasToken?: boolean; models?: EndpointModel[];
+  /** OpenCode Go: names the key without revealing it (derived by the hub, never
+   *  stored nor sent to an agent). Same key ⇒ same account, same limits. */
+  keyId?: string;
+  /** A saved OpenCode Go endpoint: its header button shows with no live session. */
+  alwaysShow?: boolean;
+  /** …and with no text: logo and gauges alone. */
+  hideName?: boolean;
   checks?: Partial<Record<EndpointEngine, EndpointCheck>>;
 };
 export type EndpointInput = CustomEndpoint & {
@@ -54,7 +61,7 @@ export function endpointEfforts(endpoint: CustomEndpoint | null | undefined, kin
   const check = endpointModelCheck(endpoint, kind, model);
   return check?.ok && check.model === model ? (check.effortLevels ?? []).filter((value) => isEffortValue(kind, value)) : [];
 }
-export function endpointParameters(endpoint: CustomEndpoint | null | undefined, kind: string, model: string): CursorModelParameter[] {
+export function endpointParameters(endpoint: CustomEndpoint | null | undefined, kind: string, model: string): GrokModelParameter[] {
   if (!endpoint || !supportsCustomEndpoint(kind) || !endpointModelCheck(endpoint, kind, model)?.ok) return [];
   const declared = endpoint.models?.find((m) => m.id === model)?.parameters?.[kind];
   if (declared) return declared;

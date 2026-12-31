@@ -38,7 +38,7 @@ export const HOUR_MS = 3_600_000;
 export function usageDetailLines(usage: AccountUsage | null): string[] {
   if (!usage?.ok) return [];
   const span = (kind: string, group?: string | null) =>
-    kind === 'session' || group === 'session' ? '5h' : kind === 'weekly_all' ? '7d (all)' : '7d';
+    kind === 'session' || group === 'session' ? '5h' : kind === 'monthly' ? '30d' : kind === 'weekly_all' ? '7d (all)' : '7d';
   const rows = usage.limits?.length
     ? usage.limits.map((l) => ({ name: `${l.scopeModel ? `${l.scopeModel} ` : ''}${span(l.kind, l.group)}`, pct: l.percent, resetsAt: l.resetsAt ?? null }))
     : [
@@ -51,10 +51,17 @@ export function usageDetailLines(usage: AccountUsage | null): string[] {
   });
 }
 
-/** A limit's window length. The payload does not carry it; the kind says it. */
-export function windowMsOf(kind: string | null | undefined, group?: string | null): number | null {
+/** A limit's window length. The payload does not carry it; the kind says it,
+ *  and for a month the day it ends (28 to 31 days, a billing cycle's). */
+export function windowMsOf(kind: string | null | undefined, group?: string | null, resetsAt?: string | null): number | null {
   if (kind === 'session' || group === 'session') return 5 * HOUR_MS;
   if (group === 'weekly' || kind?.startsWith('weekly')) return 168 * HOUR_MS;
+  if (kind === 'monthly') {
+    const end = new Date(resetsAt ?? NaN);
+    if (!Number.isFinite(end.getTime())) return null;
+    // Day 0 of the end's month = the length of the month before it.
+    return new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), 0)).getUTCDate() * 24 * HOUR_MS;
+  }
   return null;
 }
 
@@ -85,9 +92,10 @@ export type UsageCell = {
   scoped: boolean;
 };
 
-/** Both headline windows and every model-specific cap the endpoint currently
+/** The headline windows (5h, 7d, and the month where the plan has one:
+ *  OpenCode Go) and every model-specific cap the endpoint currently
  *  reports (e.g. Fable) — it only returns the relevant scoped limits, so a
- *  truthy scopeModel is enough, no extra filtering. `scoped: false` = the two
+ *  truthy scopeModel is enough, no extra filtering. `scoped: false` = the
  *  headline windows alone: the compact gauges, whose hover lists every one
  *  (`usageDetailLines`) — six pills in a header cell read as noise. */
 export function usageCells(usage: AccountUsage | null, opts: { scoped?: boolean } = {}): UsageCell[] {
@@ -99,11 +107,14 @@ export function usageCells(usage: AccountUsage | null, opts: { scoped?: boolean 
   // nothing; no reading at all keeps both placeholders. An ok reading always
   // has at least one window (usagePoll.ts turns an empty one into an error).
   const complete = !!usage?.ok && usage.fetchedAt > 0;
+  const month = usage?.limits?.find((l) => l.kind === 'monthly');
   return [
     ...(!complete || usage?.fiveHour ? [{ k: '5h', name: '5-hour window', pct: usage?.fiveHour?.utilization ?? null,
       resetsAt: usage?.fiveHour?.resetsAt ?? null, windowMs: 5 * HOUR_MS, scoped: false }] : []),
     ...(!complete || usage?.sevenDay ? [{ k: '7d', name: 'Weekly window (all models)', pct: usage?.sevenDay?.utilization ?? null,
       resetsAt: usage?.sevenDay?.resetsAt ?? null, windowMs: 168 * HOUR_MS, scoped: false }] : []),
+    ...(month ? [{ k: '30d', name: 'Monthly window', pct: month.percent, sev: month.severity,
+      resetsAt: month.resetsAt ?? null, windowMs: windowMsOf('monthly', null, month.resetsAt), scoped: false }] : []),
     ...scoped.map((l) => ({
       k: l.scopeModel as string, name: `${l.scopeModel} weekly cap`, pct: l.percent, sev: l.severity,
       resetsAt: l.resetsAt ?? null, windowMs: windowMsOf(l.kind, l.group), scoped: true,

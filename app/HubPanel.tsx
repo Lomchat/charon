@@ -30,6 +30,7 @@ import {
 } from './tabStore';
 import ShellTerminal from './ShellTerminal';
 import ConfirmModal from './ConfirmModal';
+import DeleteSessionsModal from './DeleteSessionsModal';
 import PermissionPopup from './PermissionPopup';
 import InstallNotificationPopup from './InstallNotificationPopup';
 import { useCrossSessionInteractionFeed } from './useCrossSessionInteractionFeed';
@@ -50,6 +51,7 @@ import type { SyncRev } from '@/lib/sync/rev';
 import { applyTheme } from './themeClient';
 import { applyDensity } from './density';
 import { applyFileIcons } from './fileIconStyle';
+import { applyDictationLang } from './dictation';
 import SessionContextMenu from './SessionContextMenu';
 import ProviderAccountMenu from './ProviderAccountMenu';
 import { useAccountList } from './accountsStore';
@@ -74,6 +76,7 @@ import { preloadUsage } from './usage/usageData';
 import { openUsage } from './usage/usageModalStore';
 import { accountGroupRepresentative, buildAccountGroups, type AccountGroup } from '@/lib/accountGroups';
 import { useShowHidden } from './showPaused';
+import { refreshEndpointAccountUsage, useEndpointAccountsFeed } from './endpointUsage';
 import { dropOtherLoginUsage, putUsage, useUsageFeed } from './usageStore';
 import { useKeptAlive, useLatest, useMountOrder, useStableCallback } from './useStable';
 import { backendAvailability, type VpsFixAction } from './vpsHealth';
@@ -274,7 +277,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
   // ONE bag, not N named fields: the `latest`s are keyed by the registry's
   // declared `latestKey` (§14.102), so a newly declared release line reaches
   // the sidebar, the health chips and the data modal without another four-file
-  // prop rename — which is precisely what the Cursor axis did NOT get, leaving
+  // prop rename — which is precisely what the Grok axis did NOT get, leaving
   // it comparing against `undefined` on every consumer.
   const [buildMeta, setBuildMeta] = useState<VpsStalenessBaselines>({
     builtPyzSha: builtPyzSha ?? null,
@@ -397,6 +400,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
   const [hubLogin, setHubLogin] = useState<{ provider: AgentKind; accountId: string | null } | null>(null);
   // The list only: a usage reading must not re-render the hub (usageStore.ts).
   const accountsState = useAccountList();
+  const { endpointAccounts } = accountsState.data;
   // Unified "new session" wizard (VPS → path → name). `kind` is fixed by the
   // button that opened it (＋Agent vs ＋Shell).
   const [wizard, setWizard] = useState<null | { kind: 'agent' | 'shell'; vpsId?: string; cwd?: string | null; agentKind?: AgentKind; accountProfile?: string; offerShell?: boolean }>(null);
@@ -1019,19 +1023,24 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
     [sessions, showHidden],
   );
   const accountGroups = useMemo(
-    () => profilesLoaded ? buildAccountGroups({ sessions: viewSessions, profiles, enabled: backends, vpsName: vpsNameOf }) : [],
-    [profilesLoaded, viewSessions, profiles, backends, vpsNameOf],
+    () => profilesLoaded ? buildAccountGroups({ sessions: viewSessions, profiles, endpointAccounts, enabled: backends, vpsName: vpsNameOf }) : [],
+    [profilesLoaded, viewSessions, profiles, endpointAccounts, backends, vpsNameOf],
   );
   const vpsReachable = useCallback(
     (id: string) => vpsList.find((v) => v.id === id)?.agentStatus === 'ok',
     [vpsList],
   );
+  useEndpointAccountsFeed(accountGroups.flatMap((g) => g.endpointAccount ?? []));
   const refreshAccountGroupUsage = useCallback((g: AccountGroup) => {
+    if (g.provider === 'opencode') {
+      if (g.endpointAccount) refreshEndpointAccountUsage(g.endpointAccount.id, true);
+      return;
+    }
     const r = accountGroupRepresentative(g, vpsReachable);
     refreshUsage(r.vpsId, g.provider, r.profileId, true);
   }, [vpsReachable, refreshUsage]);
   const accountUsageTargets = accountGroups
-    .filter((g) => !PROVIDERS[g.provider].usageDashboardUrl)
+    .filter((g) => g.provider !== 'opencode' && !PROVIDERS[g.provider].usageDashboardUrl)
     .flatMap((g) => g.members.map((m) => `${m.vpsId}\u0000${g.provider}\u0000${m.profileId}`))
     .join('\u0001');
   useEffect(() => {
@@ -1677,6 +1686,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
         return sameBackends(prev, next) ? prev : next;
       });
       setNotificationSoundChoice({ finished: s[NOTIFICATION_SOUND_KEYS.finished], error: s[NOTIFICATION_SOUND_KEYS.error] });
+      applyDictationLang(s['app.dictation_lang']);
       const look = { theme: s['app.theme'], density: s['app.density'], icons: s['app.file_icons'] };
       setSavedLook((prev) => (prev && prev.theme === look.theme && prev.density === look.density
         && prev.icons === look.icons ? prev : look));
@@ -1917,7 +1927,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
   }
 
   // Permanent deletion (DB cascade on the server side). The caller must
-  // have confirmed — the context menu goes through `<ConfirmModal>`
+  // have confirmed — the context menu goes through `<DeleteSessionsModal>`
   // (`confirmDelete` state), no native confirm() here. No more soft-kill
   // (`status='killed'` which kept the row in DB for post-mortem inspection)
   // — the rework merged kill→delete (cf. CLAUDE.md §10). To pause the
@@ -2669,7 +2679,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
       <ResetsModalHost />
       {/* THE usage modal (§14.141): the header button and the gauges open it. */}
       <UsageModalHost onOpenSession={openSessionFromPanel} />
-      {accountsOpen && <AccountsModal enabled={(p) => backends[p]} onClose={() => setAccountsOpen(false)}
+      {accountsOpen && <AccountsModal enabled={(p) => backends[p]} vpsList={vpsList} onClose={() => setAccountsOpen(false)}
         onLogin={(provider, account) => setHubLogin({ provider, accountId: account?.id ?? null })} />}
       {hubLogin && <AccountLoginModal key={`${hubLogin.provider}:${hubLogin.accountId ?? 'new'}`} provider={hubLogin.provider}
         accountId={hubLogin.accountId} onClose={() => { setHubLogin(null); void refreshAccountProfiles(); }} />}
@@ -2999,54 +3009,18 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
         />
       )}
 
-      {confirmDelete && (() => {
-        // A session never goes without its sub-sessions (§14.93): named, in red.
-        const alsoDeleted = subSessionsDeletedWith(confirmDelete.map((s) => s.id), sessions);
-        const total = confirmDelete.length + alsoDeleted.length;
-        return (
-        <ConfirmModal
-          title={confirmDelete.length === 1 ? 'Delete session' : `Delete ${confirmDelete.length} sessions`}
-          confirmLabel={total === 1 ? 'Delete permanently' : `Delete ${total} permanently`}
-          busyLabel="Deleting…"
+      {confirmDelete && (
+        <DeleteSessionsModal
+          targets={confirmDelete}
+          sessions={sessions}
           onConfirm={() => {
             // Start, close, then let the red sidebar card own progress.
             for (const session of confirmDelete) deleteSessionOne(session.id);
             setConfirmDelete(null);
           }}
           onClose={() => setConfirmDelete(null)}
-        >
-          {confirmDelete.length === 1 ? (
-            <div className="confirm-target">
-              <span className="ct-name">
-                {confirmDelete[0].name || confirmDelete[0].cwd.split('/').slice(-2).join('/')}
-              </span>
-              <span className="ct-sub">{confirmDelete[0].cwd}</span>
-            </div>
-          ) : (
-            <ul className="confirm-list">
-              {confirmDelete.map((session) => (
-                <li key={session.id}>{session.name || session.cwd.split('/').slice(-2).join('/')}</li>
-              ))}
-            </ul>
-          )}
-          {alsoDeleted.length > 0 && (
-            <div className="confirm-cascade" role="alert">
-              <p>
-                <b>{alsoDeleted.length} sub-session{alsoDeleted.length === 1 ? '' : 's'}</b>
-                {confirmDelete.length === 1 ? ' of this session' : ' of these sessions'} will be deleted too:
-              </p>
-              <ul className="confirm-list">
-                {alsoDeleted.map((s) => <li key={s.id}>{s.name || (s.handle ? `@${s.handle}` : s.id.slice(0, 8))}</li>)}
-              </ul>
-            </div>
-          )}
-          <p className="confirm-text">
-            {confirmDelete.length === 1 ? 'The session and its whole history are deleted for good. To keep them, pause the session instead.'
-              : 'These sessions and their whole histories are deleted for good. To keep them, pause them instead.'}
-          </p>
-        </ConfirmModal>
-        );
-      })()}
+        />
+      )}
     </div>
     </PanelLayoutProvider>
   );

@@ -76,14 +76,14 @@ const FOES: Record<FoeType, {
   grunt: { art: 'claude', hp: 2, speed: 35, r: 6, score: 10, cost: 1, from: 1, scale: 1, weight: 5 },
   drone: { art: 'drone', hp: 1, speed: 62, r: 4, score: 5, cost: 0.5, from: 2, scale: 2, fly: true, weight: 4 },
   gunner: { art: 'codex', hp: 3, speed: 25, r: 6, score: 25, cost: 2, from: 2, scale: 1, weight: 3 },
-  dasher: { art: 'cursor', hp: 2, speed: 28, r: 6, score: 30, cost: 2, from: 2, scale: 1, weight: 3 },
+  dasher: { art: 'grok', hp: 2, speed: 28, r: 6, score: 30, cost: 2, from: 2, scale: 1, weight: 3 },
   bomber: { art: 'claude', hp: 2, speed: 54, r: 6, score: 20, cost: 2, from: 3, scale: 1, weight: 2, tint: '#ff3b3b' },
   tank: { art: 'codex', hp: 21, speed: 15, r: 12, score: 150, cost: 7, from: 5, scale: 2, weight: 1 },
-  boss: { art: 'cursor', hp: 150, speed: 19, r: 18, score: 1500, cost: 0, from: 5, scale: 3, weight: 0 },
+  boss: { art: 'grok', hp: 150, speed: 19, r: 18, score: 1500, cost: 0, from: 5, scale: 3, weight: 0 },
 };
 
 /** What each of the island's own robots fights as, by the sprite it wears. */
-const FOE_OF_ROBOT: Record<RobotKind, FoeType> = { claude: 'grunt', codex: 'gunner', cursor: 'dasher' };
+const FOE_OF_ROBOT: Record<RobotKind, FoeType> = { claude: 'grunt', codex: 'gunner', grok: 'dasher' };
 
 type Foe = {
   type: FoeType; x: number; y: number; hp: number; maxHp: number; speed: number;

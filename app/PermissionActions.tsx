@@ -10,7 +10,7 @@ import { supportsSessionCapability, type SessionProvider } from '@/lib/sessionCa
  * labelled with its scope, exactly the choices its terminal dialog lists; none
  * when it offered none (its safety checks, for one). Elsewhere: the provider's
  * native session grant (`sessionGrant`: Codex, agy); none where it cannot be
- * kept (Cursor).
+ * kept (Grok).
  */
 export default function PermissionActions({ kind, suggestions, onRespond }: {
   kind: SessionProvider | undefined;

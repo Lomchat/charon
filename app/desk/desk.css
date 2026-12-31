@@ -624,7 +624,7 @@
 /* The provider, as the colour of its robot. */
 .dk-limits-brief i { width: 7px; height: 7px; background: #d97757; box-shadow: 0 0 0 1px var(--dk-edge); }
 .dk-limits-brief i[data-kind='codex'] { background: #d5d9e2; }
-.dk-limits-brief i[data-kind='cursor'] { background: #586882; }
+.dk-limits-brief i[data-kind='grok'] { background: #586882; }
 
 .dk-limits-list { display: flex; flex-direction: column; border-top: 2px solid var(--dk-line); }
 .dk-account { display: flex; gap: 8px; padding: 7px 10px 8px 8px; border-bottom: 2px solid var(--dk-line); }
@@ -775,7 +775,7 @@
 /* The provider, as the colour of its robot. */
 .dk-acct-chip > i { flex: none; width: 7px; height: 7px; background: #d97757; box-shadow: 0 0 0 1px var(--dk-edge); }
 .dk-acct-chip[data-kind='codex'] > i { background: #d5d9e2; }
-.dk-acct-chip[data-kind='cursor'] > i { background: #586882; }
+.dk-acct-chip[data-kind='grok'] > i { background: #586882; }
 
 .dk-acct-pop {
   position: absolute;
@@ -1608,6 +1608,7 @@
 }
 .desk .dk-sv .app-input-bar.is-compact .ci-send-col { order: 2; flex: 0 0 auto; flex-direction: row; gap: 6px; }
 .desk .dk-sv .app-input-bar.is-compact .ci-send-col .ci-attach,
+.desk .dk-sv .app-input-bar.is-compact .ci-send-col .ci-mic,
 .desk .dk-sv .app-input-bar.is-compact .ci-send-col .aside,
 .desk .dk-sv .app-input-bar.is-compact .ci-send-col .send {
   flex: 0 0 auto;
@@ -1622,6 +1623,7 @@
 .desk .dk-sv .app-input-bar.is-compact .aside-label { display: none; }
 .desk .dk-sv .app-input-bar.is-compact .send-icon { display: block; }
 .desk .dk-sv .app-input-bar.is-compact .ci-attach svg,
+.desk .dk-sv .app-input-bar.is-compact .ci-mic svg,
 .desk .dk-sv .app-input-bar.is-compact .aside svg,
 .desk .dk-sv .app-input-bar.is-compact .send-icon { width: 15px; height: 15px; }
 .desk .dk-sv .app-input-bar.is-compact .ci-drop-card { padding: 14px 16px; font-size: 11px; }

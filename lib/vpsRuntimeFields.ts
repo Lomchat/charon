@@ -9,7 +9,7 @@ import { PROVIDERS, SESSION_PROVIDERS } from './sessionCapabilities';
  * third backend landed: the SSE `vps_status` payload dropped the cursor keys on
  * the floor, the browser merge ignored them, the poll snapshot carried them but
  * the equality check did not, and the post-update patch forgot them. Net effect:
- * a sign-in in one tab never reached another, and `cursorAvailable=1` kept
+ * a sign-in in one tab never reached another, and `grokAvailable=1` kept
  * reading "not installed" until F5.
  *
  * So the list is DERIVED: agent-level fields, plus every column the provider

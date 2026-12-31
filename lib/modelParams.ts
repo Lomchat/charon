@@ -1,4 +1,4 @@
-import type { CursorModel, CursorModelParameter } from './types/api';
+import type { GrokModel, GrokModelParameter } from './types/api';
 
 /**
  * Per-model parameters: the shape a provider takes when its reasoning axis is
@@ -6,7 +6,7 @@ import type { CursorModel, CursorModelParameter } from './types/api';
  * lib/sessionCapabilities.ts).
  *
  * Claude and Codex have one global effort vocabulary, so a session's effort is
- * a word from a fixed list. Cursor does not: each model ships its OWN knobs —
+ * a word from a fixed list. Grok does not: each model ships its OWN knobs —
  * one reasoning ladder (`effort` / `reasoning` / `reasoning_effort`, whose
  * rungs differ per model) plus independent switches (`thinking`, `fast`,
  * `context`). `claude-opus-5` alone has 5 × 2 × 2 × 2 = 32 combinations.
@@ -109,7 +109,7 @@ export function joinModelSpec(id: string, params: ModelParamSet | null | undefin
 
 // ── Reading a model's knobs ─────────────────────────────────────────────────
 
-/** Cursor pads some display names with U+200B to make duplicates unique
+/** Grok pads some display names with U+200B to make duplicates unique
  *  ("Fast", "Fast​", "Fast​​"). Invisible here, so strip it. */
 function clean(text: string | null | undefined): string {
   return (text ?? '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
@@ -123,7 +123,7 @@ function clean(text: string | null | undefined): string {
  *  "Fast" the rows would read "" and "Fast". So a boolean is always on/off,
  *  which is what the group header leaves to say. Everything else keeps the
  *  catalog's own word (Low, Extra High, 300K, 1M). */
-export function paramValueLabel(param: CursorModelParameter, value: string): string {
+export function paramValueLabel(param: GrokModelParameter, value: string): string {
   if (value === 'true') return 'on';
   if (value === 'false') return 'off';
   return clean(param.values?.find((v) => v.value === value)?.label) || value;
@@ -131,22 +131,22 @@ export function paramValueLabel(param: CursorModelParameter, value: string): str
 
 /** An on/off knob (`fast`, `thinking`): exactly the values true and false.
  *  Shown as a switch beside the effort control, never inside it. */
-export function isSwitchParam(param: CursorModelParameter): boolean {
+export function isSwitchParam(param: GrokModelParameter): boolean {
   const values = (param.values ?? []).map((v) => v.value).sort();
   return values.length === 2 && values[0] === 'false' && values[1] === 'true';
 }
 
-export function paramLabel(param: CursorModelParameter): string {
+export function paramLabel(param: GrokModelParameter): string {
   return clean(param.label) || param.id;
 }
 
 export type ModelAxes = {
   /** The model's reasoning ladder, if it has one. */
-  reasoning: CursorModelParameter | null;
+  reasoning: GrokModelParameter | null;
   /** Its independent switches, catalog order preserved. */
-  extra: CursorModelParameter[];
+  extra: GrokModelParameter[];
   /** Every parameter, reasoning first — the order the effort picker groups in. */
-  all: CursorModelParameter[];
+  all: GrokModelParameter[];
   /** The values of the catalog's default variant: what the provider applies
    *  when the session's effort column is empty. */
   defaults: ModelParamSet;
@@ -160,7 +160,7 @@ export type ModelAxes = {
  * HUB-side on purpose: the agent forwards the catalog verbatim, so recognising
  * a newly-named ladder is a hub deploy rather than a fleet-wide agent rollout.
  */
-export function modelAxes(model: CursorModel | null | undefined): ModelAxes {
+export function modelAxes(model: GrokModel | null | undefined): ModelAxes {
   const params = model?.parameters ?? [];
   const reasoning = params.find((p) => REASONING_PARAM_IDS.includes(p.id)) ?? null;
   const extra = params.filter((p) => p !== reasoning);
@@ -198,7 +198,7 @@ export function modelAxes(model: CursorModel | null | undefined): ModelAxes {
 
 /** Does `model` offer `value` for `param`? A knob with no listed values
  *  cannot be checked, so it accepts anything. */
-function offers(param: CursorModelParameter, value: string): boolean {
+function offers(param: GrokModelParameter, value: string): boolean {
   return !param.values?.length || param.values.some((v) => v.value === value);
 }
 
@@ -216,7 +216,7 @@ function offers(param: CursorModelParameter, value: string): boolean {
  * a guess.
  */
 export function adaptModelParams(
-  model: CursorModel | null | undefined, params: ModelParamSet,
+  model: GrokModel | null | undefined, params: ModelParamSet,
 ): ModelParamSet {
   if (!model) return params;
   const axes = modelAxes(model);
@@ -241,7 +241,7 @@ export function adaptModelParams(
  * survives (= the model's own default variant).
  */
 export function adaptEffortForModel(
-  models: readonly CursorModel[], modelId: string | null | undefined,
+  models: readonly GrokModel[], modelId: string | null | undefined,
   effort: string | null | undefined,
 ): string | null {
   const params = decodeModelParams(effort);

@@ -101,12 +101,7 @@ from .stream_metrics import TurnThroughput
 from .log_rotate import rotate_if_needed, rotation_loop
 from .child_ledger import ChildLedger, reap_orphans
 from .providers import DEFAULT_KIND, PROVIDER_KINDS, get_provider
-from .cursor_runtime import (
-    CURSOR_AVAILABLE,
-    CURSOR_IMPORT_ERROR,
-    CURSOR_SDK_VERSION,
-)
-from . import antigravity_runtime
+from . import antigravity_runtime, grok_runtime
 from .session import AgentSession, SDK_AVAILABLE, SDK_IMPORT_ERROR, SDK_VERSION
 from .codex_session import (
     CODEX_AVAILABLE,
@@ -343,6 +338,8 @@ class Server:
         self.kill_waiters: dict[str, asyncio.Future] = {}
         # peer_schedule requests awaiting the hub's peer_schedule_resolve.
         self.schedule_waiters: dict[str, asyncio.Future] = {}
+        # peer_usage requests awaiting the hub's peer_usage_resolve.
+        self.usage_waiters: dict[str, asyncio.Future] = {}
         # In-flight spawns per parent: counted with the live children so parallel
         # calls cannot all pass the limit before any child exists.
         self.spawn_pending: dict[str, int] = {}
@@ -686,6 +683,12 @@ class Server:
             msg = payload.get("msg")
             if isinstance(msg, str) and msg:
                 row["_turn_error"] = msg[:2000]
+            return
+        # What a failed turn said of itself, in place of an answer.
+        why = payload.get("message") if event == "turn_error" else \
+            payload.get("summary") if event == "provider_notice" and payload.get("declined") else None
+        if isinstance(why, str) and why:
+            row["_turn_error"] = why[:2000]
             return
         if event != "stop" or row.get("_completing"):
             return
@@ -1335,7 +1338,8 @@ class Server:
             # `assistant_text` is the durable copy.
             "assistant_preview",
             "tool_progress", "edit_progress", "plan_progress",
-            "codex_signal", "peer_spawn_request", "peer_kill_request", "peer_schedule_request", "compacting",
+            "codex_signal", "peer_spawn_request", "peer_kill_request", "peer_schedule_request",
+            "peer_usage_request", "compacting",
             # Which runtime a session runs in: hello re-states it on connect.
             "session_runtime",
             # A peer answer waits for this sleeping session: the hub wakes it.
@@ -1580,6 +1584,12 @@ class Server:
         return row
 
     @staticmethod
+    def _grok_hello() -> dict[str, Any]:
+        available, error = grok_runtime.availability()
+        return {"grok_available": available, "grok_error": error,
+                "grok_version": grok_runtime.runtime_version()}
+
+    @staticmethod
     def _antigravity_hello() -> dict[str, Any]:
         available, error = antigravity_runtime.availability()
         return {"antigravity_available": available, "antigravity_error": error,
@@ -1587,7 +1597,7 @@ class Server:
 
     def _runtime_versions(self) -> dict[str, Any]:
         return {"claude": SDK_VERSION, "codex": CODEX_SDK_VERSION,
-                "codex_cli": CODEX_CLI_VERSION, "cursor": CURSOR_SDK_VERSION,
+                "codex_cli": CODEX_CLI_VERSION, "grok": grok_runtime.runtime_version(),
                 "antigravity": antigravity_runtime.runtime_version()}
 
     def _current_versions(self) -> dict[str, Any]:
@@ -2277,6 +2287,7 @@ class Server:
         if len(task.encode("utf-8")) > _PEER_MESSAGE_MAX:
             raise RpcError(ERR_INVALID_PARAMS, "task exceeds 16 KiB")
         name = self._spawn_text(params, "name")
+        account = self._spawn_text(params, "account")
         model = self._spawn_text(params, "model")
         effort = self._spawn_text(params, "effort")
         mode = self._spawn_text(params, "mode")
@@ -2327,6 +2338,7 @@ class Server:
                 "request_id": request_id, "task": task, "name": name,
                 "provider": provider, "model": model, "effort": effort,
                 "mode": mode, "cwd": cwd, **({"unattended": True} if unattended else {}),
+                **({"account": account} if account else {}),
             })
             try:
                 outcome = await asyncio.wait_for(fut, _SPAWN_HUB_TIMEOUT_S)
@@ -2353,6 +2365,11 @@ class Server:
             "mode": outcome.get("mode"),
             "mode_clamped": bool(outcome.get("mode_clamped")),
         }
+        if type(outcome.get("account")) is int:
+            result["account"] = outcome["account"]
+        warning = outcome.get("usage_warning")
+        if isinstance(warning, str) and warning:
+            result["usage_warning"] = warning[:500]
         send_params = {"source_session_id": source_id, "handle": child_handle, "message": task}
         deadline = time.monotonic() + _SPAWN_READY_TIMEOUT_S
         while time.monotonic() < deadline and not self._peer_ready(child_id):
@@ -2497,6 +2514,29 @@ class Server:
         result = outcome.get("result")
         return {"ok": True, **(result if isinstance(result, dict) else {})}
 
+    async def _peer_usage(self, params: dict[str, Any]) -> dict[str, Any]:
+        """What is left of the plans a sub-session would run on. The hub alone
+        polls the accounts: this carries the question there."""
+        source_id = params.get("source_session_id")
+        if not isinstance(source_id, str) or source_id not in self.sessions:
+            raise RpcError(ERR_SESSION_NOT_FOUND, "peer source session not found")
+        if not self.subscribers.get(source_id):
+            raise RpcError(ERR_SESSION_DEAD, "the Charon hub is not connected")
+        request_id = uuid.uuid4().hex
+        fut: asyncio.Future = asyncio.get_running_loop().create_future()
+        self.usage_waiters[request_id] = fut
+        try:
+            self._emit({"event": "peer_usage_request", "session_id": source_id, "request_id": request_id})
+            outcome = await asyncio.wait_for(fut, _SPAWN_HUB_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            raise RpcError(ERR_INTERNAL, "the hub did not answer (it may be too old to tell)")
+        finally:
+            self.usage_waiters.pop(request_id, None)
+        if not outcome.get("ok"):
+            raise RpcError(ERR_INTERNAL, str(outcome.get("error") or "the hub could not tell")[:500])
+        result = outcome.get("result")
+        return {"ok": True, **(result if isinstance(result, dict) else {})}
+
     def _peer_abandon_source(self, source_id: str) -> None:
         """A deleted session hears nothing more: answers waiting for it go."""
         for row in self.peer_messages.values():
@@ -2567,16 +2607,15 @@ class Server:
         "cli_agents",
         "peer_list", "peer_send", "peer_spawn", "peer_spawn_resolve", "peer_interrupt",
         "peer_kill", "peer_kill_resolve", "peer_schedule", "peer_schedule_resolve",
+        "peer_usage", "peer_usage_resolve",
         "peer_status", "peer_conversation", "peer_inbox", "peer_read", "peer_hidden_set",
         "hello", "ping", "list_sessions", "get_usage", "account_profiles",
         "accounts_set", "accounts_list", "accounts_merge_history", "accounts_transcript_check",
         "list_codex_models", "list_codex_threads", "get_codex_usage",
         "codex_login_start", "codex_login_status", "codex_login_cancel",
         "codex_login_api_key", "codex_logout", "codex_auth_status", "codex_archive_thread", "codex_unarchive_thread",
-        "cursor_login_start", "cursor_login_status", "cursor_login_cancel",
-        "cursor_auth_status", "cursor_logout",
-        "cursor_list_models", "cursor_list_agents", "cursor_agent_messages",
-        "cursor_archive_agent", "cursor_unarchive_agent",
+        "grok_login_start", "grok_login_status", "grok_login_cancel",
+        "grok_list_models", "grok_usage", "grok_list_sessions", "grok_session_messages", "grok_fork",
         "antigravity_login_start", "antigravity_login_submit", "antigravity_login_cancel",
         "antigravity_list_models", "antigravity_list_sessions", "antigravity_session_messages",
         "antigravity_quota", "antigravity_fork",
@@ -2596,7 +2635,7 @@ class Server:
     _SESSION_METHODS = frozenset({
         "start_session", "subscribe", "unsubscribe", "send_input", "interrupt",
         "set_permission_mode", "set_model", "set_effort", "set_session_name",
-        "side_question", "set_goal", "prompt_suggestion",
+        "side_question", "set_goal", "set_switch_on_flag", "prompt_suggestion",
         "set_session_handle",
         "fork_session", "compact_session", "rollback_session", "review_session",
         "codex_fork_points",
@@ -2645,11 +2684,8 @@ class Server:
                 "codex_error": CODEX_IMPORT_ERROR,
                 "codex_sdk_version": CODEX_SDK_VERSION,
                 "codex_cli_version": CODEX_CLI_VERSION,
-                # Cursor availability (§14.103). Same no-null-clobber contract:
-                # an agent predating this simply omits them.
-                "cursor_available": CURSOR_AVAILABLE,
-                "cursor_error": CURSOR_IMPORT_ERROR,
-                "cursor_sdk_version": CURSOR_SDK_VERSION,
+                # Grok Build: the managed `grok` binary (grok_runtime).
+                **self._grok_hello(),
                 # Antigravity: the managed `agy` binary (antigravity_runtime).
                 # Read per hello: the update flow installs it under a live
                 # daemon. Same no-null-clobber contract.
@@ -2784,6 +2820,17 @@ class Server:
 
         if method == "peer_schedule":
             return await self._peer_schedule(params)
+
+        if method == "peer_usage":
+            return await self._peer_usage(params)
+
+        if method == "peer_usage_resolve":
+            request_id = params.get("request_id")
+            fut = self.usage_waiters.get(request_id) if isinstance(request_id, str) else None
+            if fut is None or fut.done():
+                return {"ok": True, "known": False}
+            fut.set_result(params)
+            return {"ok": True, "known": True}
 
         if method == "peer_schedule_resolve":
             request_id = params.get("request_id")
@@ -3285,41 +3332,33 @@ class Server:
             from . import antigravity_catalog
             return await antigravity_catalog.fork_session(params)
 
-        # ── Cursor (§14.103) ────────────────────────────────────────────────
-        # Sign-in is the SDK's browser-link flow driven through the wheel's own
-        # Node runtime (cursor_login); the catalog and agent management go
-        # through a SHORT-LIVED bridge so a box with no live session can still
-        # answer "which models?" and "what is importable?".
-        if method == "cursor_login_start":
-            from . import cursor_login
-            return await cursor_login.login_start(params)
-        if method == "cursor_login_status":
-            from . import cursor_login
-            return await cursor_login.login_status(params)
-        if method == "cursor_login_cancel":
-            from . import cursor_login
-            return await cursor_login.login_cancel(params)
-        if method == "cursor_auth_status":
-            from . import cursor_login
-            return await cursor_login.auth_status(params)
-        if method == "cursor_logout":
-            from . import cursor_login
-            return await cursor_login.logout(params)
-        if method == "cursor_list_models":
-            from . import cursor_catalog
-            return await cursor_catalog.list_models(params)
-        if method == "cursor_list_agents":
-            from . import cursor_catalog
-            return await cursor_catalog.list_agents(params)
-        if method == "cursor_agent_messages":
-            from . import cursor_catalog
-            return await cursor_catalog.agent_messages(params)
-        if method == "cursor_archive_agent":
-            from . import cursor_catalog
-            return await cursor_catalog.set_archived(params, True)
-        if method == "cursor_unarchive_agent":
-            from . import cursor_catalog
-            return await cursor_catalog.set_archived(params, False)
+        # ── Grok Build (`grok` over ACP) ─────────────────────────────────
+        # Sign-in drives `grok login --device-auth` (a link, nothing to paste);
+        # the rest goes through a SHORT-LIVED `grok agent stdio`.
+        if method == "grok_login_start":
+            from . import grok_login
+            return await grok_login.login_start(params)
+        if method == "grok_login_status":
+            from . import grok_login
+            return await grok_login.login_status(params)
+        if method == "grok_login_cancel":
+            from . import grok_login
+            return await grok_login.login_cancel(params)
+        if method == "grok_list_models":
+            from . import grok_catalog
+            return await grok_catalog.list_models(params)
+        if method == "grok_usage":
+            from . import grok_catalog
+            return await grok_catalog.usage(params)
+        if method == "grok_list_sessions":
+            from . import grok_catalog
+            return await grok_catalog.list_sessions(params)
+        if method == "grok_session_messages":
+            from . import grok_catalog
+            return await grok_catalog.session_messages(params)
+        if method == "grok_fork":
+            from . import grok_catalog
+            return await grok_catalog.fork_session(params)
 
         raise RpcError(ERR_METHOD_NOT_FOUND, f"unknown method: {method}")
 

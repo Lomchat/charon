@@ -58,8 +58,8 @@ describe('childSpawnMode', () => {
     expect(m('claude', 'auto', 'claude', 'acceptEdits')).toEqual({ mode: 'acceptEdits', clamped: false });
     expect(m('claude', 'auto', 'claude', 'bypass')).toEqual({ mode: 'auto', clamped: true });
     expect(m('codex', 'workspace-write', 'codex', 'accept-all')).toEqual({ mode: 'workspace-write', clamped: true });
-    expect(m('cursor', 'agent', 'cursor', 'force')).toEqual({ mode: 'agent', clamped: true });
-    expect(m('cursor', 'force', 'cursor', 'force')).toEqual({ mode: 'force', clamped: false });
+    expect(m('grok', 'auto', 'grok', 'always-approve')).toEqual({ mode: 'auto', clamped: true });
+    expect(m('grok', 'always-approve', 'grok', 'always-approve')).toEqual({ mode: 'always-approve', clamped: false });
   });
   it('same provider, nothing requested: the parent mode', () => {
     expect(m('claude', 'acceptEdits', 'claude')).toEqual({ mode: 'acceptEdits', clamped: false });
@@ -69,16 +69,34 @@ describe('childSpawnMode', () => {
     // claude auto = 2/3 -> codex workspace-write (1/2) is the highest <= 0.667
     expect(m('claude', 'auto', 'codex')).toEqual({ mode: 'workspace-write', clamped: false });
     // claude bypass = 1 -> everything allowed
-    expect(m('claude', 'bypass', 'cursor')).toEqual({ mode: 'force', clamped: false });
+    expect(m('claude', 'bypass', 'grok')).toEqual({ mode: 'always-approve', clamped: false });
     // codex read-only = 0 -> the least permissive
-    expect(m('codex', 'read-only', 'cursor')).toEqual({ mode: 'plan', clamped: false });
-    // codex workspace-write = 0.5 -> cursor sandbox (1/3) not agent (2/3)
-    expect(m('codex', 'workspace-write', 'cursor')).toEqual({ mode: 'sandbox', clamped: false });
+    expect(m('codex', 'read-only', 'grok')).toEqual({ mode: 'plan', clamped: false });
+    // codex workspace-write = 0.5 -> grok default (1/3) not auto (2/3)
+    expect(m('codex', 'workspace-write', 'grok')).toEqual({ mode: 'default', clamped: false });
   });
   it('cross provider, requested: clamped to the ceiling; invalid request falls back', () => {
     expect(m('codex', 'read-only', 'claude', 'bypass')).toEqual({ mode: 'normal', clamped: true });
     expect(m('claude', 'bypass', 'codex', 'accept-all')).toEqual({ mode: 'accept-all', clamped: false });
     expect(m('claude', 'normal', 'codex', 'not-a-mode')).toEqual({ mode: 'read-only', clamped: false });
+  });
+});
+
+describe('the account a spawn names (§14.93)', () => {
+  const acc = (provider: string, number: number, name = '', status = 'ok') =>
+    ({ id: `${provider}${number}`, provider, number, name, status }) as any;
+  const all = [acc('claude', 1), acc('claude', 2, 'Perso'), acc('claude', 3, '', 'expired'), acc('codex', 1, 'Perso')];
+  const pick = (kind: any, wanted: string, list = all) => sub.spawnAccount(kind, wanted, list).id;
+
+  it('by number, label or name, within its provider', () => {
+    expect(['2', '#2', 'Claude 2', ' perso '].map((w) => pick('claude', w))).toEqual(Array(4).fill('claude2'));
+    expect(pick('codex', 'Perso')).toBe('codex1');
+  });
+  it('unknown, signed out or ambiguous: refused with the choices, never another account', () => {
+    expect(() => pick('claude', '4')).toThrow(/no Claude account "4"\. Accounts: 1, 2 \(Perso\), 3 \[signed out\]/);
+    expect(() => pick('codex', '2')).toThrow(/no Codex account/);
+    expect(() => pick('claude', '3')).toThrow(/signed out/);
+    expect(() => pick('claude', 'perso', [...all, acc('claude', 4, 'perso')])).toThrow(/several/);
   });
 });
 

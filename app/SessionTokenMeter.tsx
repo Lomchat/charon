@@ -6,6 +6,24 @@ import type { SessionTokenUsage } from '@/lib/sessionTokenUsage';
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 const exact = new Intl.NumberFormat('en');
 
+const totalsOf = (usage: SessionTokenUsage | null) => [
+  { label: 'Sent', value: usage?.inputTokens, missing: usage?.missingInput },
+  { label: 'Received', value: usage?.outputTokens, missing: usage?.missingOutput },
+  { label: 'Total', value: usage?.totalTokens, missing: usage?.missingTotal },
+];
+const formatTotal = (usage: SessionTokenUsage | null, f: ReturnType<typeof totalsOf>[number], full = false) => f.value == null ? '—'
+  : `${usage?.partial || f.missing ? '≥ ' : ''}${(full ? exact : compact).format(f.value)}`;
+
+/** The session's tokens under an endpoint's own limits (their popover). */
+export function SessionTokenTile({ usage, usageUrl }: { usage: SessionTokenUsage | null; usageUrl?: string }) {
+  return <div className="runtime-token-detail">
+    <div className="pop-tile-label">Session tokens
+      {usageUrl && <a className="pop-action" href={usageUrl} target="_blank" rel="noopener noreferrer">Open usage ↗</a>}
+    </div>
+    <dl className="pop-tile">{totalsOf(usage).map((f) => <div key={f.label}><dt>{f.label}</dt><dd>{formatTotal(usage, f, true)}</dd></div>)}</dl>
+  </div>;
+}
+
 export default function SessionTokenMeter({ usage, usageUrl }: { usage: SessionTokenUsage | null; usageUrl?: string }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -20,13 +38,8 @@ export default function SessionTokenMeter({ usage, usageUrl }: { usage: SessionT
     document.addEventListener('keydown', key);
     return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', key); };
   }, [open]);
-  const fields = [
-    { label: 'Sent', value: usage?.inputTokens, missing: usage?.missingInput },
-    { label: 'Received', value: usage?.outputTokens, missing: usage?.missingOutput },
-    { label: 'Total', value: usage?.totalTokens, missing: usage?.missingTotal },
-  ];
-  const format = (f: typeof fields[number], full = false) => f.value == null ? '—'
-    : `${usage?.partial || f.missing ? '≥ ' : ''}${(full ? exact : compact).format(f.value)}`;
+  const fields = totalsOf(usage);
+  const format = (f: typeof fields[number], full = false) => formatTotal(usage, f, full);
   const totalOnly = usage?.inputTokens == null && usage?.outputTokens == null && usage?.totalTokens != null;
   const partial = !!usage && (usage.partial || usage.missingTotal > 0);
   return <div ref={root} className="runtime-token-usage">

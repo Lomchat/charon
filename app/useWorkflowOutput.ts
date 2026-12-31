@@ -8,7 +8,7 @@ import { getActivityEntry, mergeActivityPage, newActivityEntry, saveActivityEntr
  * periodic checks request only bytes after the last complete native record. */
 export function useWorkflowOutput(sessionId: string, query: WorkflowOutputQuery, running: boolean, identity: string,
   /** Where pages come from: a native transcript, or a session's own rows. */
-  fetchPage: typeof api.getWorkflowOutput = api.getWorkflowOutput) {
+  fetchPage: typeof api.getWorkflowOutput = api.getWorkflowOutput, everyMs = 5_000) {
   const key = JSON.stringify([sessionId, identity, query.task, query.label, query.phase, query.agent]);
   const [initial] = useState(() => getActivityEntry(key));
   const entry = useRef<ActivityCacheEntry>(initial);
@@ -63,7 +63,7 @@ export function useWorkflowOutput(sessionId: string, query: WorkflowOutputQuery,
         if (!disposed) {
           publish({ readingEarlier: false });
           if (queuedOlder) { queuedOlder = false; timer = setTimeout(() => void load(true), 150); }
-          else if (soon || active.current || !entry.current.linked) timer = setTimeout(() => void load(), soon ? 150 : 5000);
+          else if (soon || active.current || !entry.current.linked) timer = setTimeout(() => void load(), soon ? 150 : everyMs);
         }
       }
     };
@@ -76,7 +76,7 @@ export function useWorkflowOutput(sessionId: string, query: WorkflowOutputQuery,
       disposed = true; controller.abort(); clearTimeout(timer); request.current = null;
       document.removeEventListener('visibilitychange', wake); saveActivityEntry(key, entry.current);
     };
-  }, [sessionId, key, fetchPage]);
+  }, [sessionId, key, fetchPage, everyMs]);
   useEffect(() => {
     if (previousRunning.current !== running) { previousRunning.current = running; void request.current?.(); }
   }, [running]);

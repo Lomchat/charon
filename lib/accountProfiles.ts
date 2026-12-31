@@ -13,6 +13,8 @@ export type AccountProfile = {
   email?: string | null;
   /** The provider's own name for that login (Claude `displayName`), never the profile name. */
   displayName?: string | null;
+  /** The user named this account empty: no text on its header button. */
+  hideName?: boolean;
   /** Public plan / organization of that login (the account menu's fields). */
   subscriptionType?: string | null;
   organization?: string | null;

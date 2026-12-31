@@ -173,6 +173,8 @@ export type Slice = {
   key: string; value: number; buckets: Float64Array; cost: number;
   tokens: [input: number, output: number, read: number, write: number];
   requests: number; sessions: number; approx: boolean;
+  /** Cost of its sub-agents. */
+  sub: number;
 };
 export type Series = {
   step: number; t0: number; n: number; slices: Slice[];
@@ -193,7 +195,7 @@ export function seriesOf(d: UsageStats, f: Filters, from: number, to: number, by
   const slices = new Map<string, Slice & { seen: Set<number>; at: Array<Set<number> | undefined> }>();
   const slice = (key: string) => {
     let s = slices.get(key);
-    if (!s) slices.set(key, s = { key, value: 0, buckets: zeros(), cost: 0, tokens: [0, 0, 0, 0], requests: 0, sessions: 0, approx: false, seen: new Set(), at: [] });
+    if (!s) slices.set(key, s = { key, value: 0, buckets: zeros(), cost: 0, tokens: [0, 0, 0, 0], requests: 0, sessions: 0, approx: false, sub: 0, seen: new Set(), at: [] });
     return s;
   };
   const kids = new Map<string, Map<number, number>>();
@@ -214,7 +216,7 @@ export function seriesOf(d: UsageStats, f: Filters, from: number, to: number, by
     if (d.sessions[r[1]]!.provider !== 'claude') s.approx = true;
     parts.input += r[10] / 1e4; parts.output += r[11] / 1e4; parts.read += r[12] / 1e4; parts.write += r[13] / 1e4;
     parts.noCache += r[14] / 1e4; parts.miss += r[15] / 1e4; parts.misses += r[16];
-    if (r[4]) parts.sub += c; else parts.main += c;
+    if (r[4]) { parts.sub += c; s.sub += c; } else parts.main += c;
     if (metric === 'cost' || metric === 'tokens') {
       const v = metric === 'cost' ? c : q;
       s.value += v; s.buckets[i]! += v;
@@ -367,6 +369,8 @@ export type LimitView = {
   rest: number;
   /** Where it stands at the refill at this pace, and when it would be full. */
   projected: number | null; full: number | null;
+  /** Points a day: over the last day, and what would last until the refill. */
+  pace: number | null; allowed: number | null;
 };
 
 export function limitView(d: UsageStats, account: string, w: UsageWindow, by: Exclude<Dim, 'account'>, f: Filters): LimitView {
@@ -388,6 +392,7 @@ export function limitView(d: UsageStats, account: string, w: UsageWindow, by: Ex
   }
   const now = d.now;
   let projected: number | null = null; let full: number | null = null;
+  let pace: number | null = null; let allowed: number | null = null;
   if (w.live) {
     const back = Math.max(h0, Math.floor(now / HOUR_MS) - 24);
     const recent = w.rows.reduce((s, r) => (r[0] >= back ? s + r[3] : s), 0);
@@ -395,12 +400,33 @@ export function limitView(d: UsageStats, account: string, w: UsageWindow, by: Ex
     projected = w.pct + perHour * ((w.due * 1000 - now) / HOUR_MS);
     if (w.pct < 99.5 && projected >= 100) full = now + ((100 - w.pct) / perHour) * HOUR_MS;
     projected = Math.min(100, projected);
+    pace = perHour * 24;
+    allowed = Math.max(0, 100 - w.pct) / Math.max(1 / 24, (w.due * 1000 - now) / DAY_MS);
   }
   return {
-    window: w, start: w.start * 1000, end: w.end * 1000, h0, n, rest, projected, full,
+    window: w, start: w.start * 1000, end: w.end * 1000, h0, n, rest, projected, full, pace, allowed,
     slices: [...slices.values()].filter((s) => s.points >= 0.05 || s.cost > 0.5)
       .sort((x, y) => Number(x.key === OUTSIDE) - Number(y.key === OUTSIDE) || y.points - x.points),
     children: new Map([...kids].map(([k, m]) => [k, [...m].sort((x, y) => y[1] - x[1])])),
+  };
+}
+
+/** Under this, a share of the gauge is too coarse to divide by. */
+const LEAST_POINTS = 0.5;
+/** Tokens one point of the limit bought. */
+export const perPoint = (tokens: number, points: number): number | null => (points >= LEAST_POINTS && tokens > 0 ? tokens / points : null);
+export const tokensOf = (s: Slice): number => s.tokens.reduce((n, t) => n + t, 0);
+
+/** What went through one window: the same rows the Overview counts. */
+export type WindowUse = { series: Series; tokens: number; cached: number; output: number; cost: number; time: number; sessions: number; requests: number; points: number };
+export function windowUse(d: UsageStats, v: LimitView, account: string, by: Dim, f: Filters): WindowUse {
+  const own = { ...f, account };
+  const series = seriesOf(d, own, v.start, v.end, by, 'cost');
+  const t = totalsOf(d, own, v.start, v.end);
+  const kind = (k: number) => series.slices.reduce((n, s) => n + s.tokens[k]!, 0);
+  return {
+    series, tokens: t.tokens, cached: kind(2), output: kind(1), cost: t.cost, time: t.time, sessions: t.sessions,
+    requests: series.slices.reduce((n, s) => n + s.requests, 0), points: v.slices.reduce((n, s) => (s.key === OUTSIDE ? n : n + s.points), 0),
   };
 }
 

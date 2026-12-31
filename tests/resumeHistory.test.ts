@@ -30,7 +30,7 @@ describe('resume list: merge', () => {
   });
 
   it('nor are the sidebar sessions the index lacks', () => {
-    expect(mergeHistory([], [charon({ kind: 'cursor', nativeSessionId: 'x' } as Partial<SessionListItem>),
+    expect(mergeHistory([], [charon({ kind: 'grok', nativeSessionId: 'x' } as Partial<SessionListItem>),
       charon({ id: 'b', nativeSessionId: null } as Partial<SessionListItem>)])).toEqual([]);
   });
 
@@ -48,11 +48,11 @@ describe('resume list: merge', () => {
 
   it('keeps archived sessions the index does not list', () => {
     const items = mergeHistory([], [
-      charon({ id: 'a', kind: 'cursor', nativeSessionId: 'x', archived: 1 } as Partial<SessionListItem>),
+      charon({ id: 'a', kind: 'grok', nativeSessionId: 'x', archived: 1 } as Partial<SessionListItem>),
       charon({ id: 'b', nativeSessionId: null, archived: 1 } as Partial<SessionListItem>),
     ]);
     expect(items.map((i) => [i.key, i.state, i.prompts]).sort()).toEqual([
-      ['cursor:x', 'archived', null], ['db:b', 'archived', null],
+      ['db:b', 'archived', null], ['grok:x', 'archived', null],
     ]);
   });
 

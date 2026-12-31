@@ -11,7 +11,7 @@ import { refreshAccounts } from './accountsStore';
 /**
  * Sign an account in at the HUB (§14.115) — once, for every VPS. One modal,
  * three shapes (`attempt.kind`): Claude gives a link then wants the code it
- * shows back; Codex shows a device code to type on its page; Cursor's link
+ * shows back; Codex shows a device code to type on its page; Grok's link
  * completes by itself. Re-signing an account passes its id.
  */
 export default function AccountLoginModal({ provider, accountId, onClose }: {
@@ -41,7 +41,7 @@ export default function AccountLoginModal({ provider, accountId, onClose }: {
     };
   }, [begin]);
 
-  // Codex and Cursor finish on another page: poll until the hub has it.
+  // Codex and Grok finish on another page: poll until the hub has it.
   useEffect(() => {
     if (!attempt || attempt.kind === 'code' || attempt.phase === 'success' || attempt.phase === 'error') return;
     const t = setTimeout(() => {

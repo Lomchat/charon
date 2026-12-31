@@ -5,6 +5,7 @@
 // label while it runs (the PARENT closes when done; a throw keeps the dialog
 // open with its reason).
 import { useRef, useState, type ReactNode } from 'react';
+import HoldButton from './HoldButton';
 import Modal, { ModalError } from './Modal';
 import { IconTrash } from './icons';
 
@@ -29,6 +30,8 @@ type Props = {
   // Optional middle answer between cancel and confirm — e.g. "skip existing"
   // beside "replace". Runs like onConfirm (busy state, a throw keeps it open).
   secondary?: { label: string; onClick: () => void | Promise<void> };
+  // The main button unlocks only after 3 s under the pointer (§14.147).
+  hold?: boolean;
   // Nothing to decide, only to read: no cancel button.
   notice?: boolean;
   onConfirm: () => void | Promise<void>;
@@ -37,7 +40,7 @@ type Props = {
 
 export default function ConfirmModal({
   title, children, confirmLabel, busyLabel, cancelLabel = 'Cancel',
-  icon, tone = 'danger', confirmOnEnter = false, secondary, notice = false, onConfirm, onClose,
+  icon, tone = 'danger', confirmOnEnter = false, secondary, hold = false, notice = false, onConfirm, onClose,
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,9 +81,15 @@ export default function ConfirmModal({
             {secondary.label}
           </button>
         )}
-        <button type="button" className={`st-btn ${tone === 'neutral' ? 'primary' : 'danger'}`} autoFocus={confirmOnEnter} disabled={busy} onClick={() => void handleConfirm()}>
-          {busy ? (busyLabel ?? confirmLabel) : confirmLabel}
-        </button>
+        {hold ? (
+          <HoldButton disabled={busy} icon={<IconTrash />} onClick={() => void handleConfirm()}>
+            {busy ? (busyLabel ?? confirmLabel) : confirmLabel}
+          </HoldButton>
+        ) : (
+          <button type="button" className={`st-btn ${tone === 'neutral' ? 'primary' : 'danger'}`} autoFocus={confirmOnEnter} disabled={busy} onClick={() => void handleConfirm()}>
+            {busy ? (busyLabel ?? confirmLabel) : confirmLabel}
+          </button>
+        )}
       </>}>
       {children}
       {error && <ModalError>{error}</ModalError>}

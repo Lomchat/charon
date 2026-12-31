@@ -75,17 +75,17 @@ export type BgTaskProgressEventLike = {
 // tool_use id, consumed by the matching 'started' event.
 export type BgLaunchCandidate = { command: string | null; description: string | null };
 
-// Codex has no per-task `stop_task`: its background work IS the app-server's
+// Codex has no per-task `stop_task`. A sub-agent stops by its own thread
+// (`stop_bg_task`); a background command IS a row of the app-server's
 // background-terminal registry, reconciled agent-side into the common bg_task
-// lifecycle (§14.95) under this prefix. So a Codex bg row's task id CARRIES the
-// process id, which is exactly what `stop_background_terminal` takes — the one
-// bridge between the two vocabularies, hence one definition shared by the bar
-// (dedup vs the live registry) and by the hub's kill routing.
+// lifecycle (§14.95) under this prefix. So its task id CARRIES the process id,
+// which is exactly what `stop_background_terminal` takes — the one bridge
+// between the two vocabularies, hence one definition shared by the bar (dedup
+// vs the live registry) and by the hub's kill routing.
 export const CODEX_TERMINAL_TASK_PREFIX = 'codex-terminal:';
 
 /** The Codex process id inside a reconciled bg task id, or null when this row
- *  is not a background terminal (a sub-agent spawn, say — nothing the provider
- *  can stop one at a time). */
+ *  is not a background terminal (a sub-agent, say). */
 export function codexTerminalProcessId(taskId: string): string | null {
   if (!taskId.startsWith(CODEX_TERMINAL_TASK_PREFIX)) return null;
   return taskId.slice(CODEX_TERMINAL_TASK_PREFIX.length) || null;
@@ -407,14 +407,17 @@ export function bgTaskOwnAgent(t: Pick<BgTask, 'taskType' | 'taskId'>, provider:
   if (provider === 'claude') return t.taskType === 'local_agent' && /^[A-Za-z0-9_-]+$/.test(t.taskId) ? t.taskId : null;
   if (provider === 'codex') return (t.taskType === 'codex_subagent' || t.taskType === 'codex_collab')
     && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(t.taskId) ? t.taskId : null;
-  // An Antigravity sub-agent's task id is its conversation id (agent-paged).
-  if (provider === 'antigravity') return t.taskType === 'antigravity_subagent'
+  // An ACP sub-agent's task id is its conversation id (agent-paged).
+  if (provider === 'antigravity' || provider === 'grok') return t.taskType === `${provider}_subagent`
     && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(t.taskId) ? t.taskId : null;
   return null;
 }
 
-/** True when the tool_use is a background launch we should keep as a
- *  command-string candidate for the next 'started' event. */
+/** True when the tool_use can launch a background command: its command line is
+ *  kept for the 'started' event that names it. Any Bash call: one sent without
+ *  `run_in_background` becomes a task too, once it lasts. */
 export function isBgLaunchToolUse(name: string | undefined, input: any): boolean {
-  return name === 'Bash' && !!input && input.run_in_background === true;
+  return name === 'Bash' && typeof input?.command === 'string';
 }
+/** Candidates kept by a live view: `started` follows its call closely. */
+export const MAX_BG_LAUNCHES = 200;

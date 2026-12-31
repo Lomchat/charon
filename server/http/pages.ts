@@ -20,6 +20,7 @@ import { parseTabFocus, projectTabFocus, TAB_FOCUS_COOKIE } from '@/app/tabFocus
 import { resolveTheme } from '@/app/themes';
 import { DEFAULT_DENSITY, resolveDensity } from '@/app/density';
 import { DEFAULT_FILE_ICONS, resolveFileIcons } from '@/app/fileIconStyle';
+import { DEFAULT_DICTATION_LANG, resolveDictationLang } from '@/app/dictation';
 import { hasStandaloneView } from '@/app/fileViews';
 
 // The pages: each one is a Vite HTML entry (web/<name>.html) that the server
@@ -48,7 +49,9 @@ function htmlAttributes(): { theme: ReturnType<typeof resolveTheme>; attrs: stri
   try { density = resolveDensity(getSetting('app.density')); } catch { /* default */ }
   let icons: string = DEFAULT_FILE_ICONS;
   try { icons = resolveFileIcons(getSetting('app.file_icons')); } catch { /* default */ }
-  const attrs = `data-theme="${escapeHtml(theme.id)}" data-density="${escapeHtml(density)}" data-file-icons="${escapeHtml(icons)}"`;
+  let dictation: string = DEFAULT_DICTATION_LANG;
+  try { dictation = resolveDictationLang(getSetting('app.dictation_lang')); } catch { /* default */ }
+  const attrs = `data-theme="${escapeHtml(theme.id)}" data-density="${escapeHtml(density)}" data-file-icons="${escapeHtml(icons)}" data-dictation-lang="${escapeHtml(dictation)}"`;
   return { theme, attrs };
 }
 

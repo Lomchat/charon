@@ -5,7 +5,8 @@ import AgentLogo from '../AgentLogo';
 import { OUTSIDE, type Dim } from './usageModel';
 import { Icon, Mark, nameOf, seriesColor, useBox } from './usageParts';
 
-export type RankRow = { key: string; value: number; text: string; note: string };
+/** `more`: a second measure beside `text`; `hint`: a fact after the name. */
+export type RankRow = { key: string; value: number; text: string; note: string; more?: string; hint?: string };
 
 /** Who used it: the chart's legend and its ranking in one. The bar behind a
  *  row is its share of the biggest. A row drills in; hovering lights its part. */
@@ -26,7 +27,7 @@ export default function UsageRank({ d, dim, rows, childrenOf, format, colors, on
   const max = Math.max(...rows.map((r) => r.value), 1e-9);
   const bar = (v: number, key: string) => ({ '--k': seriesColor(colors, key), '--w': `${Math.max(1.5, (v / max) * 100).toFixed(1)}%` }) as CSSProperties;
   return (
-    <div className="us-who" ref={ref} onPointerLeave={(e) => onHover(null, e)}>
+    <div className={`us-who${rows.some((r) => r.more != null) ? ' two' : ''}`} ref={ref} onPointerLeave={(e) => onHover(null, e)}>
       {shown.map((r) => {
         const s = dim === 'session' && r.key !== OUTSIDE ? d.sessions.find((x) => x.key === r.key) : undefined;
         const kids = childrenOf.get(r.key);
@@ -43,7 +44,7 @@ export default function UsageRank({ d, dim, rows, childrenOf, format, colors, on
               <Mark d={d} dim={dim} id={r.key} />
               <span className="us-nm">
                 <span>{nameOf(d, dim, r.key)}</span>
-                {s && <em>{s.project}</em>}
+                {s ? <em>{s.project}</em> : r.hint && <em>{r.hint}</em>}
                 {kids && (
                   <button type="button" className={`us-subs${unfolded ? ' open' : ''}`} aria-label="Sub-sessions" aria-expanded={unfolded}
                     onClick={(e) => {
@@ -55,6 +56,7 @@ export default function UsageRank({ d, dim, rows, childrenOf, format, colors, on
                 )}
               </span>
               <span className="us-v">{r.text}</span>
+              {r.more != null && <span className="us-pc">{r.more}</span>}
               <span className="us-pc">{r.note}</span>
               {s?.id && (
                 <button type="button" className="us-go" aria-label="Open session" onClick={(e) => { e.stopPropagation(); onOpenSession(s.id!); }}>{Icon.open}</button>
@@ -65,7 +67,7 @@ export default function UsageRank({ d, dim, rows, childrenOf, format, colors, on
                 <i />
                 <AgentLogo kind={d.sessions[i]!.provider} size={16} title="" />
                 <span className="us-nm"><span>{d.sessions[i]!.name || 'untitled'}</span></span>
-                <span className="us-v">{format(v)}</span><span />
+                <span className="us-v">{format(v)}</span><span />{r.more != null && <span />}
                 {d.sessions[i]!.id && (
                   <button type="button" className="us-go" aria-label="Open session" onClick={() => onOpenSession(d.sessions[i]!.id!)}>{Icon.open}</button>
                 )}

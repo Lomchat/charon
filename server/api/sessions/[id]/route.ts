@@ -32,6 +32,7 @@ import { attachAsyncQuestionState } from '@/lib/server/agent/asyncQuestions';
 import { timeSection } from '@/lib/server/perf/loopLag';
 import type { AgentSessionMessageWindow } from '@/lib/types/api';
 import { HUB_TRANSCRIPT_FEATURES } from '@/lib/assistantBoundaries';
+import { parseModelSubstitution } from '@/lib/modelSubstitution';
 import { parsePermissionPrompt, parseSuggestions, type PermissionSuggestion } from '@/lib/permissionSuggestions';
 
 // Roles considered as "chat" for pagination. edit_snapshot and event do
@@ -386,6 +387,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     // just because the stream isn't hydrated (peekStream is hydrate-free, §14.45).
     // Null when no turn ever happened or the agent never reported one.
     effectiveModel: stream?.effectiveModel ?? row.effectiveModel ?? null,
+    modelSubstitution: stream ? stream.substitution : parseModelSubstitution(row.modelSubstitutionJson),
     // The Claude CLI's fast-mode verdict (memory only; null = unknown).
     fastModeVerdict: stream?.fastModeVerdict ?? null,
     pendingPermissions: pendingPerms.map((p) => {

@@ -39,8 +39,7 @@ import type {
   ScanVpsSessionsQuery, ScanVpsSessionsResponse, HistoryIndexResponse, HistoryPreviewResponse,
   CheckClaudeLoginResponse, ClaudeLoginStatusResponse,
   CodexLoginStartResponse, CodexLoginStatusResponse,
-  CursorLoginStartResponse, CursorLoginStatusResponse, CursorLoginCheckResponse,
-  CursorModelsResponse,
+  GrokModelsResponse,
   AgentSessionListQuery, AgentSessionsListResponse,
   AgentSessionDetailResponse, AgentSessionMessageWindow,
   AgentSessionEditsResponse,
@@ -60,7 +59,7 @@ import type {
   SessionAttachmentsResponse, ReserveAttachmentsBody, ReserveAttachmentsResponse,
   OkResponse, OkOrErrorResponse,
   SendAgentInputBody, SendAgentInputResponse, ActionSyncStamp, CancelInputResponse, InterruptResponse,
-  SessionWindowQuery, SessionProbeResponse, AgentSessionToolCallsResponse, CachedUsageBatchResponse,
+  SessionWindowQuery, SessionProbeResponse, AgentSessionToolCallsResponse, BgTaskCallResponse, CachedUsageBatchResponse,
   SubSessionUsage,
 } from '@/lib/types/api';
 import type { TranscriptView } from '@/lib/transcriptRows';
@@ -239,6 +238,8 @@ export const api = {
   startEndpointBatch: (body: EndpointBatchBody) => send<EndpointBatchResponse>('POST', '/api/custom-endpoints/test-all', body),
   cancelEndpointBatch: (id: string) => send<EndpointBatchResponse>('DELETE', '/api/custom-endpoints/test-all', { id }),
   getSessionEndpoint: (id: string) => send<EndpointState>('GET', `/api/sessions/${encodeURIComponent(id)}/endpoint`),
+  getSessionEndpointUsage: (id: string, force = false) =>
+    send<{ keyId: string | null; usage: AccountUsage | null }>('GET', `/api/sessions/${encodeURIComponent(id)}/endpoint/usage${force ? '?force=1' : ''}`),
   setSessionEndpoint: (id: string, body: SessionEndpointBody) => send<EndpointState>('POST', `/api/sessions/${encodeURIComponent(id)}/endpoint`, body, { timeoutMs: 90_000 }),
 
   // ── VPS ────────────────────────────────────────────────────────────────────
@@ -594,6 +595,11 @@ export const api = {
   submitAccountLoginCode: (attemptId: string, code: string) =>
     send<{ attempt: AccountLoginAttempt }>('POST', `/api/accounts/login/${encodeURIComponent(attemptId)}`, { code }, { timeoutMs: 60_000 }),
   cancelAccountLogin: (attemptId: string) => send<OkResponse>('DELETE', `/api/accounts/login/${encodeURIComponent(attemptId)}`),
+  addOpenCodeAccount: (name: string, token: string) => send<OkResponse>('POST', '/api/accounts/opencode', { name, token }, { timeoutMs: 40_000 }),
+  updateOpenCodeAccount: (id: string, change: { name?: string; alwaysShow?: boolean }) => send<OkResponse>('PATCH', '/api/accounts/opencode', { id, ...change }),
+  removeOpenCodeAccount: (id: string) => send<OkResponse>('DELETE', '/api/accounts/opencode', { id }),
+  openCodeAccountUsage: (id: string, force = false) =>
+    send<{ keyId: string; usage: AccountUsage | null }>('GET', `/api/accounts/opencode?id=${encodeURIComponent(id)}${force ? '&force=1' : ''}`),
   renameAccount: (id: string, name: string) => send<OkResponse>('PATCH', '/api/accounts', { id, name }),
   setAccountAlwaysShow: (id: string, alwaysShow: boolean) => send<OkResponse>('PATCH', '/api/accounts', { id, alwaysShow }),
   reorderAccounts: (provider: SessionProvider, order: string[]) => send<OkResponse>('PATCH', '/api/accounts', { provider, order }),
@@ -642,22 +648,10 @@ export const api = {
   codexSignOut: (id: string) =>
     send<OkResponse & { error?: string }>('DELETE', `/api/vps/${id}/codex/account`),
 
-  // ── Cursor sign-in (§14.104): one link, nothing to paste back ─────────────
-  startCursorLogin: (id: string) =>
-    send<CursorLoginStartResponse>('POST', `/api/vps/${id}/cursor/login`),
-  cursorLoginStatus: (id: string, loginId: string) =>
-    send<CursorLoginStatusResponse>('GET', `/api/vps/${id}/cursor/login?loginId=${encodeURIComponent(loginId)}`),
-  cancelCursorLogin: (id: string, loginId: string) =>
-    send<OkResponse>('DELETE', `/api/vps/${id}/cursor/login?loginId=${encodeURIComponent(loginId)}`),
-  /** Forget the stored key on this VPS (local-only, like the SDK's logout). */
-  cursorSignOut: (id: string) =>
-    send<OkResponse & { error?: string }>('DELETE', `/api/vps/${id}/cursor/account`),
-  /** Authoritative sign-in probe — an unexpired key minted for this backend. */
-  checkVpsCursorLogin: (id: string) =>
-    send<CursorLoginCheckResponse>('POST', `/api/vps/${id}/cursor/check-login`),
+  // ── Grok Build ────────────────────────────────────────────────────────────
   /** Account model catalog for this VPS (no API key — like Codex, §14.59). */
-  getCursorModels: (vpsId: string) =>
-    send<CursorModelsResponse>('GET', `/api/cursor/models?vpsId=${encodeURIComponent(vpsId)}`),
+  getGrokModels: (vpsId: string) =>
+    send<GrokModelsResponse>('GET', `/api/grok/models?vpsId=${encodeURIComponent(vpsId)}`),
 
   // ── Claude sessions ───────────────────────────────────────────────────────
   listSessions: (q?: AgentSessionListQuery) => {
@@ -745,6 +739,9 @@ export const api = {
     return send<AgentSessionToolCallsResponse>('GET', `/api/sessions/${id}/tool-calls${qs ? '?' + qs : ''}`,
       undefined, { signal });
   },
+  /** An ended background command's line and output, from its own call. */
+  getBgTaskCall: (id: string, task: string, signal?: AbortSignal) =>
+    send<BgTaskCallResponse>('GET', `/api/sessions/${id}/tool-calls?task=${encodeURIComponent(task)}`, undefined, { signal }),
   // The latest before/after diff content of THESE files (≤ 100). The session
   // GET strips edit_snapshot content (§14.41); the edits tab asks for the
   // cards it is about to draw (useSessionStream § loadEditContents).

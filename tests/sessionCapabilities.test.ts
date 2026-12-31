@@ -64,7 +64,7 @@ describe('provider-specific modes and efforts', () => {
     expect(isSessionMode('claude', 'plan')).toBe(false);
     expect(isSessionMode('claude', 'auto')).toBe(true);
     expect(isSessionMode('claude', 'bypass')).toBe(true);
-    expect(isSessionMode('cursor', 'plan')).toBe(true);
+    expect(isSessionMode('grok', 'plan')).toBe(true);
     expect(isSessionMode('codex', 'plan')).toBe(false);
     expect(isSessionMode('codex', 'accept-all')).toBe(true);
     // The Codex CLI's three presets; Charon's old `full-access` rung is gone.

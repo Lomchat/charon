@@ -97,16 +97,14 @@ METHODS = {
     "codex_logout",
     "codex_auth_status",
     "codex_archive_thread",
-    "cursor_login_start",
-    "cursor_login_status",
-    "cursor_login_cancel",
-    "cursor_auth_status",
-    "cursor_logout",
-    "cursor_list_models",
-    "cursor_list_agents",
-    "cursor_agent_messages",
-    "cursor_archive_agent",
-    "cursor_unarchive_agent",
+    "grok_login_start",
+    "grok_login_status",
+    "grok_login_cancel",
+    "grok_list_models",
+    "grok_usage",
+    "grok_list_sessions",
+    "grok_session_messages",
+    "grok_fork",
     "antigravity_login_start",
     "antigravity_login_submit",
     "antigravity_login_cancel",
@@ -221,6 +219,10 @@ METHODS = {
     # A session's own reminders; the hub keeps them (agent >= 0.184.0, §14.142).
     "peer_schedule",
     "peer_schedule_resolve",
+    # What is left of the plans a sub-session would run on; the hub polls them
+    # (agent >= 0.191.0, §14.93).
+    "peer_usage",
+    "peer_usage_resolve",
     "peer_status",
     "peer_conversation",
     "peer_inbox",
@@ -237,7 +239,8 @@ METHODS = {
     # The SDK's `stop_task` control request - unlike interrupt/force_stop it
     # targets a single task_id, so the sub-agent dies and the main agent keeps
     # working. Terminal state arrives on the normal stream as a bg_task with a
-    # terminal status. Claude-kind only; Codex has no equivalent.
+    # terminal status. Codex (agent >= 0.191.0): its sub-agents, one
+    # `turn/interrupt` per thread.
     "stop_bg_task",
     # Read a waiting input NOW (Claude: interrupt `send_now` + its uuid): the
     # CLI stops the running step and takes it (agent >= 0.142.0).
@@ -253,6 +256,7 @@ METHODS = {
     # Claude's goal is the `/goal` command), §14.119.
     "side_question",
     "set_goal",
+    "set_switch_on_flag",
     # The composer's next-prompt suggestion after a finished turn (Codex
     # `thread/sample`, agent >= 0.174.0, §14.138).
     "prompt_suggestion",

@@ -127,10 +127,6 @@ type Props = {
   // the middle of the history has already been dealt with) and never while a
   // turn is running. MUST be a stable reference (memo, §14.38).
   onContinue?: () => void;
-  // The SELECTED model, set only on a bubble answered by the model the provider
-  // substituted for it (`substitutedModel` in SessionView): the chip
-  // turns red like the runtime cell.
-  substitutedFor?: string | null;
   onScheduleResume?: () => Promise<void>;
   onCancelScheduledResume?: (scheduleId: string) => Promise<void>;
   // Usage-limit or auth error, newest row: switch this session to another hub
@@ -162,7 +158,7 @@ function finishCueClass(cue: Props['finishCue']): string {
 // The roles drawn by Message's own bubble below (the others have their own component).
 const TEXT_BUBBLE_ROLES = new Set(['user', 'assistant', 'external', 'peer_status']);
 
-function Message({ m, vpsId, cwd, streaming = false, attachedResult, kind = 'claude', onReauth, onContinue, substitutedFor, onScheduleResume, onCancelScheduledResume, onContinueWithAccount, currentAccount, orphaned = false, peerSessionId, onOpenPeerSession, onPeerRequestHover, onPeerRequestJump, foldsByDefault = false, finishCue, onForkFrom }: Props) {
+function Message({ m, vpsId, cwd, streaming = false, attachedResult, kind = 'claude', onReauth, onContinue, onScheduleResume, onCancelScheduledResume, onContinueWithAccount, currentAccount, orphaned = false, peerSessionId, onOpenPeerSession, onPeerRequestHover, onPeerRequestJump, foldsByDefault = false, finishCue, onForkFrom }: Props) {
   const foldKey = TEXT_BUBBLE_ROLES.has(m.role) && !streaming ? m.id : null;
   const isFolded = useBubbleFold(foldKey, foldsByDefault);
   if (m.role === 'tool_use') return <ToolUseCard m={m} attachedResult={attachedResult} orphaned={orphaned} />;
@@ -192,7 +188,7 @@ function Message({ m, vpsId, cwd, streaming = false, attachedResult, kind = 'cla
       type: 'session_error', provider: kind, kind: 'api', message: m.content,
       action: null, fatal: false, resetAt: null,
     } satisfies SessionErrorPayload;
-    return <SessionErrorMessage m={m} error={error} onReauth={onReauth} onContinue={onContinue} onScheduleResume={onScheduleResume}
+    return <SessionErrorLine m={m} error={error} onReauth={onReauth} onContinue={onContinue} onScheduleResume={onScheduleResume}
       onContinueWithAccount={onContinueWithAccount} currentAccount={currentAccount} finishCue={finishCue} />;
   }
 
@@ -215,7 +211,7 @@ function Message({ m, vpsId, cwd, streaming = false, attachedResult, kind = 'cla
     : m.peerStatus === 'failed' ? 'failed' : null;
   return (
     <div
-      className={`bubble role-${m.role}${isPeerReply ? ' peer-reply' : ''}${isAssistant && (m.assistantFinal === 0 || streaming) ? ' intermediate' : ''}${streaming ? ' streaming' : ''}${finishCueClass(finishCue)}${isFolded ? ' is-folded' : ''}`}
+      className={`bubble role-${m.role}${isPeerReply ? ' peer-reply' : ''}${isAssistant && (m.assistantFinal === 0 || streaming) ? ' intermediate' : ''}${streaming ? ' streaming' : ''}${finishCueClass(finishCue)}${isFolded ? ' is-folded' : ''}${m.substitutedFor ? ' is-substituted' : ''}`}
       data-msg-role={m.role}
       data-peer-message-id={m.messageId ?? (isExternal ? m.id : undefined)}
       {...foldRootProps(foldKey, foldsByDefault)}
@@ -261,11 +257,11 @@ function Message({ m, vpsId, cwd, streaming = false, attachedResult, kind = 'cla
           <AgentLogo kind={kind} size={12} className="bubble-agent-logo" />
         )}
         {isAssistant && m.model && (
-          <span className={`model-chip${substitutedFor ? ' is-substituted' : ''}`}
-            title={substitutedFor
-              ? `API-confirmed model for this message: ${m.model} · selected: ${substitutedFor}`
+          <span className={`model-chip${m.substitutedFor ? ' is-substituted' : ''}`}
+            title={m.substitutedFor
+              ? `${m.model} answered instead of ${m.substitutedFor}`
               : `API-confirmed model for this message: ${m.model}`}>
-            {m.model}
+            {m.substitutedFor && <><s>{m.substitutedFor}</s> → </>}{m.model}
           </span>
         )}
         {foldKey && isFolded && <FoldLine foldKey={foldKey} text={foldText(m.content)}
@@ -546,7 +542,13 @@ export function MessageLink({ href, vpsId, cwd, ...props }: React.ComponentProps
     }} />;
 }
 
-function SessionErrorMessage({ m, error, onReauth, onContinue, onScheduleResume, onContinueWithAccount, currentAccount, finishCue }: {
+/** Longest error said on the line itself; the rest is one click away. */
+const ERROR_LINE_MAX = 180;
+
+/** THE look of every error in the chat: a line across the column, like a
+ *  provider's notice, never a bubble (nobody said it). The remedy, if any,
+ *  sits under it. */
+function SessionErrorLine({ m, error, onReauth, onContinue, onScheduleResume, onContinueWithAccount, currentAccount, finishCue }: {
   m: Msg;
   error: SessionErrorPayload;
   finishCue?: Props['finishCue'];
@@ -556,43 +558,32 @@ function SessionErrorMessage({ m, error, onReauth, onContinue, onScheduleResume,
   onContinueWithAccount?: (accountId: string) => Promise<void>;
   currentAccount?: string;
 }) {
-  const firstLine = error.message.split('\n')[0].slice(0, 500);
-  const hasDetails = error.message.includes('\n') || error.message.length > firstLine.length;
-  const kindLabel = error.kind === 'authentication' ? 'authentication'
-    : error.kind === 'rate_limit' ? 'rate limit'
-    : error.kind === 'transport' ? 'connection'
-    : error.kind === 'interrupted' ? 'interrupted' : 'API';
+  const [first, ...rest] = error.message.trim().split('\n');
+  const headline = first.length > ERROR_LINE_MAX ? `${first.slice(0, ERROR_LINE_MAX).trimEnd()}…` : first.replace(/\.$/, '');
+  // A refusal's other lines are the hub's, for the user: shown as they are.
+  const facts = error.kind === 'refusal' ? rest : [];
+  const hasDetails = !facts.length && (rest.length > 0 || first.length > ERROR_LINE_MAX);
   const resetAt = error.kind === 'rate_limit' ? resolveResetAtMs(error.resetAt, error.message) : null;
-  const isFolded = useBubbleFold(m.id);
   return (
-    <div className={`bubble role-error${finishCueClass(finishCue)}${isFolded ? ' is-folded' : ''}`} data-msg-role="error"
-      {...foldRootProps(m.id)}>
-      <FoldEdge isFolded={isFolded} />
-      <header className="bubble-h">
-        <span className="tag">error</span>
-        <AgentLogo kind={error.provider} size={12} className="bubble-agent-logo" />
-        <span className="error-kind">{kindLabel}</span>
-        {isFolded && <FoldLine foldKey={m.id} text={firstLine} />}
-        {m.createdAt > 0 && <MessageTime ts={m.createdAt} />}
-      </header>
-      <div className="content error-message">{firstLine}</div>
-      {hasDetails && (
-        <details className="error-details">
-          <summary>show technical details</summary>
-          <pre>{error.message}</pre>
-        </details>
-      )}
-      {error.action === 'sign_in' && onReauth && (
-        <AuthExpiredCta provider={error.provider} current={currentAccount ?? ''} onReauth={onReauth} onContinue={onContinue}
-          onContinueWithAccount={onContinueWithAccount} />
-      )}
-      {error.action === 'continue' && onContinue && <ContinueCta onContinue={onContinue} />}
-      {error.kind === 'rate_limit' && onContinueWithAccount && (
-        <ContinueWithAccountCta provider={error.provider} current={currentAccount ?? ''} onPick={onContinueWithAccount} />
-      )}
-      {resetAt && onScheduleResume && (
-        <ScheduleResumeCta resetAt={resetAt} onSchedule={onScheduleResume} />
-      )}
+    <div className={`compaction-marker provider-notice is-error${finishCueClass(finishCue)}`} data-msg-role="error" role="note">
+      <div className="cm-label">
+        <span title={m.createdAt > 0 ? new Date(m.createdAt * 1000).toLocaleString() : undefined}>
+          ⚠ {providerName(error.provider)} · {headline}
+        </span>
+        {facts.map((line) => <div key={line} className="pn-fact">{line}</div>)}
+        {hasDetails && <details className="pn-details"><summary>details</summary>{error.message}</details>}
+        {error.action === 'sign_in' && onReauth && (
+          <AuthExpiredCta provider={error.provider} current={currentAccount ?? ''} onReauth={onReauth} onContinue={onContinue}
+            onContinueWithAccount={onContinueWithAccount} />
+        )}
+        {error.action === 'continue' && onContinue && <ContinueCta onContinue={onContinue} bare />}
+        {error.kind === 'rate_limit' && onContinueWithAccount && (
+          <ContinueWithAccountCta provider={error.provider} current={currentAccount ?? ''} onPick={onContinueWithAccount} />
+        )}
+        {resetAt && onScheduleResume && (
+          <ScheduleResumeCta resetAt={resetAt} onSchedule={onScheduleResume} />
+        )}
+      </div>
     </div>
   );
 }
@@ -740,11 +731,12 @@ function ScheduledResumeMessage({ m, scheduled, onCancel }: {
 // optimistic (it appends the user bubble + flips the status to 'thinking'
 // synchronously), so the parent stops passing `onContinue` a tick later and
 // this whole node unmounts. The flag only has to cover the double-click window.
-function ContinueCta({ onContinue }: { onContinue: () => void }) {
+/** `bare`: under an error line, which said what happened: the button alone. */
+function ContinueCta({ onContinue, bare = false }: { onContinue: () => void; bare?: boolean }) {
   const [sent, setSent] = useState(false);
   return (
     <div className="bubble-continue">
-      <span>The connection dropped mid-answer — this turn stopped early.</span>
+      {!bare && <span>The connection dropped mid-answer — this turn stopped early.</span>}
       <button
         type="button"
         className="wiz-btn primary"
@@ -800,7 +792,7 @@ function ProviderNoticeMarker({ m, kind }: { m: Msg; kind: AgentKind }) {
   if (!notice) return null;
   const info = notice.kind === 'connection';
   return (
-    <div className={`compaction-marker provider-notice${info ? ' is-info' : ''}`} role="note">
+    <div className={`compaction-marker provider-notice${info ? ' is-info' : ''}${notice.kind === 'refusal' ? ' is-error' : ''}`} role="note">
       <span className="cm-label">
         {info ? '' : '⚠ '}{providerName(kind)} · {notice.summary}
         {notice.details && (

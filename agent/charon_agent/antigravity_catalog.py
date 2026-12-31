@@ -167,7 +167,7 @@ async def session_messages(params: dict[str, Any]) -> dict[str, Any]:
         async with peer as client:
             # `session/load` replays the conversation as updates before it
             # answers; the prose is what an import keeps (tool traffic belongs
-            # to the run that produced it, see importCursorAgent).
+            # to the run that produced it, see importGrokAgent).
             await client.request("session/load", {"sessionId": native, "cwd": cwd, "mcpServers": []},
                                  timeout=120.0)
             await asyncio.sleep(0.3)

@@ -6,7 +6,7 @@ import Modal from './Modal';
 
 const TONE = { work: undefined, scheduled: 'info', goal: 'success' } as const;
 
-export default function TaskModal({ icon, tone, title, subtitle, onClose, children, note, foot, wide = false }: {
+export default function TaskModal({ icon, tone, title, subtitle, onClose, children, note, foot, actions, onKey, wide = false }: {
   icon: ReactNode;
   /** The bar's colour: background work vs scheduled tasks. */
   tone: 'work' | 'scheduled' | 'goal';
@@ -18,10 +18,14 @@ export default function TaskModal({ icon, tone, title, subtitle, onClose, childr
   note?: ReactNode;
   /** …and the actions beside it. */
   foot?: ReactNode;
+  /** Controls in the title bar. */
+  actions?: ReactNode;
+  onKey?: (e: KeyboardEvent) => void;
+  /** The window's size, its content laid out edge to edge. */
   wide?: boolean;
 }) {
   return (
-    <Modal title={title} sub={subtitle} icon={icon} tone={TONE[tone]} size={wide ? 'full' : 'md'}
+    <Modal title={title} sub={subtitle} icon={icon} tone={TONE[tone]} size={wide ? 'full' : 'md'} fill={wide} actions={actions} onKey={onKey}
       className={`task-modal${wide ? ' task-modal-wide' : ''}`} bodyClass="tm-body" note={note} foot={foot} onClose={onClose}>
       {children}
     </Modal>

@@ -7,7 +7,6 @@ import { getAgentClientForVpsId } from '@/lib/server/agent/AgentClientPool';
 import { emitGlobalSessionListChanged, peekStream, restartSession } from '@/lib/server/agent/sessionOps';
 import { runningBgTasksIfWarm, pruneStaleBgTasks } from '@/lib/server/hub/bgTaskState';
 import { readScheduledTasks } from '@/lib/server/hub/scheduledTaskState';
-import { cursorIdentities } from '@/lib/server/agent/accountProfileState';
 import { connectionConfig } from '@/lib/server/customEndpoints';
 import { accountKeyFor, getAccountRow, listAccountRows, publicAccounts, type AccountRow } from './store';
 
@@ -57,10 +56,6 @@ function persistedDefaultKeys(): Record<string, string> {
 
 /** The login a legacy session ran on, as the agent last verified it. */
 function legacyIdentity(vpsId: string, provider: SessionProvider, profile: string): string | null {
-  if (provider === 'cursor') {
-    const email = cursorIdentities.get(vpsId);
-    return email ? accountKeyFor('cursor', { email }) : null;
-  }
   if (profile === 'default') return persistedDefaultKeys()[`${vpsId}:${provider}:default`] ?? null;
   return db.select({ key: accountProfiles.accountKey }).from(accountProfiles)
     .where(and(eq(accountProfiles.id, profile), eq(accountProfiles.vpsId, vpsId))).get()?.key ?? null;

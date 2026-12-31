@@ -5,7 +5,7 @@ import type { ImportedMessage } from './importJsonl';
 
 // Import an existing Antigravity conversation's history.
 //
-// Like Cursor's (importCursorAgent), read through the provider, never off
+// Read through the provider, never off
 // disk: agy's store is its own format, and `session/load` replays exactly the
 // transcript a later `session/resume` continues. Only user/assistant prose is
 // kept — tool traffic belongs to the run that produced it (§14.39).

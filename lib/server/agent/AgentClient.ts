@@ -80,10 +80,10 @@ export type VpsStatusExtra = {
   codexAvailable?: number | null;
   codexSdkVersion?: string | null;
   codexCliVersion?: string | null;
-  // Cursor availability (§14.103) — same no-clobber contract again.
-  cursorAvailable?: number | null;
-  cursorSdkVersion?: string | null;
-  cursorLoggedIn?: number | null;
+  // Grok availability (§14.103) — same no-clobber contract again.
+  grokAvailable?: number | null;
+  grokVersion?: string | null;
+  grokLoggedIn?: number | null;
   // Antigravity (`agy`), same contract.
   antigravityAvailable?: number | null;
   antigravityVersion?: string | null;
@@ -832,10 +832,10 @@ export class AgentClient {
             ...(hello.codex_available !== undefined ? { codexAvailable: hello.codex_available ? 1 : 0 } : {}),
             ...(hello.codex_sdk_version !== undefined ? { codexSdkVersion: hello.codex_sdk_version } : {}),
             ...(hello.codex_cli_version !== undefined ? { codexCliVersion: hello.codex_cli_version } : {}),
-            // Cursor availability (§14.103) — same rule: an agent predating the
+            // Grok availability (§14.103) — same rule: an agent predating the
             // probe omits cursor_* and must not blank what a newer one wrote.
-            ...(hello.cursor_available !== undefined ? { cursorAvailable: hello.cursor_available ? 1 : 0 } : {}),
-            ...(hello.cursor_sdk_version !== undefined ? { cursorSdkVersion: hello.cursor_sdk_version } : {}),
+            ...(hello.grok_available !== undefined ? { grokAvailable: hello.grok_available ? 1 : 0 } : {}),
+            ...(hello.grok_version !== undefined ? { grokVersion: hello.grok_version } : {}),
             ...(hello.antigravity_available !== undefined ? { antigravityAvailable: hello.antigravity_available ? 1 : 0 } : {}),
             ...(hello.antigravity_version !== undefined ? { antigravityVersion: hello.antigravity_version } : {}),
           }).where(eq(vpsTable.id, this.vps.id)).run();
@@ -852,8 +852,8 @@ export class AgentClient {
           ...(hello.codex_available !== undefined ? { codexAvailable: hello.codex_available ? 1 : 0 } : {}),
           ...(hello.codex_sdk_version !== undefined ? { codexSdkVersion: hello.codex_sdk_version } : {}),
           ...(hello.codex_cli_version !== undefined ? { codexCliVersion: hello.codex_cli_version } : {}),
-          ...(hello.cursor_available !== undefined ? { cursorAvailable: hello.cursor_available ? 1 : 0 } : {}),
-          ...(hello.cursor_sdk_version !== undefined ? { cursorSdkVersion: hello.cursor_sdk_version } : {}),
+          ...(hello.grok_available !== undefined ? { grokAvailable: hello.grok_available ? 1 : 0 } : {}),
+          ...(hello.grok_version !== undefined ? { grokVersion: hello.grok_version } : {}),
           ...(hello.antigravity_available !== undefined ? { antigravityAvailable: hello.antigravity_available ? 1 : 0 } : {}),
           ...(hello.antigravity_version !== undefined ? { antigravityVersion: hello.antigravity_version } : {}),
         });

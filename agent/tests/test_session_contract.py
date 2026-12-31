@@ -8,7 +8,7 @@ works on any object and proves nothing.
 
 A class missing one of those does not fail at import or at start — it fails
 mid-RESUME with an AttributeError, leaving the session stuck in 'starting'
-with no visible error. That shipped: Cursor sessions stopped coming back after
+with no visible error. That shipped: Grok sessions stopped coming back after
 a VPS update, and looked "running" forever, for exactly this reason.
 
 The contract was implicit until then. This test makes it explicit by scraping
@@ -33,7 +33,7 @@ SESSION_VARS = {"s", "s_", "sess", "session", "target", "other"}
 SESSION_CLASSES = [
     ("charon_agent/session.py", "AgentSession"),
     ("charon_agent/codex_session.py", "CodexSession"),
-    ("charon_agent/cursor_session.py", "CursorSession"),
+    ("charon_agent/grok_session.py", "GrokSession"),
     ("charon_agent/antigravity_session.py", "AntigravitySession"),
 ]
 
@@ -48,7 +48,7 @@ def driver_attributes() -> set[str]:
     satisfy a path it can never reach — the opposite of the §14.102 rule that
     only a decision EVERY provider owes belongs in the shared contract.
     """
-    provider_ids = ("claude", "codex", "cursor", "antigravity")
+    provider_ids = ("claude", "codex", "grok", "antigravity")
     found: set[str] = set()
 
     def scan(node: ast.AST) -> None:

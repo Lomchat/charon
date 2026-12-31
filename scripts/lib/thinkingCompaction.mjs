@@ -29,7 +29,7 @@
 /** Session kinds whose reasoning arrives as deltas (PROVIDERS[*].thinkingDelivery
  *  === 'delta', lib/sessionCapabilities.ts — a test pins the equality). Claude
  *  thinking blocks are complete rows: never compacted. */
-export const DELTA_KINDS = Object.freeze(['codex', 'antigravity', 'cursor']);
+export const DELTA_KINDS = Object.freeze(['codex', 'antigravity', 'grok']);
 
 /** Upper bound of one merged row (= THINKING_ROW_MAX_CHARS, the hub's live cut). */
 export const DEFAULT_MAX_CHARS = 262144;
@@ -162,7 +162,7 @@ export function createRunPlanner({ cursor, maxChars = DEFAULT_MAX_CHARS }) {
 
 /**
  * Plan the merges of one session. `rows` = every row of the session (any
- * role) in rebuild order `(coalesce(ts_ms, created_at*1000), id)`; `cursor` =
+ * role) in rebuild order `(coalesce(ts_ms, created_at*1000), id)`; `grok` =
  * its `last_seen_seq` (null ⇒ only seq-NULL runs merge).
  * @param {CompactionRow[]} rows
  * @param {{ cursor: number | null, maxChars?: number }} opts

@@ -167,6 +167,20 @@ export const IconClockHistory = (p: Props) => (
   </svg>
 );
 
+// Warning triangle — another model answers than the chosen one (§14.143).
+export const IconWarning = (p: Props) => (
+  <svg {...base} {...p}>
+    <path d="M8.982 1.566a1.13 1.13 0 0 0-1.96 0L.165 13.233c-.457.778.091 1.767.98 1.767h13.713c.889 0 1.438-.99.98-1.767zM8 5c.535 0 .954.462.9.995l-.35 3.507a.552.552 0 0 1-1.1 0L7.1 5.995A.905.905 0 0 1 8 5m.002 6a1 1 0 1 1 0 2 1 1 0 0 1 0-2" />
+  </svg>
+);
+
+// Lock — a button that must be held before it answers (HoldButton).
+export const IconLock = (p: Props) => (
+  <svg {...base} {...p}>
+    <path d="M8 1a2 2 0 0 1 2 2v4H6V3a2 2 0 0 1 2-2m3 6V3a3 3 0 0 0-6 0v4a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2" />
+  </svg>
+);
+
 // Alarm — a session's scheduled tasks (CronCreate / ScheduleWakeup / /loop):
 // the sidebar mark, the bar above the composer, the fired-task bubble.
 export const IconAlarm = (p: Props) => (
@@ -279,6 +293,14 @@ export const IconRobot = (p: Props) => (
 export const IconPaperclip = (p: Props) => (
   <svg {...base} {...p}>
     <path d="M4.5 3a2.5 2.5 0 0 1 5 0v9a1.5 1.5 0 0 1-3 0V5a.5.5 0 0 1 1 0v7a.5.5 0 0 0 1 0V3a1.5 1.5 0 1 0-3 0v9a2.5 2.5 0 0 0 5 0V5a.5.5 0 0 1 1 0v7a3.5 3.5 0 1 1-7 0z" />
+  </svg>
+);
+
+// Dictation (mic-fill) — the composer's microphone.
+export const IconMic = (p: Props) => (
+  <svg {...base} {...p}>
+    <path d="M5 3a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0z" />
+    <path d="M3.5 6.5A.5.5 0 0 1 4 7v1a4 4 0 0 0 8 0V7a.5.5 0 0 1 1 0v1a5 5 0 0 1-4.5 4.975V15h3a.5.5 0 0 1 0 1h-7a.5.5 0 0 1 0-1h3v-2.025A5 5 0 0 1 3 8V7a.5.5 0 0 1 .5-.5" />
   </svg>
 );
 
@@ -502,6 +524,9 @@ export const IconPlus = (p: Props) => <svg {...line} {...p}><path d="M8 2.5v11M2
 export const IconArrowUp = (p: Props) => <svg {...line} strokeWidth="1.6" {...p}><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" /></svg>;
 export const IconArrowDown = (p: Props) => <svg {...line} strokeWidth="1.6" {...p}><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5" /></svg>;
 export const IconTick = (p: Props) => <svg {...line} strokeWidth="2" {...p}><path d="m3 8.5 3.2 3.2L13 4.8" /></svg>;
+/** Tiles side by side, or one in front and the others down its side. */
+export const IconTiles = (p: Props) => <svg {...line} strokeWidth="1.5" {...p}><rect x="2" y="2.5" width="5" height="4.5" rx="1" /><rect x="9" y="2.5" width="5" height="4.5" rx="1" /><rect x="2" y="9" width="5" height="4.5" rx="1" /><rect x="9" y="9" width="5" height="4.5" rx="1" /></svg>;
+export const IconTileFocus = (p: Props) => <svg {...line} strokeWidth="1.5" {...p}><rect x="1.8" y="2.5" width="8.4" height="11" rx="1" /><path d="M13.2 3v2.2M13.2 6.9v2.2M13.2 10.8V13" /></svg>;
 /** Six dots: a row that drags. */
 export const IconGrip = (p: Props) => (
   <svg {...base} width="10" height="16" viewBox="0 0 10 16" {...p}>

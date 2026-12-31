@@ -52,9 +52,9 @@ export function enabledBackendsFromSettings(s: Record<string, string> | null | u
  * Exists because the caller that needed it wrote the comparison by hand —
  * `prev.claude === next.claude && prev.codex === next.codex` — and a third
  * provider silently fell outside it: the settings fetch returned
- * `cursor.enabled: true`, the two named backends matched, so the whole object
- * was discarded and Cursor stayed at its `defaultEnabled: false` forever. Every
- * Cursor launcher was missing from the sidebar and the wizard, and nothing
+ * `grok.enabled: true`, the two named backends matched, so the whole object
+ * was discarded and Grok stayed at its `defaultEnabled: false` forever. Every
+ * Grok launcher was missing from the sidebar and the wizard, and nothing
  * anywhere said why. Derived from `AGENT_KINDS`, so provider n+1 is covered by
  * construction (§14.102).
  */

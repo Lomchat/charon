@@ -13,6 +13,7 @@ const COPY: Record<NotificationEvent, [string, string]> = {
   session_error: ['Session error', 'A blocking error interrupted the session.'],
   session_background: ['Background tasks running', 'The response finished, but background tasks are still running.'],
   session_message: ['Session messages', 'A session sent you a message (PushNotification).'],
+  model_replaced: ['Model replaced', 'Another model answers instead of the one you chose.'],
   permission: ['Permission requests', 'An action needs your approval.'],
   question: ['Questions', 'The agent is waiting for your reply.'],
   plan: ['Plan approvals', 'A plan is ready for your approval.'],

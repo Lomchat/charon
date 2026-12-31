@@ -13,7 +13,7 @@ from charon_agent import account_profiles as profiles
 
 CLAUDE_ID = '0123456789abcdef'
 CODEX_ID = 'fedcba9876543210'
-CURSOR_ID = 'aaaaaaaaaaaaaaaa'
+GROK_ID = 'aaaaaaaaaaaaaaaa'
 
 
 def claude_account(token='tok-1', **extra):
@@ -145,18 +145,20 @@ class GlobalAccountsTest(unittest.TestCase):
         asyncio.run(global_codex_login(other, 'default'))
         self.assertEqual(len(calls), 1)
 
-    def test_cursor_key_is_per_account_and_never_falls_back(self):
-        from charon_agent.cursor_runtime import effective_api_key
-        with mock.patch('charon_agent.cursor_runtime.stored_api_key', return_value='local-key'):
-            ga.apply({'accounts': [{'id': CURSOR_ID, 'provider': 'cursor', 'credentials': {'apiKey': 'k1', 'expiresAt': 9}}]})
-            self.assertEqual(effective_api_key(CURSOR_ID), 'k1')
-            self.assertEqual(effective_api_key(None), 'local-key')
-            (ga.account_dir('cursor', CURSOR_ID) / 'cursor-key.json').unlink()
-            self.assertIsNone(effective_api_key(CURSOR_ID))
-        with mock.patch('charon_agent.cursor_runtime.stored_api_key', return_value=None), \
-                mock.patch.dict(os.environ, {'CURSOR_API_KEY': ''}):
-            ga.apply({'accounts': [{'id': CURSOR_ID, 'provider': 'cursor', 'credentials': {'apiKey': 'k2'}}]})
-            self.assertEqual(effective_api_key(None), 'k2')
+    def test_grok_login_is_per_account_without_its_refresh_token(self):
+        from charon_agent import grok_runtime
+        creds = {'accessToken': 'access-1', 'refreshToken': 'never-on-a-box', 'userId': 'u', 'expiresAt': 1803926653000}
+        self.assertEqual(ga.apply({'accounts': [{'id': GROK_ID, 'provider': 'grok', 'credentials': creds}]})['errors'], [])
+        path = grok_runtime.account_auth(GROK_ID)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn('never-on-a-box', path.read_text())
+        self.assertEqual(ga.credentials('grok', GROK_ID)['expiresAt'], '2027-03-01T18:44:13Z')
+        # Another account's session gets no login rather than this one.
+        self.assertIsNone(grok_runtime.account_auth('0' * 16))
+        with mock.patch.dict(os.environ, {'XAI_API_KEY': 'box', 'CURSOR_API_KEY': 'box'}):
+            env = grok_runtime.process_env(path)
+        self.assertEqual(env['GROK_AUTH_PATH'], str(path))
+        self.assertFalse({'XAI_API_KEY', 'CURSOR_API_KEY'} & set(env))
 
     def test_replace_drops_other_global_accounts_but_never_a_legacy_profile(self):
         ga.apply({'accounts': [claude_account(),

@@ -35,7 +35,7 @@ import {
   addOverlay, hydrateSummaries, seedFromListResponse, useSessionList, useVpsRuntime,
 } from '@/app/sync/summaryStore';
 import { createRerunner } from '@/app/sync/revResource';
-import ConfirmModal from '@/app/ConfirmModal';
+import DeleteSessionsModal from '@/app/DeleteSessionsModal';
 import dynamic from '@/app/dynamic';
 import { getDraft, subscribeDrafts } from '@/app/inputDraftStore';
 import NewSessionWizard from '@/app/NewSessionWizard';
@@ -616,8 +616,10 @@ export default function Desk({ vpsList, folders, vpsPaths = [], initialSummaries
 
   const deleteOne = useCallback(async (id: string) => {
     const r = await api.deleteAgentSession(id);
-    addOverlay(id, { removed: true }).ack(r?.sync);
-    setOpenId((current) => (current === id ? null : current));
+    // Its sub-sessions went with it (§14.93).
+    const gone = [id, ...(r?.descendants ?? [])];
+    for (const g of gone) addOverlay(g, { removed: true }).ack(r?.sync);
+    setOpenId((current) => (current && gone.includes(current) ? null : current));
     refreshIfDegraded();
   }, [refreshIfDegraded]);
 
@@ -1109,21 +1111,12 @@ export default function Desk({ vpsList, folders, vpsPaths = [], initialSummaries
       )}
 
       {deletingSession && (
-        <ConfirmModal
-          title="Delete session"
-          confirmLabel="Delete permanently"
-          busyLabel="Deleting…"
+        <DeleteSessionsModal
+          targets={[deletingSession]}
+          sessions={all}
           onConfirm={() => deleteOne(deletingSession.id).then(() => setDeleting(null))}
           onClose={() => setDeleting(null)}
-        >
-          <div className="confirm-target">
-            <span className="ct-name">{agentName(deletingSession)}</span>
-            <span className="ct-sub">{deletingSession.cwd}</span>
-          </div>
-          <p className="confirm-text">
-            The session and its whole history are deleted for good. To keep them, pause the session instead.
-          </p>
-        </ConfirmModal>
+        />
       )}
 
       {recruit && (

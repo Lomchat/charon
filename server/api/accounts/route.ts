@@ -1,6 +1,7 @@
 import { requireApiSession } from '@/lib/server/session';
 import { isSessionProvider } from '@/lib/sessionCapabilities';
 import { listProviderAccounts, removeAccount, renameAccount, reorderAccounts, accountUsage, setAccountAlwaysShow } from '@/lib/server/accounts/engine';
+import { listEndpointAccounts } from '@/lib/server/opencodeAccounts';
 import { migrationBacklog } from '@/lib/server/accounts/migration';
 import { seenResetNotices } from '@/lib/server/accounts/resetNotices';
 
@@ -11,6 +12,7 @@ export async function GET() {
   const accounts = listProviderAccounts();
   return Response.json({
     accounts,
+    endpointAccounts: listEndpointAccounts(),
     usage: Object.fromEntries(accounts.map((a) => [a.id, accountUsage(a.id)])),
     migration: migrationBacklog(),
     resetNoticesSeen: seenResetNotices(),

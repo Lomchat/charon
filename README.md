@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/Lomchat/charon)](https://github.com/Lomchat/charon/releases/latest)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
 
-**Claude Code, Codex, Antigravity and Cursor in one browser tab, on your
+**Claude Code, Codex, Antigravity and Grok Build in one browser tab, on your
 computer and on all your servers.** Start a session at your desk, approve its
 next step from your phone. Self-hosted, for one person.
 
@@ -68,15 +68,16 @@ Works on macOS 13.5+, Windows 10 2004+, and Linux with glibc 2.33+ (Ubuntu
 - **Routines** run a prompt on a schedule, each time in a new session.
 - **Find anything** with `Ctrl/⌘+K`: sessions, messages, files, projects.
 
-| | Claude | Codex | Antigravity | Cursor |
+| | Claude | Codex | Antigravity | Grok Build |
 | --- | :---: | :---: | :---: | :---: |
-| Approval cards | ✓ | ✓ | ✓ | its own modes |
+| Approval cards | ✓ | ✓ | ✓ | ✓ |
 | Fork, compact, import past sessions | ✓ | ✓ | ✓ | ✓ |
-| Rewind, edit the history | ✓ | ✓ | | |
-| Context gauge, quotas | ✓ | ✓ | ✓ | |
+| Rewind | ✓ | ✓ | | ✓ |
+| Edit the history | ✓ | ✓ | | |
+| Context gauge, quotas | ✓ | ✓ | ✓ | ✓ |
 | Compatible third-party endpoints | ✓ | ✓ | | |
 
-Antigravity and Cursor are off until you enable them in **Settings**.
+Antigravity and Grok Build are off until you enable them in **Settings**.
 
 ### Files and git
 

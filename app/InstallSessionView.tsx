@@ -11,7 +11,7 @@ import { PROVIDERS } from '@/lib/sessionCapabilities';
 export type BootstrapEvent = {
   phase: 'verify' | 'detect_os' | 'install_python' | 'install_sdk'
        | 'install_codex'
-       | 'install_cursor'
+       | 'install_grok'
        | 'install_antigravity'
        | 'install_claude_cli'
        | 'install_agent' | 'install_service' | 'ping_agent'
@@ -40,7 +40,7 @@ const PHASE_LABEL: Record<BootstrapEvent['phase'], string> = {
   install_python:     'installing python',
   install_sdk:        'installing claude-agent-sdk',
   install_codex:      'installing openai-codex',
-  install_cursor:     'installing cursor-sdk',
+  install_grok:     'installing the grok CLI',
   install_antigravity: `installing the ${PROVIDERS.antigravity.label} CLI`,
   install_claude_cli: 'installing claude CLI',
   install_agent:      'deploying charon-agent',

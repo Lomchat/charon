@@ -274,7 +274,7 @@ const nowMs = String(now * 1000);
 for (const [k, v] of [
   ['migration.v2_agent_done', String(now)],
   ['app.theme', 'nordic'],
-  ['sdk.auto_update', 'false'], ['codex.auto_update', 'false'], ['cursor.auto_update', 'false'],
+  ['sdk.auto_update', 'false'], ['codex.auto_update', 'false'], ['grok.auto_update', 'false'],
   ['auth.session_ids_hashed', '1'],
   ['sdk.latest_version', SDK_V],   ['sdk.latest_version_at', nowMs],
   ['codex.latest_version', CODEX_V], ['codex.latest_version_at', nowMs],

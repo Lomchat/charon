@@ -76,7 +76,7 @@ describe('provider registry', () => {
   it('declares where each effort vocabulary comes from', () => {
     // `efforts: []` is ambiguous on its own — it describes BOTH "no reasoning
     // axis" and "a ladder declared per model". Gating the UI on the list length
-    // conflated them and hid Cursor's real per-model ladder behind an empty
+    // conflated them and hid Grok's real per-model ladder behind an empty
     // array. `effortAxis` is the answer, and these are its coherence rules.
     for (const p of SESSION_PROVIDERS) {
       const d = PROVIDERS[p];
@@ -440,7 +440,7 @@ describe('provider registry', () => {
 // (the endpoint carries its own credentials, §14.115); nothing else unblocks.
 describe('launching on a custom endpoint', () => {
   const row = (patch: Record<string, unknown>) => ({
-    id: 'v1', agentStatus: 'ok', codexAvailable: 1, cursorAvailable: 1, ...patch,
+    id: 'v1', agentStatus: 'ok', codexAvailable: 1, grokAvailable: 1, ...patch,
   }) as unknown as Parameters<typeof backendAvailability>[0];
 
   it('a missing sign-in stops blocking only when an endpoint exists', () => {
@@ -449,7 +449,7 @@ describe('launching on a custom endpoint', () => {
     expect(backendAvailability(signedOut, 'claude', true)).toMatchObject({ ok: true, endpoint: true });
     expect(backendLauncher(signedOut, 'claude', true).ready).toBe(true);
     // An engine without endpoint support, or a missing runtime, stays blocked.
-    expect(backendAvailability(row(providerLoginPatch('cursor', 0)), 'cursor', true).ok).toBe(false);
+    expect(backendAvailability(row(providerLoginPatch('grok', 0)), 'grok', true).ok).toBe(false);
     expect(backendAvailability(row({ codexAvailable: 0, ...providerLoginPatch('codex', 0) }), 'codex', true).ok).toBe(false);
   });
 });

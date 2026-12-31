@@ -39,7 +39,7 @@ export function collapse(el: HTMLElement): Animation | null {
   );
 }
 
-/** Rows just appeared at the chat's live end (bottom origin, column-reverse)
+/** Rows just appeared at the chat's live end (bottom origin)
  *  and what was on screen moved by `d` px (up: > 0; down when something
  *  taller left in the same commit, the recap): every row in view starts where
  *  it was and slides to its place; the new ones rise together from under the
@@ -54,7 +54,7 @@ export function glideChat(scroller: HTMLElement, d: number, arrivals: readonly H
   const rise = Math.max(d, box.bottom - top);
   const slide = (el: HTMLElement, by: number) => el.animate(
     [{ transform: `translateY(${by}px)` }, { transform: 'none' }], { duration: MOTION_MS, easing: MOTION_EASE });
-  for (const child of Array.from(scroller.children) as HTMLElement[]) {
+  for (const child of Array.from(arrivals[0]!.parentElement?.children ?? []) as HTMLElement[]) {
     if (incoming.has(child)) { slide(child, rise); continue; }
     if (Math.abs(d) < 0.5) continue;
     const r = child.getBoundingClientRect();

@@ -13,7 +13,7 @@ token only opens the routes below; treat it like an SSH key to every machine.
 | `POST /api/sessions/<id>/sleep` · `effort` · `endpoint` · `archive` · `hidden` · `force-stop` | |
 | `GET /api/sessions/<id>/endpoint` | the session's custom connection |
 | `GET /api/accounts` · `GET /api/custom-endpoints` | accounts, custom connections |
-| `GET /api/<claude\|codex\|antigravity\|cursor>/models` | a provider's models |
+| `GET /api/<claude\|codex\|antigravity\|grok>/models` | a provider's models |
 
 Any other route, a missing or a wrong token answers `401`.
 
@@ -48,7 +48,7 @@ data: {"status":"completed","text":"TCP is a reliable…","final":"TCP is a reli
 
 Claude's text arrives as it is written (word by word with agent ≥ 0.185.0,
 or message by message when **Settings → Claude → Live text** is off); Codex,
-Cursor and Antigravity stream as they always do. Thinking and tool calls are
+Grok Build and Antigravity stream as they always do. Thinking and tool calls are
 not sent.
 
 Errors before the stream starts are plain HTTP:

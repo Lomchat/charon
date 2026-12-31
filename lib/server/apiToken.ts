@@ -13,6 +13,7 @@
 // any permission mode is code execution on that VPS. Treat the token like the
 // SSH key it effectively is.
 import crypto from 'node:crypto';
+import { SESSION_PROVIDERS } from '@/lib/sessionCapabilities';
 
 export const MIN_TOKEN_LENGTH = 32;
 
@@ -50,7 +51,7 @@ const API_TOKEN_ROUTES: ReadonlyArray<readonly [method: string, path: RegExp]> =
   ['POST', new RegExp(`^/api/sessions/${ID}/(input|ask|endpoint|effort|sleep|force-stop|archive|hidden)$`)],
   ['GET', /^\/api\/accounts$/],
   ['GET', /^\/api\/custom-endpoints$/],
-  ['GET', /^\/api\/(claude|codex|antigravity|cursor)\/models$/],
+  ['GET', new RegExp(`^/api/(${SESSION_PROVIDERS.join('|')})/models$`)],
 ];
 
 /** Is this route open to the automation token? Raw request pathname. */

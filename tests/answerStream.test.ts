@@ -61,7 +61,7 @@ describe('AnswerFold', () => {
     expect(end).toMatchObject({ text: 'Part one.', final: 'Part one.' });
   });
 
-  it('Codex/Cursor deltas (no preview) are a pure append', () => {
+  it('Codex/Grok deltas (no preview) are a pure append', () => {
     const { outs, c } = run([txt('Hel'), txt('lo'), flushed, txt('Bye')]);
     expect(outs.every((o) => o.type === 'text')).toBe(true);
     expect(c.text).toBe('Hello\n\nBye');
