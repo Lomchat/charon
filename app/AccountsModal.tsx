@@ -114,10 +114,13 @@ function AccountName({ shown, number, label, hidden, onRename }: {
     );
   }
   return (
-    <form onSubmit={(e) => { e.preventDefault(); setDraft(null); if (draft.trim() !== start) onRename(draft); }}>
+    <form className="accounts-rename" onSubmit={(e) => { e.preventDefault(); setDraft(null); if (draft.trim() !== start) onRename(draft); }}>
       <input className="st-input" value={draft} autoFocus maxLength={80} placeholder="Logo only" aria-label="account name"
         onChange={(e) => setDraft(e.target.value)} onBlur={() => setDraft(null)}
         onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setDraft(null); } }} />
+      {/* The press must not take the focus: leaving the field cancels, and the
+          button would be gone before its click. */}
+      <button type="submit" className="st-ib" tabIndex={-1} title="Save" aria-label="Save the name" onMouseDown={(e) => e.preventDefault()}><IconTick /></button>
     </form>
   );
 }

@@ -10111,6 +10111,9 @@ button.rcal-use:focus-visible { outline: 1px solid var(--tone, var(--accent)); o
 .accounts-who { flex: 1 1 90px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .accounts-name { display: flex; align-items: center; gap: 7px; max-width: 100%; padding: 0; border: 0; background: none; cursor: text; text-align: left; font: 600 13px/1.35 var(--body); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .accounts-name:hover { text-decoration: underline dotted; text-underline-offset: 3px; }
+.accounts-rename { display: flex; align-items: center; gap: 4px; }
+.accounts-rename .st-input { flex: 1; min-width: 0; }
+.accounts-rename .st-ib { flex: none; color: var(--success); }
 .accounts-name.is-hidden { font-weight: 400; font-style: italic; color: var(--text-muted); }
 .oc-account { display: grid; gap: 14px; }
 .oc-account .st-field a { margin-left: 6px; font-size: 11.5px; font-weight: 400; color: var(--accent-strong); }
