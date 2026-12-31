@@ -49,7 +49,7 @@ export function useBox<T extends HTMLElement>(): [(el: T | null) => void, { w: n
 // ── Names and marks ──────────────────────────────────────────────────────────
 
 const MODEL_MAKER: Array<[RegExp, SessionProvider]> = [
-  [/^claude/, 'claude'], [/^(gpt|codex|o\d)/, 'codex'], [/^gemini/, 'antigravity'], [/^(composer|grok)/, 'cursor'],
+  [/^claude/, 'claude'], [/^(gpt|codex|o\d)/, 'codex'], [/^gemini/, 'antigravity'], [/^(composer|grok)/, 'grok'],
 ];
 export function nameOf(d: UsageStats, dim: Dim, key: string): string {
   if (key === OUTSIDE) return 'Outside Charon';

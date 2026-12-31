@@ -312,7 +312,7 @@ export default function NewSessionWizard({
     globalDefaults?.settingSources,
   );
   // Until a backend is picked the title must not name one: `selKind` is only a
-  // placeholder there, and "New Claude agent" above a Claude/Codex/Cursor
+  // placeholder there, and "New Claude agent" above a Claude/Codex/Grok
   // choice reads as if the choice were already made.
   const backendChosen = (backendFixed && !shellOffered) || step === 'name'
     || (step === 'path' && (!showBackendStep || backendPicked));
@@ -577,7 +577,7 @@ export default function NewSessionWizard({
           // agy reads no instruction/schema/env surface: only the account.
           sessionConfig = selectedEndpoint ? null : { accountProfile: selProfile };
         } else {
-          // Cursor: no instruction/schema/env surface at all. The mode carries
+          // Grok: no instruction/schema/env surface at all. The mode carries
           // the auto-review choice and the server resolves the rest.
           sessionConfig = null;
         }

@@ -825,8 +825,8 @@ export const PROVIDER_USAGE: Record<SessionProvider, ProviderUsageAdapter> = {
     poll: (vpsId, opts) => pollCodexUsageForVps(vpsId, opts),
     needsForce: (cached) => !cached,
   },
-  cursor: {
-    // Cursor reports per-AGENT token counts and dollar cost (`get_usage`), not
+  grok: {
+    // Grok reports per-AGENT token counts and dollar cost (`get_usage`), not
     // the account-level rate-limit WINDOWS these gauges render (§14.58/72).
     // Answering "no snapshot" is the honest result: the widget shows nothing
     // rather than a meter whose scale does not exist. Per-turn tokens still
@@ -907,7 +907,7 @@ export async function pollAccountProfileUsage(vpsId: string, provider: SessionPr
     await PROVIDER_USAGE[provider].poll(vpsId, opts);
     return getAccountProfileUsage(vpsId, provider, profile);
   }
-  if (provider === 'cursor' || provider === 'antigravity') return null;
+  if (provider === 'grok' || provider === 'antigravity') return null;
   const auth = profileStatuses.get(statusKey(vpsId, provider, profile));
   if (!auth?.logged_in) return getAccountProfileUsage(vpsId, provider, profile);
   const bucket = profileBucket(vpsId, provider, profile);

@@ -106,7 +106,7 @@ const FIXTURE: FixtureSession[] = [
       { ...th(40, 'Wire'), wire: thinking('Wire') }, th(41, ' rows'), th(42, ' stay'),
       { role: 'event', content: thinking(''), seq: 43, ts: at(43) }, th(44, ' Empty'), th(45, ' rows'),
       assistant(46, 'Answer', at(46)),
-      th(58, 'Cursor'), th(59, ' straddle'), th(60, ' merges'), th(61, ' only'), th(62, ' below'),
+      th(58, 'Grok'), th(59, ' straddle'), th(60, ' merges'), th(61, ' only'), th(62, ' below'),
       toolUse(63, 'call_2'),
     ],
   },
@@ -123,7 +123,7 @@ const FIXTURE: FixtureSession[] = [
     ],
   },
   {
-    id: CURSOR, kind: 'cursor', cursor: 8, rows: [
+    id: CURSOR, kind: 'grok', cursor: 8, rows: [
       user('Go', at(0)),
       th(1, 'Plan'), th(2, ' it'), th(3, ' out'), th(4, '.'),
       assistant(5, 'Sure', at(5)),
@@ -462,7 +462,7 @@ describe('compaction keeps every rendering', () => {
       [41, ' rows stay'],
       [43, ''],                             // empty text: never merged
       [44, ' Empty rows'],
-      [58, 'Cursor straddle merges'],       // cursor 60: the ≤-cursor prefix
+      [58, 'Grok straddle merges'],       // cursor 60: the ≤-cursor prefix
       [61, ' only'], [62, ' below'],        // above the cursor: untouched
     ]);
     expect(thinkingOf(h, FORK)).toEqual([[null, 'abc'], [null, 'd'], [3, 'ef'], [null, 'gh']]);
@@ -495,7 +495,7 @@ describe('compaction keeps every rendering', () => {
     expect(before.get(CODEX)!.full.messages.filter((m: any) => m.role === 'thinking').map((m: any) => m.content)).toEqual([
       'Let me look at it', 'Now the result',
       'Second turnAround a hub rowStatus splits this runExtra keys are keptWire rows stay Empty rows',
-      'Cursor straddle merges only below',
+      'Grok straddle merges only below',
     ]);
   });
 
@@ -816,7 +816,7 @@ describe('apply mechanics', () => {
   });
 
   it('a cursor that moves between batches aborts the run (something else writes this database)', async () => {
-    const file = tmpFile('cursor.db');
+    const file = tmpFile('grok.db');
     makeDb(file);
     const h = openOffline(Database, file);
     let error: any;

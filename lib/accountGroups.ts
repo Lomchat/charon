@@ -4,7 +4,7 @@
 // One group = provider + login identity (`AccountProfile.accountKey`, the
 // agent's hash of the native account ids: VPS- and profile-independent, the
 // same key the usage poller shares gauges on, §14.58/§14.72). The same login
-// on three VPSes is ONE group. A profile with no verified identity (Cursor
+// on three VPSes is ONE group. A profile with no verified identity (Grok
 // never has one; a default profile until its VPS was probed) is its own
 // group, keyed (vps, provider, profile): an unverified identity is never
 // shared (§14.72).

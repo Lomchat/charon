@@ -35,7 +35,7 @@ const REFUSAL = {
   summary: 'opus-5-6 declined (bio); opus-5 answered',
   substitution: { asked: 'claude-opus-5-6', got: 'claude-opus-5', why: 'safeguards: bio' },
 };
-const open = (kind: 'claude' | 'codex' | 'cursor', model: string) => new SessionStream({
+const open = (kind: 'claude' | 'codex' | 'grok', model: string) => new SessionStream({
   id: SID, vpsId: VPS_ID, name: 'tree', status: 'active', permissionMode: 'normal', nativeSessionId: null, kind, model,
 }) as any;
 const send = (stream: any, ev: Record<string, unknown>) => stream._onAgentEvent({ session_id: SID, seq: ++seq, ...ev });
@@ -139,7 +139,7 @@ describe('a model answering instead of the chosen one', () => {
   });
 
   it('trusts a router provider unless it says it replaced the model', () => {
-    answer(open('cursor', 'auto'), 'composer-2.5', 'routed');
+    answer(open('grok', 'auto'), 'composer-2.5', 'routed');
     const codex = open('codex', 'gpt-6.3-astra');
     answer(codex, 'gpt-6.3-astra', 'fine');
     expect(said()).toEqual([]);

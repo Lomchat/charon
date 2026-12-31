@@ -88,15 +88,15 @@ export type AgentHelloResult = {
   codex_error?: string | null;
   codex_sdk_version?: string | null;
   codex_cli_version?: string | null;
-  // Cursor availability (§14.103). Absent on an agent predating the probe —
+  // Grok availability (§14.103). Absent on an agent predating the probe —
   // same no-null-clobber contract as the codex fields above.
-  cursor_available?: boolean;
+  grok_available?: boolean;
   // Hub-owned accounts (§14.115): the agent takes `accounts_set` (>= 0.120.0).
   global_accounts?: boolean;
   // A parent's message wakes its own sub-session asleep (agent >= 0.182.0, §14.137).
   sub_wake?: boolean;
-  cursor_error?: string | null;
-  cursor_sdk_version?: string | null;
+  grok_error?: string | null;
+  grok_version?: string | null;
   // Antigravity: the managed `agy` binary (same no-null-clobber contract).
   antigravity_available?: boolean;
   antigravity_error?: string | null;
@@ -572,24 +572,17 @@ export type AgentMethodName =
   | 'codex_auth_status'
   | 'codex_archive_thread'
   | 'codex_unarchive_thread'
-  // ── Cursor (§14.103) ───────────────────────────────────────────────────────
-  // Sign-in is the SDK's browser-link PKCE flow (§14.104), driven through the
-  // Node runtime bundled inside the cursor-sdk wheel: start → surface the URL →
-  // poll. No code is pasted back, unlike Claude's, and it is not a device code.
-  | 'cursor_login_start'
-  | 'cursor_login_status'
-  | 'cursor_login_cancel'
-  // Authoritative sign-in verdict (the stored key must also be unexpired and
-  // minted against this backend) + local sign-out.
-  | 'cursor_auth_status'
-  | 'cursor_logout'
-  // Box-level queries answered by a short-lived bridge, so a VPS whose
-  // sessions are all asleep still has a model catalog and an import list.
-  | 'cursor_list_models'
-  | 'cursor_list_agents'
-  | 'cursor_agent_messages'
-  | 'cursor_archive_agent'
-  | 'cursor_unarchive_agent'
+  // ── Grok Build (`grok` over ACP, §14.103) ─────────────────────────────────
+  // Sign-in: `grok login` held open while the hub polls (a link, no code to
+  // paste). The rest is a short-lived grok: catalog, plan usage, import, fork.
+  | 'grok_login_start'
+  | 'grok_login_status'
+  | 'grok_login_cancel'
+  | 'grok_list_models'
+  | 'grok_usage'
+  | 'grok_list_sessions'
+  | 'grok_session_messages'
+  | 'grok_fork'
   // ── Antigravity (`agy` over ACP) ───────────────────────────────────────────
   // Sign-in: `agy acp --login` held open between start (the Google link) and
   // submit (the code its landing page shows). The rest is a short-lived agy.

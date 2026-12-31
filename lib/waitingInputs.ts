@@ -3,7 +3,7 @@
  *
  * A message sent while a turn runs reaches the agent at once, but the
  * provider reads it at its next step (Claude: its next request; Codex: the
- * `userMessage` item it records; Cursor: the run appending it) — or opens
+ * `userMessage` item it records; Grok: the run appending it) — or opens
  * the next turn with it. Until then it waits beside the composer, not in the
  * conversation; once read, its row is RE-STAMPED to that moment (`ts_ms`),
  * so it sits where the provider took it, live and after a reload alike.

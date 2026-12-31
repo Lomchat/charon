@@ -3,7 +3,7 @@
 // while one of its sessions is live, or always if the Accounts modal says so
 // (lib/accountGroups.ts). Each reads [logo · label · 5h/7d rings] — hovering
 // (fine pointers) or clicking opens the SAME usage popover the session header
-// uses (`UsageRings`), Cursor keeps its dashboard link — plus a ▾ that opens
+// uses (`UsageRings`), Grok keeps its dashboard link — plus a ▾ that opens
 // that account's sessions with the global nav's own sections and rows
 // (`NavSections`). Both panels ride ONE `useHoverPanels`: same hover grace and
 // click-pins-a-hover-open as the global nav, exclusive by construction; a hover

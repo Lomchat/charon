@@ -22,7 +22,7 @@
 import { isModelParamSet } from './modelParams';
 
 /** THE declaration point. Everything else in Charon derives from this array. */
-export const SESSION_PROVIDERS = ['claude', 'codex', 'antigravity', 'cursor'] as const;
+export const SESSION_PROVIDERS = ['claude', 'codex', 'antigravity', 'grok'] as const;
 export type SessionProvider = typeof SESSION_PROVIDERS[number];
 
 /** The provider an unlabelled/legacy row belongs to. Charon shipped Claude-only,
@@ -40,18 +40,17 @@ export type ClaudeMode = 'normal' | 'acceptEdits' | 'auto' | 'bypass';
  *  Access (danger-full-access + approvalPolicy=never). Charon's old
  *  `full-access` rung (no sandbox, still asking) is no CLI preset; retired. */
 export type CodexSandboxMode = 'read-only' | 'workspace-write' | 'accept-all';
-/** Cursor's freedom ladder. The SDK's own `mode` is only `agent`|`plan`; the
- *  other rungs combine it with `sandbox_options.enabled`, auto-review, the
- *  approval handler (`ask`: every action becomes a card) and the per-send
- *  `force` flag, which is what a user actually thinks of as "how much rope". */
-export type CursorMode = 'plan' | 'ask' | 'sandbox' | 'agent' | 'force';
+/** Grok Build: `plan`, `default` = ask before edits and commands, `auto` = its
+ *  own classifier decides what runs and asks about the rest, `always-approve`
+ *  = never asks (agent/grok_session.py § MODES). */
+export type GrokMode = 'plan' | 'default' | 'auto' | 'always-approve';
 /** Antigravity (`agy`): its own three session modes (`plan`, `default` = ask
  *  before edits and commands, `accept-edits`), plus `allow-all` = Charon
  *  answers every tool gate itself, like Claude's `bypass`. */
 export type AntigravityMode = 'plan' | 'default' | 'accept-edits' | 'allow-all';
-export type SessionMode = ClaudeMode | CodexSandboxMode | CursorMode | AntigravityMode;
+export type SessionMode = ClaudeMode | CodexSandboxMode | GrokMode | AntigravityMode;
 
-export const CURSOR_MODES: readonly CursorMode[] = ['plan', 'ask', 'sandbox', 'agent', 'force'];
+export const GROK_MODES: readonly GrokMode[] = ['plan', 'default', 'auto', 'always-approve'];
 export const ANTIGRAVITY_MODES: readonly AntigravityMode[] = ['plan', 'default', 'accept-edits', 'allow-all'];
 
 export const CLAUDE_PERMISSION_MODES: readonly ClaudeMode[] = [
@@ -87,7 +86,7 @@ export type SessionCapability =
   // provider-authored labels ("Codex command") are never remembered (§14.8).
   | 'permissionSuggestions'
   // Without suggestions, the card's "allow always (session)" is HONOURED: the
-  // provider grants it natively (Codex, agy). Cursor cannot keep one.
+  // provider grants it natively (Codex, agy). Grok cannot keep one.
   | 'sessionGrant'
   // An input sent mid-turn WAITS until the CLI reads it (its bubble says so,
   // `inputs_taken`), and can be read NOW (the running step stops). Claude.
@@ -230,7 +229,7 @@ export type ProviderDescriptor = {
    *                simply does not price a turn the user does not pay for.
    *  `'none'`       the backend reports no cost at all.
    *
-   *  Declared here rather than tested as `kind === 'cursor'` because it is a
+   *  Declared here rather than tested as `kind === 'grok'` because it is a
    *  question every backend owes an answer to, and a new one whose cost IS
    *  billed must not inherit silence (§14.102). */
   turnCost: 'billed' | 'equivalent' | 'none';
@@ -279,7 +278,7 @@ export type ProviderDescriptor = {
    *            rather than showing furniture that claims a setting exists.
    *
    *  Gating the UI on `efforts.length > 0` conflates the last two, which is how
-   *  Cursor's real per-model ladder stayed invisible behind an empty list. */
+   *  Grok's real per-model ladder stayed invisible behind an empty list. */
   effortAxis: 'static' | 'model' | 'none';
   /** Provider-side deadline on an unanswered human gate, in seconds — the
    *  value the card counts down to when the agent is too old to send its own
@@ -608,107 +607,86 @@ export const PROVIDERS: Readonly<Record<SessionProvider, ProviderDescriptor>> = 
       },
     },
   },
-  cursor: {
-    id: 'cursor',
-    // Renamed by its maker on 2026-11-30; package, key and `.cursor/` keep the old name.
-    label: 'Grok Build (Cursor)',
-    logo: '/agents/cursor.png',
-    modes: CURSOR_MODES,
-    defaultMode: 'agent',
-    // Per-MODEL reasoning: every model ships its own ladder (`effort` /
-    // `reasoning` / `reasoning_effort`, with different rungs) plus its own
-    // switches, so there is no hub-side vocabulary to list. The effort control
-    // fills from the selected model instead (`lib/modelParams.ts`).
-    // Measured, not assumed: `/v1/usage`, `/v1/quota` and every sibling are 404
-    // (the route does not exist), the `/teams/*` usage routes answer 401
-    // "Invalid Team API Key" and need a plan a personal account cannot have,
-    // and the dashboard's own endpoint wants a browser session cookie. So the
-    // gauges are not coming, and this is where the numbers actually live.
-    usageDashboardUrl: 'https://cursor.com/dashboard/spending',
-    // Real spend: `raw_cost_cents` off the SDK's own run record (§14.103), and
-    // the only per-turn figure in the fleet a user is actually charged for.
-    turnCost: 'billed',
-    // The SDK reports no per-request cache counters nor TTL.
+  grok: {
+    id: 'grok',
+    label: 'Grok Build',
+    logo: '/agents/grok.svg',
+    modes: GROK_MODES,
+    defaultMode: 'auto',
+    // The plan's one window, read through the CLI (engine § grokUsage).
+    usageDashboardUrl: null,
+    // A plan's quota; what goes past it is on the account's own bill.
+    turnCost: 'none',
+    // grok reports a turn's totals, not each call's: no miss to tell.
     promptCache: null,
     efforts: [],
+    // Per-MODEL reasoning: every model ships its own ladder and switches
+    // (`effort`, `fast`), so there is no hub-side vocabulary to list. The
+    // effort control fills from the selected model (`lib/modelParams.ts`).
     effortAxis: 'model',
-    // The SDK reports no per-file snapshots, so the diffs tab has nothing of
-    // its own to show — the git tab is where a Cursor session's changes are read.
+    // An edit's update carries the replaced strings, never the whole file.
     editSnapshot: 'none',
     instructionsFile: 'AGENTS.md',
     thinkingDelivery: 'delta',
-    // Cards come from the SDK's approval handler (agent GATE_TIMEOUT_S = 600).
-    interactionTimeoutS: { permission: 601, question: 1801 },
+    // grok sets no deadline of its own; the agent expires a card at 30 min.
+    interactionTimeoutS: { permission: 1801, question: 1801 },
     capabilities: {
-      // Archive is the provider's OWN state (`AsyncAgent.archive`), unlike
-      // Claude's which lives in SQLite alone.
-      archive: 'native',
-      // Per-turn tokens arrive as SDK `usage` stream events.
-      turnUsage: 'native',
-      // Charon passes MCP servers inline; the SDK exposes no inventory/status.
-      mcp: 'adapted',
-      // Cursor's own safety classifier, enabled per session (`auto_review`).
-      autoReviewer: 'native',
-      // `agent.summarize()` (cursor-sdk ≥ 1.4).
-      fork: 'none', crossProviderFork: 'adapted', compact: 'native', rewind: 'none',
-      review: 'adapted', stableHandle: 'adapted', peerMessaging: 'adapted',
-      // `LocalAgentOptions.on_tool_approval` (cursor-sdk >= 1.6.1) raises a card
-      // per shell/write/delete/outside read/MCP call in `ask`, and for what the
-      // sandbox or reviewer would refuse in `sandbox`/`agent`. No "always".
+      // `_x.ai/session/fork`, cut after a prompt's answer (grok_catalog).
+      fork: 'native', crossProviderFork: 'adapted',
+      compact: 'native', rewind: 'native', review: 'adapted',
+      archive: 'adapted', stableHandle: 'adapted', peerMessaging: 'adapted',
+      // `session/request_permission` cards, answered per request.
       permissions: 'native',
-      // Token counts exist, the WINDOW size does not — so "how full is the
-      // context" has no answer to give.
-      contextUsage: 'none',
-      structuredOutput: 'none', skills: 'none', subagents: 'none',
-      backgroundWork: 'none', fallbackModel: 'none', exitPlan: 'none',
-      safeFileRevert: 'none', permissionProfiles: 'none', apps: 'none',
-      slashCommands: 'none', mcpToggle: 'none', mcpOauth: 'none',
-      permissionSuggestions: 'none',
-      goal: 'none', sideQuestion: 'none',
-      // Mid-run input is steered in (`run.steer`) or queued as the next turn.
-      sendNow: 'none', inputWhileGated: 'none', sessionGrant: 'none',
-      // The model's context comes from opaque SDK checkpoints.
+      contextUsage: 'native', turnUsage: 'native',
+      structuredOutput: 'none', skills: 'none',
+      // Charon's MCP server passed per session; no inventory. Sub-agents:
+      // each child session is a background task whose tools the frise reads.
+      mcp: 'adapted', subagents: 'native', backgroundWork: 'native',
+      fallbackModel: 'none',
+      // `_x.ai/exit_plan_mode`: the plan waits for its approval.
+      exitPlan: 'native', safeFileRevert: 'none',
+      // The `auto` mode IS its reviewer.
+      autoReviewer: 'none', permissionProfiles: 'none', apps: 'none',
+      slashCommands: 'native', mcpToggle: 'none', mcpOauth: 'none',
+      permissionSuggestions: 'none', goal: 'none',
+      // `/btw`, answered beside the conversation.
+      sideQuestion: 'native',
+      // A message goes INTO the running turn (`_x.ai/interject`), or takes
+      // its place (`sendNow`).
+      sendNow: 'native', inputWhileGated: 'none', sessionGrant: 'native',
       historyEdit: 'none', autoMemory: 'none',
     },
-    nativeRpc: {
-      archive: 'cursor_archive_agent',
-      unarchive: 'cursor_unarchive_agent',
-      forkPoints: null,
-    },
-    deployment: { installPhase: 'install_cursor', scanRouteDir: 'cursor', historyIndex: false },
+    nativeRpc: { archive: null, unarchive: null, forkPoints: null },
+    deployment: { installPhase: 'install_grok', scanRouteDir: 'grok', historyIndex: false },
     settings: {
-      enabledKey: 'cursor.enabled', autoUpdateKey: 'cursor.auto_update',
-      // Opt-in: it needs `cursor-sdk` installed and an account signed in.
+      enabledKey: 'grok.enabled', autoUpdateKey: 'grok.auto_update',
+      // Opt-in: it needs the CLI installed and an account signed in.
       defaultEnabled: false,
     },
     backend: {
-      availability: { via: 'flag', column: 'cursorAvailable', blocksLaunch: true },
-      loggedInColumn: 'cursorLoggedIn',
-      loggedInCheckedAtColumn: 'cursorLoggedInCheckedAt',
-      // The probe ships with this release, so NULL is an agent that predates
-      // it — same reading as Codex, and it must not hide the launcher.
+      availability: { via: 'flag', column: 'grokAvailable', blocksLaunch: true },
+      loggedInColumn: 'grokLoggedIn',
+      loggedInCheckedAtColumn: 'grokLoggedInCheckedAt',
       loginUnknownIsUsable: true,
       versions: [{
-        // The venv package, which carries its OWN hermetic Node runtime for
-        // the SDK bridge. The standalone `cursor-agent` CLI self-updates and
-        // Charon deliberately does not drive it — this is the only line Charon
-        // owns, so it is the only one on the staleness axis.
-        column: 'cursorSdkVersion', chipLabel: 'sdk',
-        packageLabel: 'cursor-sdk', short: 'cursor', runtimeKey: 'cursor',
-        latestKey: 'cursorLatestVersion', latestSettingKey: 'cursor.latest_version',
-        notifiedKey: 'cursor.last_notified_version',
-        independentInstall: false,
+        // The native `grok` binary, installed below the shared venv from its
+        // public feed, independently of the pyz.
+        column: 'grokVersion', chipLabel: 'cli',
+        packageLabel: 'grok-build', short: 'grok', runtimeKey: 'grok',
+        latestKey: 'grokLatestVersion', latestSettingKey: 'grok.latest_version',
+        notifiedKey: 'grok.last_notified_version',
+        independentInstall: true,
       }],
-      packageName: 'cursor-sdk',
+      packageName: 'grok-build',
       signInHint: 'open the sign-in link',
       login: {
-        action: 'cursor-login',
-        label: 'cursor login',
-        title: 'sign in to Grok Build, formerly Cursor (browser link — no shell needed)',
+        action: 'grok-login',
+        label: 'grok login',
+        title: 'sign in to Grok Build (a link, nothing to paste back)',
       },
       install: {
-        label: '⇩ install cursor',
-        title: 'install cursor-sdk in the venv (runs the agent update)',
+        label: '⇩ install grok',
+        title: 'install the Grok Build CLI (runs the agent update)',
       },
     },
   },

@@ -105,7 +105,7 @@ function ace(): Box[] {
     [-3.2, -0.6, -7.2, 1.4, 1, 1.6, FLAME], [1.8, -0.6, -7.2, 1.4, 1, 1.6, FLAME],
     [-2.9, -0.4, -8.6, 0.8, 0.6, 1.4, FLAME_HOT], [2.1, -0.4, -8.6, 0.8, 0.6, 1.4, FLAME_HOT],
   ];
-  return [...board, ...place(robot('cursor'), 0, 0.7, -0.5, 0.62)];
+  return [...board, ...place(robot('grok'), 0, 0.7, -0.5, 0.62)];
 }
 
 /** A gunship: a wide hull under two rotors, a robot's head for a bridge. */
@@ -138,7 +138,7 @@ function bomber(): Box[] {
 
 /** The dreadnought: a colossal head, engines at its temples, guns under its jaw. */
 function boss(): Box[] {
-  const { rows, pal } = pixels('cursor');
+  const { rows, pal } = pixels('grok');
   const head = rows.slice(2, 10);
   // Its whole visor burns.
   const face = faceForward(extrude(head, pal, (key) => (key === 'o' ? 8 : 10), (x, y) => (head[y][x] === 'V' ? EYE : null)), STEEL_DARK);
@@ -253,7 +253,7 @@ function skimmer(): Box[] {
     [-1.7, -0.5, -4.2, 3.4, 1.7, 8, red], [-1.1, -0.3, 3.8, 2.2, 1.3, 1.8, red], [-0.5, -0.1, 5.6, 1, 0.9, 1, shade(red, 0.7)],
     [-1.75, 0.3, -4.2, 3.5, 0.4, 8, '#ffb86b'], [-1, 1.2, -3, 2, 0.7, 3.4, INK], [-1.6, 1.4, 1.6, 3.2, 0.5, 0.5, STEEL_LIGHT],
     [-0.7, -0.2, -5, 1.4, 0.9, 0.9, FLAME],
-    ...place(robot('cursor'), 0, 1.4, -1.4, 0.36),
+    ...place(robot('grok'), 0, 1.4, -1.4, 0.36),
   ];
 }
 
@@ -356,7 +356,7 @@ export function skyModels(): SkyModels {
     walker: {
       claude: frames((legs) => robot('claude', legs)),
       codex: frames((legs) => robot('codex', legs)),
-      cursor: frames((legs) => robot('cursor', legs)),
+      grok: frames((legs) => robot('grok', legs)),
       red: frames((legs) => robot('claude', legs, '#c8322f')),
     },
     heli: buildModel(heli()),

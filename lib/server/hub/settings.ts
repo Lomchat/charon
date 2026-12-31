@@ -127,9 +127,9 @@ const DEFAULTS = {
   // install must not look like it lost a backend. cf. app/enabledBackends.ts.
   'claude.enabled': 'true',
   'codex.enabled': 'true',
-  // Opt-in (§14.103): Cursor needs its runtime installed and an account
+  // Opt-in (§14.103): Grok needs its runtime installed and an account
   // signed in, so a hub does not advertise it until someone asks.
-  'cursor.enabled': 'false',
+  'grok.enabled': 'false',
   // Opt-in too: Antigravity needs its CLI installed and a Google account.
   'antigravity.enabled': 'false',
   // Global defaults for Claude model / fallback / effort. Empty string =
@@ -187,32 +187,22 @@ const DEFAULTS = {
   // Auto-review is the normal Codex behavior. It is configured globally here,
   // not beside every composer, and copied into each new session row.
   'codex.default_approvals_reviewer': 'auto_review',
-  // ── Cursor (third backend, §14.103) ───────────────────────────────────────
-  // Model ids come from the account catalog, e.g. 'composer-2.5' or the
-  // account's own `default` router. Empty = not set → `CursorSession` falls
-  // back to `default`. (The docs' plausible-looking `auto-smart` is REJECTED
-  // by the backend with `invalid_argument` — a guessed id is never good enough
-  // here, which is why the fallback was verified against a live catalog.)
-  //
-  // ⚠ The effort key is REAL and is read, by `_resolveSessionConfig` like every
-  // other default. Cursor's reasoning axis is PER MODEL (`effortAxis:'model'`),
-  // so the value is a parameter SET (`effort=high&thinking=true`) rather than a
-  // level from a fixed vocabulary — which is why `efforts` is empty in the
-  // registry and why `hasEffortAxis`, not `efforts.length`, is what gates the
-  // control.
-  'cursor.default_model': '',
-  'cursor.default_effort': '',
-  // Freedom ladder: plan (read-only) | sandbox | agent (auto-review on) |
-  // force (no gate). `agent` is the safe source default.
-  'cursor.default_permission_mode': 'agent',
-  // Fleet-wide cursor-sdk auto-update toggle (parallel to sdk/codex).
-  'cursor.auto_update': 'true',
-  // Internal, written by the cursor freshness sync only (not in the settings
-  // POST allowlist): latest cursor-sdk version on PyPI, its check timestamp,
+  // ── Grok Build (§14.103) ─────────────────────────────────────────────────
+  // Model ids come from the account's catalog; empty = the CLI's own default.
+  // Its knobs are PER MODEL (`effortAxis:'model'`): the effort key holds a
+  // parameter SET (`effort=high&fast=true&context=500k`), not a level.
+  'grok.default_model': '',
+  'grok.default_effort': '',
+  // plan | default (asks) | auto (its own reviewer) | always-approve.
+  'grok.default_permission_mode': 'auto',
+  // Fleet-wide `grok` auto-update toggle (parallel to sdk/codex).
+  'grok.auto_update': 'true',
+  // Internal, written by the grok freshness sync only (not in the settings
+  // POST allowlist): latest version of the feed, its check timestamp,
   // and the last version announced (dedup across ticks/restarts).
-  'cursor.latest_version': '',
-  'cursor.latest_version_at': '',
-  'cursor.last_notified_version': '',
+  'grok.latest_version': '',
+  'grok.latest_version_at': '',
+  'grok.last_notified_version': '',
   // ── Antigravity (Google's `agy`) ──────────────────────────────────────────
   // Model ids are agy's model FAMILIES ('gemini-4-neon', 'claude-opus-5-5');
   // empty = the account's own default. Effort = agy's `thought_level`
@@ -243,19 +233,19 @@ const DEFAULTS = {
   // Internal cache written by modelSync (not user-editable via settings POST):
   // JSON array of the live model list, + the unix-ms timestamp of the last
   // successful sync (drives the 24h TTL).
-  // Internal cache written by cursorPricing (not user-editable): the parsed
-  // $/million-token table from Cursor's public pricing doc, + its unix-ms
+  // Internal cache written by grokPricing (not user-editable): the parsed
+  // $/million-token table from Grok's public pricing doc, + its unix-ms
   // timestamp (24h TTL). Fetched rather than checked in, so a price change
   // cannot keep rendering as a confident stale number.
-  'cursor.pricing_cache': '',
-  'cursor.pricing_cache_at': '',
+  'grok.pricing_cache': '',
+  'grok.pricing_cache_at': '',
   // Trusted OpenCode model metadata; not writable through the settings API.
   'opencode.model_metadata': '',
   'opencode.model_metadata_at': '',
-  // Internal cache written by cursorModels (not user-editable): the last good
+  // Internal cache written by grokModels (not user-editable): the last good
   // catalog per VPS, so a hub restart does not cost a bridge launch the next
   // time somebody opens the picker. Bounded — see MAX_STORED there.
-  'cursor.models_cache': '',
+  'grok.models_cache': '',
   'claude.models_cache': '',
   // Globally acknowledged release notices.
   'models.notices': '',

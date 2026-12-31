@@ -46,8 +46,7 @@ export type BootstrapPhase =
   | 'install_sdk'        // claude-agent-sdk (Python lib for the agent)
   | 'install_codex'      // openai-codex (2nd backend — installed on EVERY VPS,
                          //   like the SDK; failure is loud but non-blocking)
-  | 'install_cursor'     // cursor-sdk (3rd backend — installed on EVERY VPS,
-                         //   like the others; failure is loud but non-blocking)
+  | 'install_grok'       // Grok Build CLI, when the backend is on
   | 'install_antigravity' // Google's `agy` binary (when Antigravity is on;
                          //   failure is loud but non-blocking)
   | 'install_claude_cli' // `claude` CLI (curl install.sh — for `claude login`)
@@ -417,8 +416,8 @@ export async function pingAgent(
   codexAvailable?: boolean;
   codexSdkVersion?: string;
   codexCliVersion?: string;
-  cursorAvailable?: boolean;
-  cursorSdkVersion?: string;
+  grokAvailable?: boolean;
+  grokVersion?: string;
   antigravityAvailable?: boolean;
   antigravityVersion?: string;
   detail: string;
@@ -441,8 +440,8 @@ export async function pingAgent(
   let codexAvailable: boolean | undefined;
   let codexSdkVersion: string | undefined;
   let codexCliVersion: string | undefined;
-  let cursorAvailable: boolean | undefined;
-  let cursorSdkVersion: string | undefined;
+  let grokAvailable: boolean | undefined;
+  let grokVersion: string | undefined;
   let antigravityAvailable: boolean | undefined;
   let antigravityVersion: string | undefined;
   let pingOk = false;
@@ -457,16 +456,16 @@ export async function pingAgent(
       if (typeof msg?.result?.codex_available === 'boolean') codexAvailable = msg.result.codex_available;
       if (typeof msg?.result?.codex_sdk_version === 'string') codexSdkVersion = msg.result.codex_sdk_version;
       if (typeof msg?.result?.codex_cli_version === 'string') codexCliVersion = msg.result.codex_cli_version;
-      // Cursor hello keys (§14.103). Same typeof guard, same reason.
-      if (typeof msg?.result?.cursor_available === 'boolean') cursorAvailable = msg.result.cursor_available;
-      if (typeof msg?.result?.cursor_sdk_version === 'string') cursorSdkVersion = msg.result.cursor_sdk_version;
+      // Grok hello keys (§14.103). Same typeof guard, same reason.
+      if (typeof msg?.result?.grok_available === 'boolean') grokAvailable = msg.result.grok_available;
+      if (typeof msg?.result?.grok_version === 'string') grokVersion = msg.result.grok_version;
       if (typeof msg?.result?.antigravity_available === 'boolean') antigravityAvailable = msg.result.antigravity_available;
       if (typeof msg?.result?.antigravity_version === 'string') antigravityVersion = msg.result.antigravity_version;
     } catch {}
   }
   if (!pingOk) return { ok: false, detail: 'no pong response: ' + r.stdout.slice(-300) };
   const codexNote = codexAvailable ? ` · codex ${codexSdkVersion ?? 'on'}` : '';
-  const cursorNote = cursorAvailable ? ` · cursor ${cursorSdkVersion ?? 'on'}` : '';
+  const grokNote = grokAvailable ? ` · grok ${grokVersion ?? 'on'}` : '';
   const agyNote = antigravityAvailable ? ` · agy ${antigravityVersion ?? 'on'}` : '';
   return {
     ok: true,
@@ -475,11 +474,11 @@ export async function pingAgent(
     codexAvailable,
     codexSdkVersion,
     codexCliVersion,
-    cursorAvailable,
-    cursorSdkVersion,
+    grokAvailable,
+    grokVersion,
     antigravityAvailable,
     antigravityVersion,
-    detail: `agent ${version ?? '?'}${pyzSha ? ` (${pyzSha})` : ''}${codexNote}${cursorNote}${agyNote}`,
+    detail: `agent ${version ?? '?'}${pyzSha ? ` (${pyzSha})` : ''}${codexNote}${grokNote}${agyNote}`,
   };
 }
 
@@ -771,47 +770,119 @@ finally:
 print("[install_codex] OK cli_version=" + version)
 `, 'utf8').toString('base64');
 
-// Cursor's runtime is ONE pip package. The wheel is platform-specific and
-// stages its own Node runtime (~130 MB) for the SDK bridge, which is exactly
-// why this backend needs nothing else on the box (§7) — and why the install is
-// this short compared to Codex's, which downloads a separate CLI artefact.
-const INSTALL_CURSOR_TIMEOUT_MS = 300_000;
-const INSTALL_CURSOR_CMD = [
+// Grok Build: xAI's ONE native executable, installed from the public feed its
+// own installer reads (https://x.ai/cli/unified/install.sh), below the shared
+// venv:
+//   <venv>/grok/<version>/grok  +  <venv>/grok/current
+// The agent reads `current` on every use (grok_runtime), so a running daemon
+// picks up a new version without a restart; a running session keeps the binary
+// it started with, so the version before stays on disk until the next one.
+// The cursor-sdk wheel it replaces leaves the venv (180 MB).
+export const GROK_FEED_URL = 'https://x.ai/cli/unified';
+const INSTALL_GROK_TIMEOUT_MS = 900_000;
+const INSTALL_GROK_PY = Buffer.from(String.raw`
+import gzip
+import hashlib
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import urllib.request
+from pathlib import Path
+
+root = Path(sys.argv[1]).expanduser()
+machine = platform.machine().lower()
+cpu = {"x86_64": "x86_64", "amd64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}.get(machine)
+system = {"linux": "linux", "darwin": "macos"}.get(sys.platform)
+if system is None or cpu is None:
+    raise RuntimeError("unsupported Grok Build platform: %s/%s" % (sys.platform, machine))
+
+
+def fetch(name):
+    return urllib.request.urlopen(urllib.request.Request(
+        "${GROK_FEED_URL}/" + name, headers={"User-Agent": "charon-agent"}), timeout=300)
+
+
+with fetch("latest") as response:
+    version = response.read(64).decode("ascii", "replace").strip()
+if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+    raise RuntimeError("invalid Grok Build version in the feed")
+name = "agent-host-%s-%s-%s" % (version, system, cpu)
+
+root.mkdir(parents=True, exist_ok=True)
+binary = root / version / "grok"
+current = root / "current"
+active = current.read_text().strip() if current.is_file() else ""
+if active == version and binary.is_file() and os.access(binary, os.X_OK):
+    print("[install_grok] OK version=" + version)
+    sys.exit(0)
+free = shutil.disk_usage(root).free
+if free < 1200 * 1024 * 1024:
+    raise RuntimeError("not enough disk space for Grok Build (%d MiB free, 1200 MiB needed)" % (free // 1048576))
+with fetch(name + ".sha256") as response:
+    wanted = response.read(200).decode("ascii", "replace").split()[0].lower()
+if not re.fullmatch(r"[0-9a-f]{64}", wanted):
+    raise RuntimeError("invalid Grok Build checksum in the feed")
+
+stage = root / (".install-%d" % os.getpid())
+try:
+    digest = hashlib.sha256()
+    with fetch(name + ".gz") as response, gzip.GzipFile(fileobj=response) as source, open(stage, "wb") as output:
+        while True:
+            chunk = source.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+            output.write(chunk)
+    if digest.hexdigest() != wanted:
+        raise RuntimeError("Grok Build download checksum mismatch")
+    os.chmod(stage, 0o755)
+    said = subprocess.run([str(stage), "--version"], capture_output=True, text=True, timeout=60,
+                          env={**os.environ, "GROK_DISABLE_AUTOUPDATER": "1"}).stdout
+    if version not in said:
+        raise RuntimeError("this machine cannot run Grok Build %s: %s" % (version, said[:200]))
+    (root / version).mkdir(exist_ok=True)
+    os.replace(stage, binary)
+    tmp = root / (".current-%d" % os.getpid())
+    tmp.write_text(version + "\n")
+    os.replace(tmp, current)
+finally:
+    if stage.exists():
+        stage.unlink()
+for entry in root.iterdir():
+    if entry.is_dir() and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", entry.name) and entry.name not in (version, active):
+        shutil.rmtree(entry, ignore_errors=True)
+print("[install_grok] OK version=" + version)
+`, 'utf8').toString('base64');
+const INSTALL_GROK_CMD = [
   `set -o pipefail`,
-  `if [ ! -x ${VENV_PY} ] || ! ${VENV_PY} -m pip --version >/dev/null 2>&1; then`,
-  `  echo "[install_cursor] venv not ready (claude-agent-sdk install must run first)"; exit 12;`,
+  `if [ ! -x ${VENV_PY} ]; then`,
+  `  echo "[install_grok] venv not ready (claude-agent-sdk install must run first)"; exit 12;`,
   `fi`,
-  `echo "[install_cursor] pip install --upgrade cursor-sdk in ${VENV_DIR}"`,
-  // No `| tail`: it would hold the whole install until EOF and the console
-  // could not tail it live (same reason as INSTALL_SDK_CMD).
-  // ⚠ `|| exit 13`: there is no `set -e` here, so a FAILING pip used to fall
-  // through to the import check below — which happily validates the version
-  // ALREADY installed and prints the OK marker. Exit 0, marker matched, no
-  // warning: a refused upgrade reported as a successful one, and the badge
-  // relights next tick with nothing saying why.
-  `${VENV_PY} -m pip install --upgrade cursor-sdk 2>&1 || exit 13`,
-  // Success is the marker, gated on the EXIT CODE and anchored at ^ (§14.67):
-  // a crashing probe echoes its own source line, which once passed for output.
-  `${VENV_PY} -c "import cursor_sdk, importlib.metadata as m; print('[install_cursor] OK version=' + m.version('cursor-sdk'))"`,
+  `echo "[install_grok] install the Grok Build CLI in ${VENV_DIR}/grok"`,
+  `${VENV_PY} -c "import base64; exec(compile(base64.b64decode('${INSTALL_GROK_PY}'), '<grok-install>', 'exec'))" "${VENV_DIR}/grok" || exit 13`,
+  `${VENV_PY} -m pip uninstall -y cursor-sdk >/dev/null 2>&1 || true`,
 ].join('\n');
 
-export type EnsureCursorResult = {
-  ok: boolean; cursorVersion?: string; error?: string; sshError?: string;
+export type EnsureGrokResult = {
+  ok: boolean; grokVersion?: string; error?: string; sshError?: string;
 };
 
-export async function ensureCursorLatest(
+export async function ensureGrokLatest(
   vps: Vps, session?: SshSession, onData?: (chunk: string) => void,
-): Promise<EnsureCursorResult> {
+): Promise<EnsureGrokResult> {
   const own = session ?? openSshSession(vps);
   try {
-    const r = await sshExec(vps, INSTALL_CURSOR_CMD,
-      { timeoutMs: INSTALL_CURSOR_TIMEOUT_MS, session: own, onData });
+    const r = await sshExec(vps, INSTALL_GROK_CMD,
+      { timeoutMs: INSTALL_GROK_TIMEOUT_MS, session: own, onData });
     const sshErr = detectSshFailure(r);
     if (sshErr) return { ok: false, error: sshErr, sshError: sshErr };
     const out = r.stdout + r.stderr;
-    const m = out.match(/^\[install_cursor\] OK version=(\S+)/m);
+    const m = out.match(/^\[install_grok\] OK version=(\S+)/m);
     if (!r.ok || !m) return { ok: false, error: (out.slice(-600) || `exit ${r.code}`).trim() };
-    return { ok: true, cursorVersion: m[1] };
+    return { ok: true, grokVersion: m[1] };
   } catch (e: any) {
     return { ok: false, error: String(e?.message ?? e) };
   } finally {
@@ -1042,12 +1113,12 @@ export type UpdateAgentResult = {
   codexSdkVersion?: string;
   codexCliVersion?: string;
   codexAvailable?: boolean;
-  // cursor-sdk version + availability post-update. Same contract as codex:
+  // grok version + availability post-update. Same contract as codex:
   // OPTIONAL, never fails the update, never null-clobbers (§14.53). The field
   // name matches the vps COLUMN so the staleness axis reads its own result
   // back (§14.102, pinned by tests/providerRegistry).
-  cursorSdkVersion?: string;
-  cursorAvailable?: boolean;
+  grokVersion?: string;
+  grokAvailable?: boolean;
   // The `agy` binary, same contract (field = the vps column).
   antigravityVersion?: string;
   antigravityAvailable?: boolean;
@@ -1089,25 +1160,17 @@ export async function updateVpsAgent(vps: Vps): Promise<UpdateAgentResult> {
       ? `codex sdk ${codex.codexVersion}${codex.codexCliVersion ? ` / cli ${codex.codexCliVersion}` : ''}`
       : `codex ${codex.sshError ? 'skipped (ssh)' : 'skipped'}: ${(codex.error ?? '').slice(-160)}`;
 
-    // Step 1.7: upgrade cursor-sdk too (§14.103). Same contract as codex —
-    // OPTIONAL and warn-only — but GATED on the backend being enabled: the
-    // wheel carries its own Node runtime (~130 MB) and adds minutes to the
-    // window in which this VPS's sessions are asleep. Paying that on every
-    // update of every box for a backend that ships OFF is not a cost the
-    // operator asked for; flipping the switch on installs it at the next
-    // update (or the ⇩ install button, which runs this same flow).
-    const cursorWanted = isBackendEnabled('cursor');
-    const cursor = cursorWanted
-      ? await ensureCursorLatest(vps, session)
-      : null;
-    const cursorNote = !cursor
-      ? 'cursor off'
-      : cursor.ok
-        ? `cursor sdk ${cursor.cursorVersion}`
-        : `cursor ${cursor.sshError ? 'skipped (ssh)' : 'skipped'}: ${(cursor.error ?? '').slice(-160)}`;
+    // Step 1.7: the Grok Build CLI. Same contract as codex (OPTIONAL and
+    // warn-only) but GATED on the backend being enabled: a 200 MB download
+    // nobody asked for while it is off.
+    const grok = isBackendEnabled('grok') ? await ensureGrokLatest(vps, session) : null;
+    const grokNote = !grok
+      ? 'grok off'
+      : grok.ok
+        ? `grok ${grok.grokVersion}`
+        : `grok ${grok.sshError ? 'skipped (ssh)' : 'skipped'}: ${(grok.error ?? '').slice(-160)}`;
 
-    // Step 1.8: the Antigravity CLI (`agy`), same contract and same gate as
-    // Cursor: a ~100 MB download nobody asked for while the backend is off.
+    // Step 1.8: the Antigravity CLI (`agy`), same contract and same gate.
     const agy = isBackendEnabled('antigravity') ? await ensureAntigravityLatest(vps, session) : null;
     const agyNote = !agy
       ? 'agy off'
@@ -1182,13 +1245,13 @@ export async function updateVpsAgent(vps: Vps): Promise<UpdateAgentResult> {
     const codexCliVersion = ping.codexCliVersion ?? (codex.ok ? codex.codexCliVersion : undefined);
     // Partial failures → structured warnings (the UI toasts them; the badge
     // relighting after an "ok" update is otherwise a silent mystery).
-    const cursorSdkVersion = ping.cursorSdkVersion ?? (cursor?.ok ? cursor.cursorVersion : undefined);
+    const grokVersion = ping.grokVersion ?? (grok?.ok ? grok.grokVersion : undefined);
     const warnings: string[] = [];
     if (!sdk.ok) warnings.push(sdkNote);
     if (!codex.ok) warnings.push(codexNote);
     // A DISABLED backend is not a partial failure — it is the operator's
     // choice, and toasting it on every update would be noise.
-    if (cursor && !cursor.ok) warnings.push(cursorNote);
+    if (grok && !grok.ok) warnings.push(grokNote);
     if (agy && !agy.ok) warnings.push(agyNote);
     const antigravityVersion = ping.antigravityVersion ?? (agy?.ok ? agy.antigravityVersion : undefined);
     return {
@@ -1199,11 +1262,11 @@ export async function updateVpsAgent(vps: Vps): Promise<UpdateAgentResult> {
       ...(codexSdkVersion ? { codexSdkVersion } : {}),
       ...(codexCliVersion ? { codexCliVersion } : {}),
       ...(ping.codexAvailable !== undefined ? { codexAvailable: ping.codexAvailable } : {}),
-      ...(cursorSdkVersion ? { cursorSdkVersion } : {}),
-      ...(ping.cursorAvailable !== undefined ? { cursorAvailable: ping.cursorAvailable } : {}),
+      ...(grokVersion ? { grokVersion } : {}),
+      ...(ping.grokAvailable !== undefined ? { grokAvailable: ping.grokAvailable } : {}),
       ...(antigravityVersion ? { antigravityVersion } : {}),
       ...(ping.antigravityAvailable !== undefined ? { antigravityAvailable: ping.antigravityAvailable } : {}),
-      detail: `${ping.detail} · ${sdkNote} · ${codexNote} · ${cursorNote} · ${agyNote}`,
+      detail: `${ping.detail} · ${sdkNote} · ${codexNote} · ${grokNote} · ${agyNote}`,
       ...(warnings.length ? { warnings } : {}),
     };
   } finally {
@@ -1442,31 +1505,24 @@ async function* bootstrapVpsInner(
     yield { phase: 'install_codex', status: 'error', detail: `openai-codex NOT installed — Codex sessions unavailable on this machine: ${codexError}` };
   }
 
-  // Phase 1.6: install cursor-sdk (§14.103), ONLY when the backend is enabled.
-  //
-  // Unlike the other two runtimes this wheel bundles its own Node (~130 MB),
-  // and Cursor ships OFF by default — installing it on every box for a backend
-  // nobody turned on is minutes of bootstrap and a lot of disk for nothing.
-  // Enabling it in Settings installs it at the next agent update. A failure is
-  // reported as an ERROR phase but never aborts: the agent still deploys, the
-  // other backends stay usable, and the box simply reports
-  // cursor_available=false so the sidebar hides its ＋.
-  let cursorError: string | null = null;
-  if (!isBackendEnabled('cursor')) {
-    yield { phase: 'install_cursor', status: 'warn', detail: 'Cursor is off in Settings — skipped (enable it, then update the agent)' };
+  // Phase 1.6: the Grok Build CLI, ONLY when the backend is enabled (it is off
+  // by default and weighs 350 MB). A failure is reported as an ERROR phase but
+  // never aborts: the box simply reports grok_available=false.
+  if (!isBackendEnabled('grok')) {
+    yield { phase: 'install_grok', status: 'warn', detail: 'Grok Build is off in Settings — skipped (enable it, then update the agent)' };
   } else {
-    yield { phase: 'install_cursor', status: 'running', detail: `pip install cursor-sdk in ${VENV_DIR}` };
-    const cursorRes = await ensureCursorLatest(vps, session, tail('install_cursor'));
-    if (cursorRes.ok) {
-      yield { phase: 'install_cursor', status: 'ok', detail: cursorRes.cursorVersion ? `cursor-sdk ${cursorRes.cursorVersion} in ${VENV_DIR}` : `installed in ${VENV_DIR}` };
+    yield { phase: 'install_grok', status: 'running', detail: `download the Grok Build CLI into ${VENV_DIR}/grok` };
+    const grokRes = await ensureGrokLatest(vps, session, tail('install_grok'));
+    if (grokRes.ok) {
+      yield { phase: 'install_grok', status: 'ok', detail: `grok ${grokRes.grokVersion ?? ''} in ${VENV_DIR}/grok`.replace(/\s+/g, ' ') };
     } else {
-      cursorError = (cursorRes.sshError ?? cursorRes.error ?? 'install failed').slice(-200);
-      yield { phase: 'install_cursor', status: 'error', detail: `cursor-sdk NOT installed — Cursor sessions unavailable on this machine: ${cursorError}` };
+      const grokError = (grokRes.sshError ?? grokRes.error ?? 'install failed').slice(-300);
+      yield { phase: 'install_grok', status: 'error', detail: `Grok Build NOT installed — its sessions are unavailable on this machine: ${grokError}` };
     }
   }
 
-  // Phase 1.4c: Google's `agy` binary — same contract as Cursor (gated on
-  // the backend being on, loud but non-blocking).
+  // Phase 1.4c: Google's `agy` binary — same contract (gated on the
+  // backend being on, loud but non-blocking).
   if (!isBackendEnabled('antigravity')) {
     yield { phase: 'install_antigravity', status: 'warn', detail: 'Antigravity is off in Settings — skipped (enable it, then update the agent)' };
   } else {
@@ -1616,8 +1672,8 @@ async function* bootstrapVpsInner(
       ...(pingR.codexAvailable !== undefined ? { codexAvailable: pingR.codexAvailable ? 1 : 0 } : {}),
       ...(pingR.codexSdkVersion !== undefined ? { codexSdkVersion: pingR.codexSdkVersion } : {}),
       ...(pingR.codexCliVersion !== undefined ? { codexCliVersion: pingR.codexCliVersion } : {}),
-      ...(pingR.cursorAvailable !== undefined ? { cursorAvailable: pingR.cursorAvailable ? 1 : 0 } : {}),
-      ...(pingR.cursorSdkVersion !== undefined ? { cursorSdkVersion: pingR.cursorSdkVersion } : {}),
+      ...(pingR.grokAvailable !== undefined ? { grokAvailable: pingR.grokAvailable ? 1 : 0 } : {}),
+      ...(pingR.grokVersion !== undefined ? { grokVersion: pingR.grokVersion } : {}),
       ...(pingR.antigravityAvailable !== undefined ? { antigravityAvailable: pingR.antigravityAvailable ? 1 : 0 } : {}),
       ...(pingR.antigravityVersion !== undefined ? { antigravityVersion: pingR.antigravityVersion } : {}),
     };

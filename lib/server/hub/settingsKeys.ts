@@ -8,7 +8,7 @@ import {
 //
 // Extracted from the route so it can be TESTED: a key missing here is dropped
 // silently by the write loop, so the toggle flips, saves "successfully" and
-// comes back on at the next GET. That is exactly how the Cursor switch shipped
+// comes back on at the next GET. That is exactly how the Grok switch shipped
 // doing nothing — the guard test existed but only knew the two hard-coded
 // keys it was written with.
 //
@@ -36,7 +36,7 @@ export const SETTINGS_WRITE_ALLOWLIST = [
   ...Object.values(NOTIFICATION_SOUND_KEYS),
   // Hub-wide backend switches + per-provider defaults, DERIVED from the
   // registry (§14.102). A key missing here is dropped SILENTLY by the loop
-  // below — which is exactly how the Cursor toggle shipped doing nothing and
+  // below — which is exactly how the Grok toggle shipped doing nothing and
   // re-enabling itself on reopen. Deriving them means provider #4 cannot
   // repeat it.
   ...SESSION_PROVIDERS.flatMap((p) => [

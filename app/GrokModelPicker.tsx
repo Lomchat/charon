@@ -1,8 +1,8 @@
 'use client';
 import PickerControl, { PickerOption } from './PickerControl';
 import { useEffect, useState } from 'react';
-import type { CursorModel } from '@/lib/types/api';
-import { getCursorModels, peekCursorModels } from './cursorModelsCache';
+import type { GrokModel } from '@/lib/types/api';
+import { getGrokModels, peekGrokModels } from './grokModelsCache';
 import { modelAxes, splitModelSpec } from '@/lib/modelParams';
 import { fastMultiplier, formatPrice, priceTier } from '@/lib/modelPricing';
 import { providerText } from '@/lib/providerText';
@@ -10,7 +10,7 @@ import { providerText } from '@/lib/providerText';
 type Props = {
   presentation?: 'select' | 'list';
   disabled?: boolean;
-  /** VPS whose Cursor account drives the catalog. */
+  /** VPS whose Grok account drives the catalog. */
   vpsId: string;
   value: string;
   onChange: (id: string) => void;
@@ -21,23 +21,23 @@ type Props = {
   catalogVersion?: string;
 };
 
-/** Per-VPS Cursor catalog. Models occupy one row; their variants are parameter
- * sets edited by CursorEffortPicker. Missing price data remains undisclosed. */
-export default function CursorModelPicker({
+/** Per-VPS Grok catalog. Models occupy one row; their variants are parameter
+ * sets edited by GrokEffortPicker. Missing price data remains undisclosed. */
+export default function GrokModelPicker({
   vpsId, value, onChange, inheritPlaceholder, noInherit, className, id,
   catalogVersion, presentation, disabled,
 }: Props) {
-  const [models, setModels] = useState<CursorModel[]>(
-    () => peekCursorModels(vpsId)?.models ?? [],
+  const [models, setModels] = useState<GrokModel[]>(
+    () => peekGrokModels(vpsId)?.models ?? [],
   );
-  const [loaded, setLoaded] = useState(() => peekCursorModels(vpsId) != null);
+  const [loaded, setLoaded] = useState(() => peekGrokModels(vpsId) != null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    setLoaded(peekCursorModels(vpsId) != null);
-    setModels(peekCursorModels(vpsId)?.models ?? []);
-    getCursorModels(vpsId)
+    setLoaded(peekGrokModels(vpsId) != null);
+    setModels(peekGrokModels(vpsId)?.models ?? []);
+    getGrokModels(vpsId)
       .then((r) => {
         if (cancelled) return;
         setModels(r.models ?? []);
@@ -53,8 +53,10 @@ export default function CursorModelPicker({
   }, [vpsId, catalogVersion]);
 
   const entries = models.map((m) => {
-    const tier = priceTier(m.price);
-    const rate = formatPrice(m.price);
+    // The plan covers its maker's own models; every other one is billed.
+    const billed = m.price?.included === false;
+    const tier = m.price?.included ? 'plan' : priceTier(m.price);
+    const rate = m.price?.included ? null : formatPrice(m.price);
     const fast = fastMultiplier(m.price, m.fastPrice);
     return {
       id: m.id,
@@ -62,16 +64,16 @@ export default function CursorModelPicker({
       // How expensive, beside the NAME — one grey glyph you can run your eye
       // down the column of. The exact rate stays a line below: the tier is for
       // comparing models, the numbers are for checking one.
-      tier,
+      tier, billed,
       // One line per fact. Price leads: it is the axis the catalog could never
       // answer before, and the one that decides between two models that both
       // do the job. Then what the knobs will offer once this model is picked.
       lines: [
-        rate,
+        rate && billed ? `Billed on top of the plan · ${rate}` : rate,
         ...modelAxes(m).facts.map((f) => (
           // The fast lane has its own published rate; a multiplier says what
           // switching it on actually costs, which "Fast" alone does not.
-          fast && f.toLowerCase() === 'fast' ? `Fast — ${fast} the price` : f
+          fast && /^(fast|speed)$/i.test(f) ? `Fast — ${fast} the price` : f
         )),
         m.description || null,
       ],
@@ -84,7 +86,7 @@ export default function CursorModelPicker({
   // value may still carry the legacy parameter suffix, so compare on the id.
   const selected = splitModelSpec(value).id;
   if (selected && !entries.some((e) => e.id === selected)) {
-    entries.push({ id: selected, label: selected, tier: null, lines: ['not in the catalog'], search: selected });
+    entries.push({ id: selected, label: selected, tier: null, billed: false, lines: ['not in the catalog'], search: selected });
   }
 
   // `selected` drives the control, not `value`: a legacy stored value may carry
@@ -100,7 +102,7 @@ export default function CursorModelPicker({
     >
       {!noInherit && (
         <option value="">
-          {inheritPlaceholder ? `inherit (${inheritPlaceholder})` : providerText.inheritDefault('cursor')}
+          {inheritPlaceholder ? `inherit (${inheritPlaceholder})` : providerText.inheritDefault('grok')}
         </option>
       )}
       {!loaded && entries.length === 0 && <option value="" disabled>loading catalog…</option>}
@@ -110,7 +112,7 @@ export default function CursorModelPicker({
       {entries.map((e) => (
         <option key={e.id} value={e.id} data-search={e.search}>
           <PickerOption
-            title={<>{e.label}{e.tier && <span className="picker-tier">{e.tier}</span>}</>}
+            title={<>{e.label}{e.tier && <span className={`picker-tier${e.billed ? ' is-billed' : ''}`}>{e.tier}</span>}</>}
             sub={e.lines}
           />
         </option>

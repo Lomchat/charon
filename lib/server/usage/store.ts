@@ -152,7 +152,7 @@ export function recordHubTurn(s: { id: string; kind: string; accountProfile?: st
 export function backfillHubTurns(): void {
   const sql = rawSqlite();
   const sessions = sql.prepare(`SELECT id, kind, cwd, coalesce(effective_model, model) AS model,
-    json_extract(provider_config, '$.accountProfile') AS accountProfile FROM agent_sessions WHERE kind IN ('cursor', 'antigravity')`)
+    json_extract(provider_config, '$.accountProfile') AS accountProfile FROM agent_sessions WHERE kind IN ('grok', 'antigravity')`)
     .all() as Array<Parameters<typeof recordHubTurn>[0]>;
   const turns = sql.prepare(`SELECT id, coalesce(ts_ms, created_at * 1000) AS ts, content FROM session_messages
     WHERE session_id = ? AND role = 'event' AND content LIKE '{"type":"turn_usage"%'`);
@@ -167,7 +167,7 @@ export function backfillHubTurns(): void {
 
 const NAMED = `SELECT s.id, s.kind, s.cwd, s.parent_session_id,
   CASE WHEN s.hidden = 1 THEN 'Hidden session' ELSE s.name END AS name,
-  CASE WHEN s.kind IN ('cursor', 'antigravity') THEN 'charon:' || s.id ELSE s.native_session_id END AS native
+  CASE WHEN s.kind IN ('grok', 'antigravity') THEN 'charon:' || s.id ELSE s.native_session_id END AS native
   FROM agent_sessions s`;
 
 /** Copies the name, folder and parent of every Charon session onto its ledger

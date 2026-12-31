@@ -5,11 +5,12 @@ import type { ModelPrice } from './types/api';
  *
  * Pure and client-safe, so the parser is testable against the real document and
  * the browser formats the same numbers the server stored. The fetching and
- * caching half lives in `lib/server/hub/cursorPricing.ts`.
+ * caching half lives in `lib/server/hub/grokPricing.ts`.
  *
  * Why a document at all: the model CATALOG carries no price, no multiplier and
- * no tier (§14.103), while Cursor publishes `models-and-pricing.md` — listed in
- * its own `llms.txt`, plain markdown, $/million tokens per model. Parsing that
+ * no tier (§14.103), while Grok Build publishes `models-and-pricing.md` — listed
+ * in its own `llms.txt`, plain markdown, $/million tokens per model, and which
+ * models the plan includes. Parsing that
  * beats checking a table into this repo, which would keep rendering confident
  * numbers long after they stopped being true.
  */
@@ -18,13 +19,11 @@ export type PricingTable = Record<string, ModelPrice>;
 
 /** Match a catalog display name to a doc row.
  *
- *  The two vocabularies differ in punctuation and in one prefix: the catalog
- *  brands its own models ("Cursor Grok 4.6") while the doc lists them bare
- *  ("Grok 4.6"). Everything else lines up on a lowercase alphanumeric key. */
+ *  The two vocabularies differ in punctuation only: both meet on a lowercase
+ *  alphanumeric key. */
 export function priceKey(name: string): string {
   return name
     .toLowerCase()
-    .replace(/^cursor\s+/, '')
     .replace(/[^a-z0-9]+/g, '');
 }
 
@@ -33,15 +32,14 @@ export function priceKey(name: string): string {
  *
  * The two sources disagree on word ORDER for the whole Anthropic family: the
  * catalog says "Claude Sonnet 4.6", the doc says "Claude 4.6 Sonnet". That is
- * seven models silently unpriced, which looks exactly like "Cursor doesn't
- * publish this one". Sorting the tokens makes both spellings meet, and it can
+ * seven models silently unpriced, which looks exactly like "not
+ * published". Sorting the tokens makes both spellings meet, and it can
  * only merge names built from the same words — a weaker claim than an alias
  * table, and one that needs no maintenance when the next family lands.
  */
 export function sortedPriceKey(name: string): string {
   return name
     .toLowerCase()
-    .replace(/^cursor\s+/, '')
     .split(/[^a-z0-9.]+/)
     .filter(Boolean)
     .sort()
@@ -64,53 +62,32 @@ function money(cell: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-/** Strip a markdown link down to its text: `[Composer 2.5](url)` → `Composer 2.5`. */
-function cellText(cell: string): string {
-  return cell.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/`/g, '').trim();
-}
+/** `* Grok 4.7 (Fast) (SpaceXSI): input $4/M, cache write -, cache read $1/M, output $12/M` */
+const ROW = /^[*-]\s+(.+?)\s+\(([^()]+)\):\s*(input\s.+)$/;
+const rate = (facts: string, name: string): number | null => {
+  const cell = new RegExp(`\\b${name} ([^,]+)`).exec(facts)?.[1]?.trim();
+  return !cell || cell === '-' ? null : cell === 'free' ? 0 : money(cell);
+};
 
-/**
- * Parse every `| Model | Provider | Input | Cache write | Cache read | Output |`
- * table in the document.
- *
- * Driven by the HEADER row, never by column position: the doc holds several
- * tables (the first-party pool, then third-party by vendor) and a column could
- * be added or reordered without anyone telling us. A table whose header is not
- * recognised is skipped entirely, so an unrelated table in the same document
- * cannot inject rows.
- */
+/** Parse the document's price lines. What stands under "Included models" draws
+ *  from the plan; everything else is billed on top of it. */
 export function parsePricingDoc(markdown: string): PricingTable {
   const out: PricingTable = {};
-  let cols: Record<string, number> | null = null;
-
+  let included = false;
   for (const raw of markdown.split('\n')) {
     const line = raw.trim();
-    if (!line.startsWith('|')) { cols = null; continue; }
-    const cells = line.split('|').slice(1, -1).map((c) => c.trim());
-    if (cells.length < 4) { cols = null; continue; }
-    // The `| --- | --- |` separator: keep whatever header we just read.
-    if (cells.every((c) => /^:?-{2,}:?$/.test(c))) continue;
-
-    if (!cols) {
-      const header: Record<string, number> = {};
-      cells.forEach((c, i) => { header[c.toLowerCase().replace(/\s+/g, '')] = i; });
-      cols = (header.model !== undefined && header.input !== undefined
-        && header.output !== undefined) ? header : null;
-      continue;
-    }
-
-    const name = cellText(cells[cols.model] ?? '');
-    const input = money(cells[cols.input] ?? '');
-    const output = money(cells[cols.output] ?? '');
-    if (!name || input === null || output === null) continue;
+    if (line.startsWith('#')) { included = /\bincluded models\b/i.test(line); continue; }
+    const row = ROW.exec(line);
+    if (!row) continue;
+    const [, name, provider, facts] = row as unknown as [string, string, string, string];
+    const input = rate(facts, 'input');
+    const output = rate(facts, 'output');
+    if (input === null || output === null) continue;
     const fast = FAST_SUFFIX.test(name);
     const bare = name.replace(FAST_SUFFIX, '').trim();
     const price: ModelPrice = {
-      input,
-      output,
-      cacheRead: cols.cacheread === undefined ? null : money(cells[cols.cacheread] ?? ''),
-      cacheWrite: cols.cachewrite === undefined ? null : money(cells[cols.cachewrite] ?? ''),
-      provider: cols.provider === undefined ? null : (cellText(cells[cols.provider] ?? '') || null),
+      input, output, cacheRead: rate(facts, 'cache read'), cacheWrite: rate(facts, 'cache write'),
+      provider, included,
     };
     // Indexed under both keys. The exact one wins on lookup; the word-sorted
     // one only ever fills a gap, and never overwrites an exact row.

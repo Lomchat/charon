@@ -17,7 +17,7 @@ export type ProviderAccount = {
   status: 'ok' | 'expired' | 'error';
   lastError: string | null;
   accessExpiresAt: number | null;
-  /** When the sign-in itself ends (Claude ~28 days after login, Cursor key). */
+  /** When the sign-in itself ends (Claude ~28 days after login, Grok key). */
   loginExpiresAt: number | null;
   lastRefreshAt: number | null;
   createdAt: number;
@@ -45,7 +45,7 @@ export type AccountLoginAttempt = {
   id: string;
   provider: SessionProvider;
   /** code = open the link, paste the code back (Claude); device = enter
-   *  `userCode` on the page (Codex); link = just open it (Cursor). */
+   *  `userCode` on the page (Codex); link = just open it (Grok). */
   kind: 'code' | 'device' | 'link';
   url: string;
   userCode?: string;

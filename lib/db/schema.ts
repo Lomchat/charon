@@ -16,7 +16,7 @@ export const accountProfiles = sqliteTable('account_profiles', {
 // by the hub only, pushed to every agent as short-lived credentials. `id` is a
 // 16-hex account-profile id, so sessions reference one through the existing
 // `providerConfig.accountProfile` slot. `credentials` = AES-GCM JSON (master
-// key): the refresh token (Claude/Codex) or API key (Cursor) never leaves the
+// key): the refresh token (Claude/Codex) or API key (Grok) never leaves the
 // hub except as the short-lived part pushed to agents.
 export const providerAccounts = sqliteTable('provider_accounts', {
   id: text('id').primaryKey(),
@@ -32,7 +32,7 @@ export const providerAccounts = sqliteTable('provider_accounts', {
   accountKey: text('account_key'),
   credentials: text('credentials').notNull(),
   // Epoch ms. access = the short-lived token agents hold; login = when the
-  // sign-in itself dies (Claude refresh-token family, Cursor key) — NULL = no
+  // sign-in itself dies (Claude refresh-token family, Grok key) — NULL = no
   // known end. earliestRefresh = the provider's own floor (Codex).
   accessExpiresAt: integer('access_expires_at'),
   loginExpiresAt: integer('login_expires_at'),
@@ -157,21 +157,14 @@ export const vps = sqliteTable('vps', {
   // tokens), 0 = not, NULL = never checked. Mirrors claudeLoggedIn.
   codexLoggedIn: integer('codex_logged_in'),
   codexLoggedInCheckedAt: integer('codex_logged_in_checked_at'),
-  // ── Cursor availability on this VPS (third backend, §14.103). ──
-  // cursorAvailable: 1/0/NULL — whether the `cursor-sdk` Python package is
-  // importable in the VPS venv, as reported by `hello` (cursor_available).
-  // NULL = unknown / agent predating the probe; same no-null-clobber rule as
-  // the codex fields (§14.53).
-  cursorAvailable: integer('cursor_available'),
-  // Version of `cursor-sdk` in the venv (hello.cursor_sdk_version). The wheel
-  // carries its own hermetic Node runtime for the SDK bridge, so this single
-  // version covers the whole Cursor runtime — unlike Codex, which has an
-  // independent CLI release line.
-  cursorSdkVersion: text('cursor_sdk_version'),
-  // State of the Cursor SDK login on this VPS. 1 = ~/.cursor/sdk/auth.json
-  // holds an unexpired minted key, 0 = not, NULL = never checked.
-  cursorLoggedIn: integer('cursor_logged_in'),
-  cursorLoggedInCheckedAt: integer('cursor_logged_in_checked_at'),
+  // ── Grok Build on this VPS (xAI's `grok`, driven over ACP). ──
+  // 1/0/NULL: whether the managed `grok` binary is installed below the venv
+  // (hello.grok_available); same no-null-clobber rule as codex (§14.53).
+  grokAvailable: integer('grok_available'),
+  grokVersion: text('grok_version'),
+  // Mirror of the hub's accounts (syncVpsLoginColumns): 1 = one is signed in.
+  grokLoggedIn: integer('grok_logged_in'),
+  grokLoggedInCheckedAt: integer('grok_logged_in_checked_at'),
   // ── Antigravity on this VPS (Google's `agy`, driven over ACP). ──
   // 1/0/NULL: whether the managed `agy` binary is installed below the venv
   // (hello.antigravity_available); NULL = an agent predating the probe.
@@ -912,7 +905,7 @@ export const usageRequests = sqliteTable('usage_requests', {
   cacheWrite1h: integer('cache_write_1h').notNull(),
   /** Tokens written again because the cache was gone. */
   miss: integer('miss').notNull().default(0),
-  /** A price the provider itself reported (Cursor); NULL = priced by token. */
+  /** A price the provider itself reported (Grok); NULL = priced by token. */
   usd: real('usd'),
 }, (t) => [
   uniqueIndex('uq_usage_requests_key').on(t.key),

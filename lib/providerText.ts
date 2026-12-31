@@ -8,7 +8,7 @@ import { PROVIDERS, asSessionProvider, type SessionProvider } from './sessionCap
  * option. Every one of them used to build its own sentence, so a hard-coded
  * "Claude" could slip into any of them and only a human running the app would
  * ever notice. It did, repeatedly: the wizard said "⚠ Claude: not installed"
- * about Cursor, the chat said "Claude is thinking" on a Cursor turn, the
+ * about Grok, the chat said "Claude is thinking" on a Grok turn, the
  * sidebar offered to "scan existing Claude sessions" for every backend.
  *
  * The rule that replaces all that:
@@ -32,7 +32,7 @@ export const PROVIDER_ACCOUNT_LINKS: Record<SessionProvider, string> = {
   claude: 'https://claude.ai/settings/billing',
   codex: 'https://chatgpt.com/#settings',
   antigravity: 'https://one.google.com/settings',
-  cursor: 'https://cursor.com/dashboard',
+  grok: 'https://grok.com/dashboard/usage',
 };
 
 /** Antigravity's quota pools, as its status line names them (`<pool>-5h`,
@@ -196,26 +196,22 @@ export const providerText = {
  * Permission-mode labels, per provider.
  *
  * Each backend's ladder means something different — Claude asks per tool,
- * Codex sandboxes, Cursor asks only in its ask, sandbox and agent rungs — so the
+ * Codex sandboxes, Grok Build lets its own classifier decide — so the
  * wording has to be per provider, and it belongs with the other words.
  */
 export const MODE_LABELS: Record<string, string> = {
   // Claude — the CLI's own modes, plus bypass.
   normal: 'normal — reads pass, the rest asks',
   acceptEdits: 'accept edits — project edits pass too',
-  auto: 'auto — Claude’s reviewer decides',
+  auto: 'auto — its own reviewer decides',
   bypass: 'bypass — accept everything',
-  // Claude never offers it any more; Cursor still does.
+  // Claude never offers it any more; Antigravity and Grok Build do.
   plan: 'plan mode — read and plan',
   // Codex — the CLI's /approvals presets, under their CLI names.
   'read-only': 'read only — asks to edit or go online',
   'workspace-write': 'default — edits the project, asks for the rest',
   'accept-all': 'full access — anywhere, never asks',
-  // Cursor: each rung says what it costs.
-  ask: 'ask — every action asks first',
-  sandbox: 'sandbox — writes confined to a sandbox, the rest asks',
-  agent: 'agent — its own reviewer vets risky calls, the rest asks',
-  force: 'force — every tool call runs unreviewed',
+  'always-approve': 'always approve — every tool call runs unasked',
   // Antigravity — agy's own modes, plus Charon answering every gate.
   default: 'default — asks before edits and commands',
   'accept-edits': 'accept edits — workspace edits pass, commands ask',
@@ -229,7 +225,7 @@ export const MODE_LABELS: Record<string, string> = {
  * Keyed by MODE, not by provider: `plan` means the same thing to the two
  * backends that have it, and the radio group renders `sessionModes(kind)`
  * straight from the registry. Before this, the group was an `isCodex ? … : …`
- * over a three-member union, so a Cursor session was offered Claude's four
+ * over a three-member union, so a Grok session was offered Claude's four
  * modes — and clicking one sent `'normal'`, which the agent silently coerced
  * to `agent`: from `plan` that is a silent grant of write access (§14.102).
  */
@@ -238,20 +234,17 @@ export const MODE_SWITCH_META: Record<string, { glyph: string; label: string; ti
   // Claude
   normal: { glyph: '▷', label: 'normal', title: 'normal — Claude Code’s default: reads and allowed rules pass, everything else asks', risk: 'safe' },
   acceptEdits: { glyph: '▶▶', label: 'accept edits', title: 'accept edits — file edits and file commands (mkdir, mv, cp…) in the project pass too; the rest asks', risk: 'medium' },
-  auto: { glyph: '◎', label: 'auto', title: 'auto — Claude Code’s own reviewer runs safe actions and refuses risky ones, without asking', risk: 'medium' },
+  auto: { glyph: '◎', label: 'auto', title: 'auto — the provider’s own reviewer runs safe actions; the risky ones are refused, or ask', risk: 'medium' },
   bypass: { glyph: '⚡', label: 'bypass', title: 'bypass — every request is accepted, even Claude Code’s own safety checks (DANGER)', risk: 'danger' },
   plan: { glyph: '⏸', label: 'plan mode', title: 'plan mode — proposes a plan without running tools', risk: 'safe' },
   // Codex
   'read-only': { glyph: '⊘', label: 'read only', title: 'read only — Codex reads the workspace; approval is required to edit files or access the internet', risk: 'safe' },
   'workspace-write': { glyph: '✎', label: 'default', title: 'default — Codex edits the workspace and runs commands; approval is required for the internet or edits elsewhere', risk: 'medium' },
   'accept-all': { glyph: '⚡', label: 'full access', title: 'full access — Codex edits anywhere and uses the internet without asking (DANGER)', risk: 'danger' },
-  // Cursor — the mode IS the gate here, so each tooltip says what it costs.
-  ask: { glyph: '▷', label: 'ask', title: 'ask — every command, edit, delete, outside read and MCP call asks first', risk: 'safe' },
-  sandbox: { glyph: '⊡', label: 'sandbox', title: 'sandbox — writes are confined to the SDK sandbox; what it refuses asks', risk: 'safe' },
-  agent: { glyph: '✎', label: 'agent', title: 'agent — normal access, the provider’s own reviewer vets risky calls; what it refuses asks', risk: 'medium' },
-  force: { glyph: '⚡', label: 'force', title: 'force — every tool call runs unreviewed, with no sandbox (DANGER)', risk: 'danger' },
+  // Grok Build
+  'always-approve': { glyph: '⚡', label: 'always approve', title: 'always approve — every edit and command runs without asking (DANGER)', risk: 'danger' },
   // Antigravity
-  default: { glyph: '▷', label: 'default', title: 'default — Antigravity asks before every edit and command', risk: 'safe' },
+  default: { glyph: '▷', label: 'default', title: 'default — asks before every edit and command', risk: 'safe' },
   'accept-edits': { glyph: '▶▶', label: 'accept edits', title: 'accept edits — edits in the workspace pass without asking; commands still ask', risk: 'medium' },
   'allow-all': { glyph: '⚡', label: 'allow all', title: 'allow all — every edit and command runs without asking (DANGER)', risk: 'danger' },
 };

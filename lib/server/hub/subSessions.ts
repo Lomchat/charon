@@ -8,7 +8,7 @@ import { posix } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db, agentSessions, vps as vpsTable } from '@/lib/db';
 import type { AgentEvent, SessionMode } from '@/lib/server/agent/types';
-import type { AgentKind, AntigravitySessionConfig, ClaudeSessionConfig, CodexSessionConfig, CursorSessionConfig, ProviderSessionConfig } from '@/lib/types/api';
+import type { AgentKind, AntigravitySessionConfig, ClaudeSessionConfig, CodexSessionConfig, GrokSessionConfig, ProviderSessionConfig } from '@/lib/types/api';
 import {
   PROVIDERS, asSessionProvider, isSessionMode, providerBackendState, sessionModes,
 } from '@/lib/sessionCapabilities';
@@ -134,7 +134,7 @@ export function reparentChildren(parentId: string): string[] {
 }
 
 /** The parent's USER-CHOSEN construction keys only: never runtime/boot state
- *  (Cursor's persisted keys, remembered rules, account numbers). */
+ *  (remembered rules, account numbers). */
 export function inheritableConfig(kind: AgentKind, raw: ProviderSessionConfig | null): ProviderSessionConfig | null {
   if (!raw) return null;
   const pick = <T extends object>(src: T, keys: readonly (keyof T)[]): Partial<T> => {
@@ -151,10 +151,8 @@ export function inheritableConfig(kind: AgentKind, raw: ProviderSessionConfig | 
         ...shared, 'configOverrides', 'summary', 'personality', 'serviceTier',
         'modelProvider', 'approvalsReviewer', 'permissionProfile',
       ]);
-    case 'cursor':
-      return pick(raw as CursorSessionConfig, [
-        ...shared, 'settingSources', 'autoReview', 'tools', 'disallowedTools',
-      ]);
+    case 'grok':
+      return pick(raw as GrokSessionConfig, ['accountProfile', 'hostedTools']);
     case 'antigravity':
       return pick(raw as AntigravitySessionConfig, ['accountProfile']);
     default:

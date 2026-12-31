@@ -113,7 +113,7 @@ class RewindPolicyTest(unittest.IsolatedAsyncioTestCase):
         self.server = Server(socket_path=root / "agent.sock", state_path=root / "state.json")
         self.server.schedule_save = lambda: None
         self.session = _Session()
-        self.session.kind = "cursor"
+        self.session.kind = "grok"
         self.session.send_inputs = []
 
         async def send_input(content, **_kw):

@@ -212,7 +212,7 @@ export class UsageLedger {
     type LedgerSession = { id: number; provider: string; native_id: string; cwd: string; title: string; name: string | null; charon_id: string | null; parent_charon_id: string | null };
     type LiveSession = { id: string; kind: string; name: string | null; cwd: string; archived: number; hidden: number; parent: string | null; native: string | null; handle: string | null };
     const live = db.prepare(`SELECT id, kind, name, cwd, archived, hidden, parent_session_id AS parent, handle,
-      CASE WHEN kind IN ('cursor', 'antigravity') THEN 'charon:' || id ELSE native_session_id END AS native FROM agent_sessions`).all() as LiveSession[];
+      CASE WHEN kind IN ('grok', 'antigravity') THEN 'charon:' || id ELSE native_session_id END AS native FROM agent_sessions`).all() as LiveSession[];
     const byNative = new Map(live.filter((s) => s.native).map((s) => [`${s.kind}:${s.native}`, s]));
     const byId = new Map(live.map((s) => [s.id, s]));
     const byHandle = new Map(live.filter((s) => s.handle).map((s) => [s.handle!, s.id]));

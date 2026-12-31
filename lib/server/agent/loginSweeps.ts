@@ -2,7 +2,6 @@ import 'server-only';
 import type { Vps } from '@/lib/db/schema';
 import { SESSION_PROVIDERS, type SessionProvider } from '@/lib/sessionCapabilities';
 import { refreshClaudeLoginStatusIfStale } from './claudeLoginCheck';
-import { refreshCursorLoginStatusIfStale } from './cursorLoginCheck';
 
 /**
  * The stale-login sweep, ENROLLED per provider (§14.102).
@@ -25,12 +24,10 @@ const PROVIDER_LOGIN_SWEEPS: Record<
   // 24h TTL, `claude auth status --json` over ssh (§14.64).
   claude: (v) => refreshClaudeLoginStatusIfStale(v),
   codex: null,
-  // The minted key EXPIRES (90 days), so this sweep is what turns "it worked
-  // last month" into a button rather than a failing turn (§14.104).
-  cursor: (v) => refreshCursorLoginStatusIfStale(v),
   // The hub account mirror is the answer (syncVpsLoginColumns); a lapsed
-  // Google login surfaces as an auth `turn_error`, like Codex's.
+  // login surfaces as an auth `turn_error`, like Codex's.
   antigravity: null,
+  grok: null,
 };
 
 /** Run every declared sweep for one VPS. Never throws, never awaits: these are

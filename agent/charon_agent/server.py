@@ -101,12 +101,7 @@ from .stream_metrics import TurnThroughput
 from .log_rotate import rotate_if_needed, rotation_loop
 from .child_ledger import ChildLedger, reap_orphans
 from .providers import DEFAULT_KIND, PROVIDER_KINDS, get_provider
-from .cursor_runtime import (
-    CURSOR_AVAILABLE,
-    CURSOR_IMPORT_ERROR,
-    CURSOR_SDK_VERSION,
-)
-from . import antigravity_runtime
+from . import antigravity_runtime, grok_runtime
 from .session import AgentSession, SDK_AVAILABLE, SDK_IMPORT_ERROR, SDK_VERSION
 from .codex_session import (
     CODEX_AVAILABLE,
@@ -1589,6 +1584,12 @@ class Server:
         return row
 
     @staticmethod
+    def _grok_hello() -> dict[str, Any]:
+        available, error = grok_runtime.availability()
+        return {"grok_available": available, "grok_error": error,
+                "grok_version": grok_runtime.runtime_version()}
+
+    @staticmethod
     def _antigravity_hello() -> dict[str, Any]:
         available, error = antigravity_runtime.availability()
         return {"antigravity_available": available, "antigravity_error": error,
@@ -1596,7 +1597,7 @@ class Server:
 
     def _runtime_versions(self) -> dict[str, Any]:
         return {"claude": SDK_VERSION, "codex": CODEX_SDK_VERSION,
-                "codex_cli": CODEX_CLI_VERSION, "cursor": CURSOR_SDK_VERSION,
+                "codex_cli": CODEX_CLI_VERSION, "grok": grok_runtime.runtime_version(),
                 "antigravity": antigravity_runtime.runtime_version()}
 
     def _current_versions(self) -> dict[str, Any]:
@@ -2613,10 +2614,8 @@ class Server:
         "list_codex_models", "list_codex_threads", "get_codex_usage",
         "codex_login_start", "codex_login_status", "codex_login_cancel",
         "codex_login_api_key", "codex_logout", "codex_auth_status", "codex_archive_thread", "codex_unarchive_thread",
-        "cursor_login_start", "cursor_login_status", "cursor_login_cancel",
-        "cursor_auth_status", "cursor_logout",
-        "cursor_list_models", "cursor_list_agents", "cursor_agent_messages",
-        "cursor_archive_agent", "cursor_unarchive_agent",
+        "grok_login_start", "grok_login_status", "grok_login_cancel",
+        "grok_list_models", "grok_usage", "grok_list_sessions", "grok_session_messages", "grok_fork",
         "antigravity_login_start", "antigravity_login_submit", "antigravity_login_cancel",
         "antigravity_list_models", "antigravity_list_sessions", "antigravity_session_messages",
         "antigravity_quota", "antigravity_fork",
@@ -2685,11 +2684,8 @@ class Server:
                 "codex_error": CODEX_IMPORT_ERROR,
                 "codex_sdk_version": CODEX_SDK_VERSION,
                 "codex_cli_version": CODEX_CLI_VERSION,
-                # Cursor availability (§14.103). Same no-null-clobber contract:
-                # an agent predating this simply omits them.
-                "cursor_available": CURSOR_AVAILABLE,
-                "cursor_error": CURSOR_IMPORT_ERROR,
-                "cursor_sdk_version": CURSOR_SDK_VERSION,
+                # Grok Build: the managed `grok` binary (grok_runtime).
+                **self._grok_hello(),
                 # Antigravity: the managed `agy` binary (antigravity_runtime).
                 # Read per hello: the update flow installs it under a live
                 # daemon. Same no-null-clobber contract.
@@ -3336,41 +3332,33 @@ class Server:
             from . import antigravity_catalog
             return await antigravity_catalog.fork_session(params)
 
-        # ── Cursor (§14.103) ────────────────────────────────────────────────
-        # Sign-in is the SDK's browser-link flow driven through the wheel's own
-        # Node runtime (cursor_login); the catalog and agent management go
-        # through a SHORT-LIVED bridge so a box with no live session can still
-        # answer "which models?" and "what is importable?".
-        if method == "cursor_login_start":
-            from . import cursor_login
-            return await cursor_login.login_start(params)
-        if method == "cursor_login_status":
-            from . import cursor_login
-            return await cursor_login.login_status(params)
-        if method == "cursor_login_cancel":
-            from . import cursor_login
-            return await cursor_login.login_cancel(params)
-        if method == "cursor_auth_status":
-            from . import cursor_login
-            return await cursor_login.auth_status(params)
-        if method == "cursor_logout":
-            from . import cursor_login
-            return await cursor_login.logout(params)
-        if method == "cursor_list_models":
-            from . import cursor_catalog
-            return await cursor_catalog.list_models(params)
-        if method == "cursor_list_agents":
-            from . import cursor_catalog
-            return await cursor_catalog.list_agents(params)
-        if method == "cursor_agent_messages":
-            from . import cursor_catalog
-            return await cursor_catalog.agent_messages(params)
-        if method == "cursor_archive_agent":
-            from . import cursor_catalog
-            return await cursor_catalog.set_archived(params, True)
-        if method == "cursor_unarchive_agent":
-            from . import cursor_catalog
-            return await cursor_catalog.set_archived(params, False)
+        # ── Grok Build (`grok` over ACP) ─────────────────────────────────
+        # Sign-in drives `grok login --device-auth` (a link, nothing to paste);
+        # the rest goes through a SHORT-LIVED `grok agent stdio`.
+        if method == "grok_login_start":
+            from . import grok_login
+            return await grok_login.login_start(params)
+        if method == "grok_login_status":
+            from . import grok_login
+            return await grok_login.login_status(params)
+        if method == "grok_login_cancel":
+            from . import grok_login
+            return await grok_login.login_cancel(params)
+        if method == "grok_list_models":
+            from . import grok_catalog
+            return await grok_catalog.list_models(params)
+        if method == "grok_usage":
+            from . import grok_catalog
+            return await grok_catalog.usage(params)
+        if method == "grok_list_sessions":
+            from . import grok_catalog
+            return await grok_catalog.list_sessions(params)
+        if method == "grok_session_messages":
+            from . import grok_catalog
+            return await grok_catalog.session_messages(params)
+        if method == "grok_fork":
+            from . import grok_catalog
+            return await grok_catalog.fork_session(params)
 
         raise RpcError(ERR_METHOD_NOT_FOUND, f"unknown method: {method}")
 

@@ -24,7 +24,7 @@ const CustomEndpointModal = dynamic(() => import('./CustomEndpointModal'), { ssr
 const OpenCodeAccountModal = dynamic(() => import('./OpenCodeAccountModal'), { ssr: false });
 
 /**
- * Accounts (§14.115): every Claude, Codex and Cursor login, owned by the hub
+ * Accounts (§14.115): every Claude, Codex and Grok login, owned by the hub
  * and usable on every VPS. Sign in once here; the hub keeps each login fresh
  * and hands the VPSes short-lived credentials. An OpenCode Go key sits beside
  * them: limits to watch, and a connection for Claude and Codex sessions.

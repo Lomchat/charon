@@ -11,10 +11,9 @@ import { getBuiltPyzSha, getBuiltAgentVersion } from '@/lib/server/agent/builtPy
 import { latestVersionsByKey } from '@/lib/server/hub/sdkSync';
 import { autoUpdatingVpsIds } from '@/lib/server/hub/sdkWatch';
 import type {
-  AgentKind, ClaudeSessionConfig, SessionListItem, CodexSessionConfig, CursorSessionConfig,
-  CursorSettingSource, ProviderSessionConfig,
+  AgentKind, ClaudeSessionConfig, SessionListItem, CodexSessionConfig,
+  ProviderSessionConfig,
 } from '@/lib/types/api';
-import { CURSOR_SETTING_SOURCES } from '@/lib/types/api';
 import type { SessionMode } from '@/lib/server/agent/types';
 import {
   PROVIDERS, asSessionProvider, isSessionMode, providerBackendState,
@@ -148,7 +147,7 @@ function normalizeProviderConfig(kind: AgentKind, raw: unknown): ProviderSession
 
   // ⚠ A `switch` with `unhandledProvider`, never `if claude … else codex`.
   // That shape is the §14.102 coercion one layer above `resolveProviderConfig`
-  // (which gets it right): a `kind:'cursor'` body was parsed as a Codex config,
+  // (which gets it right): a `kind:'grok'` body was parsed as a Codex config,
   // so its OWN fields — settings scope, auto-review, tool lists — were dropped
   // on the floor while Codex fields nobody sent were persisted on its row.
   switch (kind) {
@@ -188,25 +187,13 @@ function normalizeProviderConfig(kind: AgentKind, raw: unknown): ProviderSession
       };
       return codex;
     }
-    case 'cursor': {
-      // `shared` is deliberately NOT spread: `CursorSession` reads none of
-      // base/developer instructions, output schema or env, so accepting them
-      // would persist settings that silently do nothing (the wizard no longer
-      // offers them either).
-      const settingSources = Array.isArray(r.settingSources)
-        ? (names(r.settingSources, 32, 8) ?? [])
-          .filter((v): v is CursorSettingSource => CURSOR_SETTING_SOURCES.includes(v as CursorSettingSource))
-        : null;
-      const cursor: CursorSessionConfig = {
-        ...(settingSources === null ? {} : { settingSources }),
-        autoReview: typeof r.autoReview === 'boolean' ? r.autoReview : null,
-        tools: names(r.tools, 128, 128),
-        disallowedTools: names(r.disallowedTools, 128, 128),
-      };
-      return cursor;
-    }
+    case 'grok':
+      // `shared` is NOT spread: Grok Build reads no instructions, output schema
+      // or env from Charon — only which account runs it, and with which tools.
+      return { ...(shared.accountProfile ? { accountProfile: shared.accountProfile } : {}),
+        ...(r.hostedTools === true ? { hostedTools: true } : {}) };
     case 'antigravity':
-      // Like Cursor, `shared` is not spread: agy reads no instructions,
+      // `shared` is not spread either: agy reads no instructions,
       // output schema or env from Charon — only which account runs it.
       return shared.accountProfile ? { accountProfile: shared.accountProfile } : {};
     default:

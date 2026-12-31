@@ -273,7 +273,7 @@ _SESSION_INSIGHT_ATTR = {
     "session_identity": "identity",
     # Missing from this map, `session_resources` reached `s_.resources()`
     # on a class that has none and surfaced the raw AttributeError
-    # (-32603 "'CursorSession' object has no attribute 'resources'") in
+    # (-32603 "'GrokSession' object has no attribute 'resources'") in
     # the panel.
     "session_resources": "resources",
 }
@@ -919,9 +919,7 @@ async def run(method: str, params: dict[str, Any], session: Any, host: Any) -> A
         message = params.get("message")
         message = message[:2000] if isinstance(message, str) and message.strip() else None
         try:
-            if message is not None and getattr(s, "kind", "claude") == "cursor":
-                resolved = s.respond_permission(perm_id, bool(params.get("allow")), always, message=message)
-            elif message is not None and getattr(s, "kind", "claude") == "claude":
+            if message is not None and getattr(s, "kind", "claude") == "claude":
                 resolved = s.respond_permission(
                     perm_id, bool(params.get("allow")), always, suggestion=suggestion, message=message)
             elif suggestion is not None:

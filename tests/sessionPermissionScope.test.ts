@@ -82,7 +82,7 @@ beforeEach(() => {
   setSetting('codex.default_approvals_reviewer', 'user');
   setSetting('claude.default_permission_mode', 'normal');
   setSetting('codex.default_permission_mode', 'workspace-write');
-  setSetting('cursor.default_permission_mode', 'agent');
+  setSetting('grok.default_permission_mode', 'agent');
 });
 
 describe('provider-aware permission scope', () => {
@@ -288,24 +288,6 @@ describe('provider-aware permission scope', () => {
       session_id: created.id,
       codex_config: expect.objectContaining({ approvalsReviewer: 'auto_review' }),
     }));
-  });
-
-  it('keeps Cursor auto-review mode-derived unless explicitly overridden', async () => {
-    const inherited = await startNewSession({
-      vpsId: VPS_ID, cwd: '/tmp/project', kind: 'cursor', permissionMode: 'force',
-      sessionConfig: { autoReview: null },
-    });
-    const inheritedConfig = JSON.parse(db.select().from(schema.agentSessions).all()
-      .find((candidate: any) => candidate.id === inherited.id).providerConfig);
-    expect(inheritedConfig).not.toHaveProperty('autoReview');
-
-    const explicit = await startNewSession({
-      vpsId: VPS_ID, cwd: '/tmp/project', kind: 'cursor', permissionMode: 'force',
-      sessionConfig: { autoReview: false },
-    });
-    const explicitConfig = JSON.parse(db.select().from(schema.agentSessions).all()
-      .find((candidate: any) => candidate.id === explicit.id).providerConfig);
-    expect(explicitConfig.autoReview).toBe(false);
   });
 
   it.each([

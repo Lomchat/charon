@@ -15,13 +15,13 @@ import * as r11 from './api/claude/models/route';
 import * as r12 from './api/codex/models/route';
 import * as r13 from './api/commands/[id]/route';
 import * as r14 from './api/commands/route';
-import * as r15 from './api/cursor/models/route';
-import * as r16 from './api/custom-endpoints/probe/route';
-import * as r17 from './api/custom-endpoints/route';
-import * as r18 from './api/custom-endpoints/test-all/route';
-import * as r19 from './api/desk/activity/route';
-import * as r20 from './api/events/route';
-import * as r21 from './api/focus/route';
+import * as r15 from './api/custom-endpoints/probe/route';
+import * as r16 from './api/custom-endpoints/route';
+import * as r17 from './api/custom-endpoints/test-all/route';
+import * as r18 from './api/desk/activity/route';
+import * as r19 from './api/events/route';
+import * as r20 from './api/focus/route';
+import * as r21 from './api/grok/models/route';
 import * as r22 from './api/health/route';
 import * as r23 from './api/hub-release/route';
 import * as r24 from './api/installs/[id]/retry/route';
@@ -130,47 +130,44 @@ import * as r126 from './api/vps/[id]/claude/setup/route';
 import * as r127 from './api/vps/[id]/codex/account/route';
 import * as r128 from './api/vps/[id]/codex/login/route';
 import * as r129 from './api/vps/[id]/codex/scan/route';
-import * as r130 from './api/vps/[id]/cursor/account/route';
-import * as r131 from './api/vps/[id]/cursor/check-login/route';
-import * as r132 from './api/vps/[id]/cursor/login/route';
-import * as r133 from './api/vps/[id]/cursor/scan/route';
-import * as r134 from './api/vps/[id]/fs/archive/route';
-import * as r135 from './api/vps/[id]/fs/convert/route';
-import * as r136 from './api/vps/[id]/fs/file/route';
-import * as r137 from './api/vps/[id]/fs/list/route';
-import * as r138 from './api/vps/[id]/fs/op/route';
-import * as r139 from './api/vps/[id]/fs/preview/route';
-import * as r140 from './api/vps/[id]/fs/range/route';
-import * as r141 from './api/vps/[id]/fs/route';
-import * as r142 from './api/vps/[id]/fs/search/route';
-import * as r143 from './api/vps/[id]/fs/sqlite/route';
-import * as r144 from './api/vps/[id]/fs/upload/[uploadId]/route';
-import * as r145 from './api/vps/[id]/fs/upload/route';
-import * as r146 from './api/vps/[id]/fs/usage/route';
-import * as r147 from './api/vps/[id]/fs/write/route';
-import * as r148 from './api/vps/[id]/git/branches/route';
-import * as r149 from './api/vps/[id]/git/checkout/route';
-import * as r150 from './api/vps/[id]/git/commit/route';
-import * as r151 from './api/vps/[id]/git/diff/route';
-import * as r152 from './api/vps/[id]/git/discard/route';
-import * as r153 from './api/vps/[id]/git/fetch/route';
-import * as r154 from './api/vps/[id]/git/log/route';
-import * as r155 from './api/vps/[id]/git/message/route';
-import * as r156 from './api/vps/[id]/git/pull/route';
-import * as r157 from './api/vps/[id]/git/push/route';
-import * as r158 from './api/vps/[id]/git/show/route';
-import * as r159 from './api/vps/[id]/git/status/route';
-import * as r160 from './api/vps/[id]/history/preview/route';
-import * as r161 from './api/vps/[id]/history/route';
-import * as r162 from './api/vps/[id]/installs/route';
-import * as r163 from './api/vps/[id]/login/code/route';
-import * as r164 from './api/vps/[id]/login/route';
-import * as r165 from './api/vps/[id]/lsp/route';
-import * as r166 from './api/vps/[id]/route';
-import * as r167 from './api/vps/[id]/shells/route';
-import * as r168 from './api/vps/[id]/test/route';
-import * as r169 from './api/vps/[id]/usage/route';
-import * as r170 from './api/vps/route';
+import * as r130 from './api/vps/[id]/fs/archive/route';
+import * as r131 from './api/vps/[id]/fs/convert/route';
+import * as r132 from './api/vps/[id]/fs/file/route';
+import * as r133 from './api/vps/[id]/fs/list/route';
+import * as r134 from './api/vps/[id]/fs/op/route';
+import * as r135 from './api/vps/[id]/fs/preview/route';
+import * as r136 from './api/vps/[id]/fs/range/route';
+import * as r137 from './api/vps/[id]/fs/route';
+import * as r138 from './api/vps/[id]/fs/search/route';
+import * as r139 from './api/vps/[id]/fs/sqlite/route';
+import * as r140 from './api/vps/[id]/fs/upload/[uploadId]/route';
+import * as r141 from './api/vps/[id]/fs/upload/route';
+import * as r142 from './api/vps/[id]/fs/usage/route';
+import * as r143 from './api/vps/[id]/fs/write/route';
+import * as r144 from './api/vps/[id]/git/branches/route';
+import * as r145 from './api/vps/[id]/git/checkout/route';
+import * as r146 from './api/vps/[id]/git/commit/route';
+import * as r147 from './api/vps/[id]/git/diff/route';
+import * as r148 from './api/vps/[id]/git/discard/route';
+import * as r149 from './api/vps/[id]/git/fetch/route';
+import * as r150 from './api/vps/[id]/git/log/route';
+import * as r151 from './api/vps/[id]/git/message/route';
+import * as r152 from './api/vps/[id]/git/pull/route';
+import * as r153 from './api/vps/[id]/git/push/route';
+import * as r154 from './api/vps/[id]/git/show/route';
+import * as r155 from './api/vps/[id]/git/status/route';
+import * as r156 from './api/vps/[id]/grok/scan/route';
+import * as r157 from './api/vps/[id]/history/preview/route';
+import * as r158 from './api/vps/[id]/history/route';
+import * as r159 from './api/vps/[id]/installs/route';
+import * as r160 from './api/vps/[id]/login/code/route';
+import * as r161 from './api/vps/[id]/login/route';
+import * as r162 from './api/vps/[id]/lsp/route';
+import * as r163 from './api/vps/[id]/route';
+import * as r164 from './api/vps/[id]/shells/route';
+import * as r165 from './api/vps/[id]/test/route';
+import * as r166 from './api/vps/[id]/usage/route';
+import * as r167 from './api/vps/route';
 
 export const API_ROUTES: ApiRouteEntry[] = [
   { file: "account-profiles/route.ts", mod: r0 },
@@ -188,13 +185,13 @@ export const API_ROUTES: ApiRouteEntry[] = [
   { file: "codex/models/route.ts", mod: r12 },
   { file: "commands/[id]/route.ts", mod: r13 },
   { file: "commands/route.ts", mod: r14 },
-  { file: "cursor/models/route.ts", mod: r15 },
-  { file: "custom-endpoints/probe/route.ts", mod: r16 },
-  { file: "custom-endpoints/route.ts", mod: r17 },
-  { file: "custom-endpoints/test-all/route.ts", mod: r18 },
-  { file: "desk/activity/route.ts", mod: r19 },
-  { file: "events/route.ts", mod: r20 },
-  { file: "focus/route.ts", mod: r21 },
+  { file: "custom-endpoints/probe/route.ts", mod: r15 },
+  { file: "custom-endpoints/route.ts", mod: r16 },
+  { file: "custom-endpoints/test-all/route.ts", mod: r17 },
+  { file: "desk/activity/route.ts", mod: r18 },
+  { file: "events/route.ts", mod: r19 },
+  { file: "focus/route.ts", mod: r20 },
+  { file: "grok/models/route.ts", mod: r21 },
   { file: "health/route.ts", mod: r22 },
   { file: "hub-release/route.ts", mod: r23 },
   { file: "installs/[id]/retry/route.ts", mod: r24 },
@@ -303,45 +300,42 @@ export const API_ROUTES: ApiRouteEntry[] = [
   { file: "vps/[id]/codex/account/route.ts", mod: r127 },
   { file: "vps/[id]/codex/login/route.ts", mod: r128 },
   { file: "vps/[id]/codex/scan/route.ts", mod: r129 },
-  { file: "vps/[id]/cursor/account/route.ts", mod: r130 },
-  { file: "vps/[id]/cursor/check-login/route.ts", mod: r131 },
-  { file: "vps/[id]/cursor/login/route.ts", mod: r132 },
-  { file: "vps/[id]/cursor/scan/route.ts", mod: r133 },
-  { file: "vps/[id]/fs/archive/route.ts", mod: r134 },
-  { file: "vps/[id]/fs/convert/route.ts", mod: r135 },
-  { file: "vps/[id]/fs/file/route.ts", mod: r136 },
-  { file: "vps/[id]/fs/list/route.ts", mod: r137 },
-  { file: "vps/[id]/fs/op/route.ts", mod: r138 },
-  { file: "vps/[id]/fs/preview/route.ts", mod: r139 },
-  { file: "vps/[id]/fs/range/route.ts", mod: r140 },
-  { file: "vps/[id]/fs/route.ts", mod: r141 },
-  { file: "vps/[id]/fs/search/route.ts", mod: r142 },
-  { file: "vps/[id]/fs/sqlite/route.ts", mod: r143 },
-  { file: "vps/[id]/fs/upload/[uploadId]/route.ts", mod: r144 },
-  { file: "vps/[id]/fs/upload/route.ts", mod: r145 },
-  { file: "vps/[id]/fs/usage/route.ts", mod: r146 },
-  { file: "vps/[id]/fs/write/route.ts", mod: r147 },
-  { file: "vps/[id]/git/branches/route.ts", mod: r148 },
-  { file: "vps/[id]/git/checkout/route.ts", mod: r149 },
-  { file: "vps/[id]/git/commit/route.ts", mod: r150 },
-  { file: "vps/[id]/git/diff/route.ts", mod: r151 },
-  { file: "vps/[id]/git/discard/route.ts", mod: r152 },
-  { file: "vps/[id]/git/fetch/route.ts", mod: r153 },
-  { file: "vps/[id]/git/log/route.ts", mod: r154 },
-  { file: "vps/[id]/git/message/route.ts", mod: r155 },
-  { file: "vps/[id]/git/pull/route.ts", mod: r156 },
-  { file: "vps/[id]/git/push/route.ts", mod: r157 },
-  { file: "vps/[id]/git/show/route.ts", mod: r158 },
-  { file: "vps/[id]/git/status/route.ts", mod: r159 },
-  { file: "vps/[id]/history/preview/route.ts", mod: r160 },
-  { file: "vps/[id]/history/route.ts", mod: r161 },
-  { file: "vps/[id]/installs/route.ts", mod: r162 },
-  { file: "vps/[id]/login/code/route.ts", mod: r163 },
-  { file: "vps/[id]/login/route.ts", mod: r164 },
-  { file: "vps/[id]/lsp/route.ts", mod: r165 },
-  { file: "vps/[id]/route.ts", mod: r166 },
-  { file: "vps/[id]/shells/route.ts", mod: r167 },
-  { file: "vps/[id]/test/route.ts", mod: r168 },
-  { file: "vps/[id]/usage/route.ts", mod: r169 },
-  { file: "vps/route.ts", mod: r170 },
+  { file: "vps/[id]/fs/archive/route.ts", mod: r130 },
+  { file: "vps/[id]/fs/convert/route.ts", mod: r131 },
+  { file: "vps/[id]/fs/file/route.ts", mod: r132 },
+  { file: "vps/[id]/fs/list/route.ts", mod: r133 },
+  { file: "vps/[id]/fs/op/route.ts", mod: r134 },
+  { file: "vps/[id]/fs/preview/route.ts", mod: r135 },
+  { file: "vps/[id]/fs/range/route.ts", mod: r136 },
+  { file: "vps/[id]/fs/route.ts", mod: r137 },
+  { file: "vps/[id]/fs/search/route.ts", mod: r138 },
+  { file: "vps/[id]/fs/sqlite/route.ts", mod: r139 },
+  { file: "vps/[id]/fs/upload/[uploadId]/route.ts", mod: r140 },
+  { file: "vps/[id]/fs/upload/route.ts", mod: r141 },
+  { file: "vps/[id]/fs/usage/route.ts", mod: r142 },
+  { file: "vps/[id]/fs/write/route.ts", mod: r143 },
+  { file: "vps/[id]/git/branches/route.ts", mod: r144 },
+  { file: "vps/[id]/git/checkout/route.ts", mod: r145 },
+  { file: "vps/[id]/git/commit/route.ts", mod: r146 },
+  { file: "vps/[id]/git/diff/route.ts", mod: r147 },
+  { file: "vps/[id]/git/discard/route.ts", mod: r148 },
+  { file: "vps/[id]/git/fetch/route.ts", mod: r149 },
+  { file: "vps/[id]/git/log/route.ts", mod: r150 },
+  { file: "vps/[id]/git/message/route.ts", mod: r151 },
+  { file: "vps/[id]/git/pull/route.ts", mod: r152 },
+  { file: "vps/[id]/git/push/route.ts", mod: r153 },
+  { file: "vps/[id]/git/show/route.ts", mod: r154 },
+  { file: "vps/[id]/git/status/route.ts", mod: r155 },
+  { file: "vps/[id]/grok/scan/route.ts", mod: r156 },
+  { file: "vps/[id]/history/preview/route.ts", mod: r157 },
+  { file: "vps/[id]/history/route.ts", mod: r158 },
+  { file: "vps/[id]/installs/route.ts", mod: r159 },
+  { file: "vps/[id]/login/code/route.ts", mod: r160 },
+  { file: "vps/[id]/login/route.ts", mod: r161 },
+  { file: "vps/[id]/lsp/route.ts", mod: r162 },
+  { file: "vps/[id]/route.ts", mod: r163 },
+  { file: "vps/[id]/shells/route.ts", mod: r164 },
+  { file: "vps/[id]/test/route.ts", mod: r165 },
+  { file: "vps/[id]/usage/route.ts", mod: r166 },
+  { file: "vps/route.ts", mod: r167 },
 ];

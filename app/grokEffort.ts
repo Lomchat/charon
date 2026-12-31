@@ -1,6 +1,6 @@
 'use client';
-import type { CursorModel } from '@/lib/types/api';
-import { getCursorModels } from './cursorModelsCache';
+import type { GrokModel } from '@/lib/types/api';
+import { getGrokModels } from './grokModelsCache';
 import {
   adaptEffortForModel, decodeModelParams, modelAxes, splitModelSpec,
   type ModelParamSet,
@@ -9,7 +9,7 @@ import {
 /**
  * Which stored parameters the SELECTED model actually reads (§14.103).
  *
- * A row stored before model changes were adapted (`pruneCursorEffort`) can
+ * A row stored before model changes were adapted (`pruneGrokEffort`) can
  * carry knobs its current model never declared — `effort=high&fast=false`
  * beside `kimi-k3`, which declares `reasoning` alone. Such a key FAILS the
  * run (§14.103); showing it here would still claim a setting the effort
@@ -19,14 +19,14 @@ import {
  * `null` means "cannot tell" — the catalog has not loaded, or the model is not
  * in it. Nothing is hidden on a guess; an unclassifiable set is shown whole.
  */
-export function modelKnobIds(model: CursorModel | null | undefined): Set<string> | null {
+export function modelKnobIds(model: GrokModel | null | undefined): Set<string> | null {
   if (!model) return null;
   return new Set(modelAxes(model).all.map((p) => p.id));
 }
 
 /** The stored set reduced to what this model reads, catalog order irrelevant. */
 export function applicableParams(
-  model: CursorModel | null | undefined, params: ModelParamSet,
+  model: GrokModel | null | undefined, params: ModelParamSet,
 ): ModelParamSet {
   const known = modelKnobIds(model);
   if (!known) return params;
@@ -36,7 +36,7 @@ export function applicableParams(
 /** The model's own knobs, read off the model id AND the effort column — the
  *  legacy `id?params` suffix is part of the effective selection (§14.103). */
 export function effectiveParams(
-  model: CursorModel | null | undefined, modelId: string | null, effort: string | null,
+  model: GrokModel | null | undefined, modelId: string | null, effort: string | null,
 ): ModelParamSet {
   const spec = splitModelSpec(modelId);
   return applicableParams(model, { ...spec.params, ...decodeModelParams(effort) });
@@ -52,12 +52,12 @@ export function effectiveParams(
  * whenever the catalog cannot answer: silently clearing a selection because a
  * fetch failed would be worse than a guess.
  */
-export async function pruneCursorEffort(
+export async function pruneGrokEffort(
   vpsId: string, modelId: string, effort: string | null,
 ): Promise<string | null> {
   if (!Object.keys(decodeModelParams(effort)).length) return effort || null;
   try {
-    const r = await getCursorModels(vpsId);
+    const r = await getGrokModels(vpsId);
     if (!r.ok) return effort || null;
     return adaptEffortForModel(r.models ?? [], modelId, effort);
   } catch { return effort || null; }

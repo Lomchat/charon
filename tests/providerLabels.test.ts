@@ -8,8 +8,8 @@ import { PROVIDERS, SESSION_PROVIDERS } from '@/lib/sessionCapabilities';
  *
  * These two rules exist because breaking them is invisible until a human runs
  * the app with a third backend installed — and it happened repeatedly while
- * Cursor shipped: the wizard said "⚠ Claude: not installed" about Cursor, the
- * chat said "Claude is thinking" on a Cursor turn, the sidebar offered to
+ * Grok shipped: the wizard said "⚠ Claude: not installed" about Grok, the
+ * chat said "Claude is thinking" on a Grok turn, the sidebar offered to
  * "scan existing Claude sessions" whichever backend you asked for. Each was a
  * different file, found one bug report at a time.
  *
@@ -53,11 +53,11 @@ const OWNERS = ['lib/sessionCapabilities.ts', 'lib/providerText.ts', 'app/AgentL
  */
 const PROVIDER_OWNED = [
   'app/CodexModelPicker.tsx', 'app/CodexEffortPicker.tsx',
-  'app/CursorModelPicker.tsx', 'app/CursorEffortPicker.tsx',
-  'server/api/vps/[id]/codex/', 'server/api/vps/[id]/cursor/',
-  'server/api/codex/', 'server/api/cursor/',
-  'lib/server/hub/codexModels.ts', 'lib/server/hub/cursorModels.ts',
-  'lib/server/hub/importCodexRollout.ts', 'lib/server/hub/importCursorAgent.ts',
+  'app/GrokModelPicker.tsx', 'app/GrokEffortPicker.tsx',
+  'server/api/vps/[id]/codex/', 'server/api/vps/[id]/grok/',
+  'server/api/codex/', 'server/api/grok/',
+  'lib/server/hub/codexModels.ts', 'lib/server/hub/grokModels.ts',
+  'lib/server/hub/importCodexRollout.ts', 'lib/server/hub/importGrokAgent.ts',
   'app/AntigravityPickers.tsx', 'server/api/vps/[id]/antigravity/', 'server/api/antigravity/',
   'lib/server/hub/antigravityModels.ts', 'lib/server/hub/importAntigravity.ts',
   'lib/server/hub/importJsonl.ts',
@@ -189,7 +189,7 @@ describe('provider identity and words', () => {
     // The §14.102 failure in the shape that survives a typecheck: not a value
     // coercion but a two-branch conditional whose CONDITION names one backend.
     // `isCodex ? <CodexModes/> : <ClaudeModes/>` over a three-member union puts
-    // provider n+1 into the else, silently — which is how a Cursor session got
+    // provider n+1 into the else, silently — which is how a Grok session got
     // Claude's permission ladder, Claude's model catalog and Claude's diff
     // renderer, each found one bug report at a time.
     //

@@ -24,10 +24,9 @@ const PYPI_URL = 'https://pypi.org/pypi/claude-agent-sdk/json';
 // each VPS's `vps.codexSdkVersion` (hello ≥0.15.0). Mirror of the SDK cache.
 const PYPI_CODEX_URL = 'https://pypi.org/pypi/openai-codex/json';
 const NPM_CODEX_URL = 'https://registry.npmjs.org/@openai%2Fcodex/latest';
-// Cursor ships ONE artefact Charon owns: the `cursor-sdk` wheel, which carries
-// its own Node runtime for the SDK bridge. The standalone `cursor-agent` CLI
-// self-updates and Charon deliberately does not drive it (§14.103).
-const PYPI_CURSOR_URL = 'https://pypi.org/pypi/cursor-sdk/json';
+// Grok Build: the version file of xAI's public feed (`bootstrap.ts §
+// INSTALL_GROK` installs from it).
+const GROK_LATEST_URL = 'https://x.ai/cli/unified/latest';
 // Antigravity: Google's own release manifest for the native `agy` binary (the
 // endpoint its built-in updater reads). `bootstrap.ts § INSTALL_ANTIGRAVITY`
 // installs from the same manifest.
@@ -99,10 +98,10 @@ export const LATEST_LINES: Readonly<Record<string, {
     refresh: () => refreshCodexCliLatest(),
     refreshIfStale: () => refreshCodexCliLatestIfStale(),
   },
-  cursorLatestVersion: {
-    get: getCursorLatestVersion,
-    refresh: () => refreshCursorLatest(),
-    refreshIfStale: () => refreshCursorLatestIfStale(),
+  grokLatestVersion: {
+    get: getGrokLatestVersion,
+    refresh: () => refreshGrokLatest(),
+    refreshIfStale: () => refreshGrokLatestIfStale(),
   },
   antigravityLatestVersion: {
     get: getAntigravityLatestVersion,
@@ -183,33 +182,41 @@ export async function refreshCodexLatest(): Promise<SdkRefreshResult> {
   return { ok: true, version: r.version, syncedAt: now };
 }
 
-// ── Cursor (cursor-sdk) PyPI-latest tracking — mirror of the two above ─────
+// ── Grok Build feed-latest tracking — mirror of the above ─────────────────
 
-/** Latest `cursor-sdk` PyPI version we know of (null = never synced). */
-export function getCursorLatestVersion(): string | null {
-  return getSetting('cursor.latest_version') || null;
+/** Latest `grok` release we know of (null = never synced). */
+export function getGrokLatestVersion(): string | null {
+  return getSetting('grok.latest_version') || null;
 }
 
-/** Force a PyPI check now for cursor-sdk. Never throws. */
-export async function refreshCursorLatest(): Promise<SdkRefreshResult> {
-  const r = await fetchPypiLatest(PYPI_CURSOR_URL);
-  if (!r.ok) return { ok: false, error: r.error };
-  const now = Date.now();
-  setSetting('cursor.latest_version', r.version);
-  setSetting('cursor.latest_version_at', String(now));
-  return { ok: true, version: r.version, syncedAt: now };
+/** Read the feed's version file now. Never throws. */
+export async function refreshGrokLatest(): Promise<SdkRefreshResult> {
+  try {
+    const res = await fetch(GROK_LATEST_URL, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), cache: 'no-store' });
+    if (!res.ok) return { ok: false, error: `feed http ${res.status}` };
+    const version = (await res.text()).slice(0, 64).trim();
+    if (!/^\d+\.\d+\.\d+$/.test(version)) {
+      return { ok: false, error: `unexpected version shape: ${JSON.stringify(version).slice(0, 60)}` };
+    }
+    const now = Date.now();
+    setSetting('grok.latest_version', version);
+    setSetting('grok.latest_version_at', String(now));
+    return { ok: true, version, syncedAt: now };
+  } catch (e: any) {
+    return { ok: false, error: String(e?.message ?? e) };
+  }
 }
 
-let cursorInflight: Promise<unknown> | null = null;
+let grokInflight: Promise<unknown> | null = null;
 
-/** Best-effort background refresh of the cursor latest if older than the TTL. */
-export function refreshCursorLatestIfStale(): void {
-  const at = Number(getSetting('cursor.latest_version_at') || '0');
+/** Best-effort background refresh of the grok latest if older than the TTL. */
+export function refreshGrokLatestIfStale(): void {
+  const at = Number(getSetting('grok.latest_version_at') || '0');
   if (Number.isFinite(at) && Date.now() - at < TTL_MS) return;
-  if (cursorInflight) return;
-  cursorInflight = refreshCursorLatest()
+  if (grokInflight) return;
+  grokInflight = refreshGrokLatest()
     .catch(() => {})
-    .finally(() => { cursorInflight = null; });
+    .finally(() => { grokInflight = null; });
 }
 
 // ── Antigravity (`agy`) manifest-latest tracking — mirror of the above ─────

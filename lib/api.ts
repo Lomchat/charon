@@ -39,8 +39,7 @@ import type {
   ScanVpsSessionsQuery, ScanVpsSessionsResponse, HistoryIndexResponse, HistoryPreviewResponse,
   CheckClaudeLoginResponse, ClaudeLoginStatusResponse,
   CodexLoginStartResponse, CodexLoginStatusResponse,
-  CursorLoginStartResponse, CursorLoginStatusResponse, CursorLoginCheckResponse,
-  CursorModelsResponse,
+  GrokModelsResponse,
   AgentSessionListQuery, AgentSessionsListResponse,
   AgentSessionDetailResponse, AgentSessionMessageWindow,
   AgentSessionEditsResponse,
@@ -649,22 +648,10 @@ export const api = {
   codexSignOut: (id: string) =>
     send<OkResponse & { error?: string }>('DELETE', `/api/vps/${id}/codex/account`),
 
-  // ── Cursor sign-in (§14.104): one link, nothing to paste back ─────────────
-  startCursorLogin: (id: string) =>
-    send<CursorLoginStartResponse>('POST', `/api/vps/${id}/cursor/login`),
-  cursorLoginStatus: (id: string, loginId: string) =>
-    send<CursorLoginStatusResponse>('GET', `/api/vps/${id}/cursor/login?loginId=${encodeURIComponent(loginId)}`),
-  cancelCursorLogin: (id: string, loginId: string) =>
-    send<OkResponse>('DELETE', `/api/vps/${id}/cursor/login?loginId=${encodeURIComponent(loginId)}`),
-  /** Forget the stored key on this VPS (local-only, like the SDK's logout). */
-  cursorSignOut: (id: string) =>
-    send<OkResponse & { error?: string }>('DELETE', `/api/vps/${id}/cursor/account`),
-  /** Authoritative sign-in probe — an unexpired key minted for this backend. */
-  checkVpsCursorLogin: (id: string) =>
-    send<CursorLoginCheckResponse>('POST', `/api/vps/${id}/cursor/check-login`),
+  // ── Grok Build ────────────────────────────────────────────────────────────
   /** Account model catalog for this VPS (no API key — like Codex, §14.59). */
-  getCursorModels: (vpsId: string) =>
-    send<CursorModelsResponse>('GET', `/api/cursor/models?vpsId=${encodeURIComponent(vpsId)}`),
+  getGrokModels: (vpsId: string) =>
+    send<GrokModelsResponse>('GET', `/api/grok/models?vpsId=${encodeURIComponent(vpsId)}`),
 
   // ── Claude sessions ───────────────────────────────────────────────────────
   listSessions: (q?: AgentSessionListQuery) => {

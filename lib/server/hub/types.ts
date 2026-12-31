@@ -394,8 +394,8 @@ export type SyntheticEvent =
       // Third backend, same contract (§14.103/§14.104). The emitter forwards
       // every provider's columns by derivation (`pickVpsRuntimeFields`), so
       // these are here to TYPE the payload, not to enumerate it.
-      cursorAvailable?: number | null; cursorSdkVersion?: string | null;
-      cursorLoggedIn?: number | null;
+      grokAvailable?: number | null; grokVersion?: string | null;
+      grokLoggedIn?: number | null;
       antigravityAvailable?: number | null; antigravityVersion?: string | null;
       antigravityLoggedIn?: number | null }
   // Per-session "finished, unread" marker fanned onto the global SSE bus

@@ -62,7 +62,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
         // A hub account (§14.115) is read by the hub itself, VPS or not.
         const hubAccount = isGlobalAccountId(profile);
         // An extra profile has no bucket until something verified who it is.
-        if (connected && !hubAccount && provider !== 'cursor' && !profileStatuses.has(statusKey(id, provider, profile))) {
+        if (connected && !hubAccount && provider !== 'grok' && !profileStatuses.has(statusKey(id, provider, profile))) {
           await readProfileStatus(id, provider, profile).catch(() => {});
         }
         const cached = getAccountProfileUsage(id, provider, profile);

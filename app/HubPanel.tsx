@@ -277,7 +277,7 @@ export default function HubPanel({ vpsList: initialVpsList, vpsFolders: initialF
   // ONE bag, not N named fields: the `latest`s are keyed by the registry's
   // declared `latestKey` (§14.102), so a newly declared release line reaches
   // the sidebar, the health chips and the data modal without another four-file
-  // prop rename — which is precisely what the Cursor axis did NOT get, leaving
+  // prop rename — which is precisely what the Grok axis did NOT get, leaving
   // it comparing against `undefined` on every consumer.
   const [buildMeta, setBuildMeta] = useState<VpsStalenessBaselines>({
     builtPyzSha: builtPyzSha ?? null,

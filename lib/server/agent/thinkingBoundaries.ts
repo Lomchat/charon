@@ -1,5 +1,5 @@
 // Where a delta provider's reasoning block ends (CLAUDE.md §14.17/§14.31,
-// sync refonte C02). Codex and Cursor stream reasoning as one `thinking` event
+// sync refonte C02). Codex and Grok stream reasoning as one `thinking` event
 // per token; the hub coalesces a run of them into ONE `event` row stamped with
 // the FIRST delta's seq and ts. A row must never span something the transcript
 // renders between two fragments, nor a turn end — so every event type CLOSES

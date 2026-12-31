@@ -1,28 +1,28 @@
 'use client';
 import PickerControl from './PickerControl';
 import { useEffect, useState } from 'react';
-import type { CursorModel } from '@/lib/types/api';
-import { getCursorModels, peekCursorModels } from './cursorModelsCache';
+import type { GrokModel } from '@/lib/types/api';
+import { getGrokModels, peekGrokModels } from './grokModelsCache';
 import {
   decodeModelParams, encodeModelParams, isSwitchParam, modelAxes, paramLabel, paramValueLabel,
   splitModelSpec,
 } from '@/lib/modelParams';
-import { applicableParams } from './cursorEffort';
+import { applicableParams } from './grokEffort';
 import { fastMultiplier } from '@/lib/modelPricing';
 import { SwitchRow } from './EffortSwitches';
 import type { ProviderEffortSwitchesProps } from './modelPickers';
 import Switch from './Switch';
 import { Ladder, Segmented, SetRow } from './SettingsKit';
 
-/** The VPS's Cursor catalog, cached per tab. */
-function useCursorCatalog(vpsId: string): { models: CursorModel[]; loaded: boolean } {
-  const [models, setModels] = useState<CursorModel[]>(
-    () => peekCursorModels(vpsId)?.models ?? [],
+/** The VPS's Grok catalog, cached per tab. */
+function useGrokCatalog(vpsId: string): { models: GrokModel[]; loaded: boolean } {
+  const [models, setModels] = useState<GrokModel[]>(
+    () => peekGrokModels(vpsId)?.models ?? [],
   );
-  const [loaded, setLoaded] = useState(() => peekCursorModels(vpsId) != null);
+  const [loaded, setLoaded] = useState(() => peekGrokModels(vpsId) != null);
   useEffect(() => {
     let cancelled = false;
-    getCursorModels(vpsId).then((r) => {
+    getGrokModels(vpsId).then((r) => {
       if (cancelled) return;
       setModels(r.models ?? []);
       setLoaded(true);
@@ -34,8 +34,8 @@ function useCursorCatalog(vpsId: string): { models: CursorModel[]; loaded: boole
 
 /** The selected model's on/off knobs (`fast`, `thinking`…) as switch rows;
  *  each flip merges one axis into the stored parameter set. */
-export function CursorParamSwitches({ vpsId, modelId, value, onChange, disabled, className, plain }: ProviderEffortSwitchesProps) {
-  const { models } = useCursorCatalog(vpsId);
+export function GrokParamSwitches({ vpsId, modelId, value, onChange, disabled, className, plain }: ProviderEffortSwitchesProps) {
+  const { models } = useGrokCatalog(vpsId);
   const spec = splitModelSpec(modelId);
   const model = models.find((m) => m.id === spec.id) ?? null;
   if (!model) return null;
@@ -61,10 +61,10 @@ export function CursorParamSwitches({ vpsId, modelId, value, onChange, disabled,
  *  ladder as Effort, its fast lane as Speed (like the other agents), any other
  *  scale as a segmented row, any other on/off knob as a switch. Each change
  *  merges one axis into the stored parameter set. */
-export function CursorDefaultRows({ vpsId, modelId, value, onChange }: {
+export function GrokDefaultRows({ vpsId, modelId, value, onChange }: {
   vpsId: string; modelId: string; value: string; onChange: (v: string) => void;
 }) {
-  const { models } = useCursorCatalog(vpsId);
+  const { models } = useGrokCatalog(vpsId);
   const spec = splitModelSpec(modelId);
   const model = models.find((m) => m.id === spec.id) ?? null;
   if (!model) return null;
@@ -123,20 +123,20 @@ type Props = {
   id?: string;
 };
 
-/** Edits the selected Cursor model's own parameter axes. Each option merges one
+/** Edits the selected Grok model's own parameter axes. Each option merges one
  * axis into the complete encoded parameter set stored in `effort`. */
-export default function CursorEffortPicker({
+export default function GrokEffortPicker({
   vpsId, value, onChange, modelId, inheritPlaceholder, noInherit, className, style, id,
   presentation, disabled,
 }: Props) {
-  const { models, loaded } = useCursorCatalog(vpsId);
+  const { models, loaded } = useGrokCatalog(vpsId);
 
   // Parameters in a model-id suffix remain part of the effective selection.
   const spec = splitModelSpec(modelId);
   const model = models.find((m) => m.id === spec.id) ?? null;
   // Knobs THIS model does not declare are dropped rather than merged forward:
   // they cannot be edited here, and the provider REFUSES the whole run over
-  // one (§14.103), so any pick here also cures a leftover (`cursorEffort.ts`). The reduced set is what the control
+  // one (§14.103), so any pick here also cures a leftover (`grokEffort.ts`). The reduced set is what the control
   // matches its active row against, so a stored selection whose applicable part
   // IS offered stops falling through to the "current" group below.
   const current = applicableParams(model, value ? decodeModelParams(value) : spec.params);
@@ -144,7 +144,7 @@ export default function CursorEffortPicker({
   const axes = modelAxes(model);
 
   type Row = { key: string; label: string; value: string; title?: string };
-  // On/off knobs are switches beside this control (`CursorParamSwitches`).
+  // On/off knobs are switches beside this control (`GrokParamSwitches`).
   const switches = axes.all.filter(isSwitchParam);
   const groups: { key: string; label: string; rows: Row[] }[] = axes.all.filter((p) => !isSwitchParam(p)).map((param) => ({
     key: param.id,

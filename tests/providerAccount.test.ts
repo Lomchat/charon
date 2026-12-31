@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(), load: vi.fn(), claude: vi.fn(), call: vi.fn(),
-  set: vi.fn(), run: vi.fn(), emit: vi.fn(), cursorIdentity: vi.fn(),
+  set: vi.fn(), run: vi.fn(), emit: vi.fn(),
 }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/server/hub/sshExec', () => ({ sshExec: vi.fn(), shQuote: (s: string) => s }));
@@ -18,7 +18,7 @@ vi.mock('@/lib/server/agent/claudeLoginCheck', () => ({ refreshClaudeLoginStatus
 vi.mock('@/lib/server/agent/AgentClientPool', () => ({ getAgentClient: () => ({ call: mocks.call }) }));
 vi.mock('@/lib/server/agent/sessionOps', () => ({ emitGlobalVpsStatus: mocks.emit }));
 
-vi.mock('@/lib/server/agent/accountProfiles', () => ({ requireAccountProfile: (_v: string, _p: string, id = 'default') => ({ id }), readProfileStatus: vi.fn(), acceptCursorIdentity: mocks.cursorIdentity }));
+vi.mock('@/lib/server/agent/accountProfiles', () => ({ requireAccountProfile: (_v: string, _p: string, id = 'default') => ({ id }), readProfileStatus: vi.fn(), probesAccountProfiles: (p: string) => p === 'claude' || p === 'codex' }));
 vi.mock('@/lib/server/agent/loginSession', () => ({ stopLoginSession: vi.fn() }));
 
 import { POST } from '@/server/api/vps/[id]/account/route';
@@ -45,7 +45,7 @@ describe('provider account inspection', () => {
   it('rejects unknown providers and missing VPSes', async () => {
     expect((await probe('unknown')).status).toBe(400);
     mocks.load.mockReturnValue(undefined);
-    expect((await probe('cursor')).status).toBe(404);
+    expect((await probe('grok')).status).toBe(404);
     expect(mocks.call).not.toHaveBeenCalled();
   });
 
@@ -74,16 +74,9 @@ describe('provider account inspection', () => {
     }
   });
 
-  it('returns credential expiry without exporting raw SDK data', async () => {
-    mocks.call.mockResolvedValue({ ok: true, logged_in: true, email: 'alice@example.com',
-      expires_at_ms: 1800000000000, apiKey: 'private', usage: { five_hour: 42 } });
-    const data = await (await probe('cursor')).json();
-    expect(data).toMatchObject({ email: 'alice@example.com', expiresAtMs: 1800000000000 });
-    expect(data).not.toHaveProperty('apiKey');
-    expect(data).not.toHaveProperty('usage');
-    expect(mocks.call).toHaveBeenCalledWith('cursor_auth_status', {});
-    // The header learns the Cursor login's public email (no key, no usage).
-    expect(mocks.cursorIdentity).toHaveBeenCalledWith('vps-1', true, 'alice@example.com');
+  it('answers for no provider whose logins are the hub accounts alone', async () => {
+    for (const provider of ['grok', 'antigravity']) expect((await probe(provider)).status).toBe(400);
+    expect(mocks.set).not.toHaveBeenCalled();
   });
 
   it('persists and broadcasts a confirmed logout while discarding old identity', async () => {

@@ -9,7 +9,7 @@ import { sshExec, shQuote } from '@/lib/server/hub/sshExec';
 import { AGENT_DIR_NAME } from './agentPaths.js';
 import { getSetting, setSetting } from '@/lib/server/hub/settings';
 import { emitGlobalAccountProfiles, emitGlobalVpsRuntimeFromDb } from './sessionOps';
-import { cursorIdentities, identityChecked, profileStatuses, statusKey } from './accountProfileState';
+import { identityChecked, profileStatuses, statusKey } from './accountProfileState';
 import { isGlobalAccountId, publicAccounts } from '@/lib/server/accounts/store';
 export { profileStatuses, statusKey } from './accountProfileState';
 
@@ -53,15 +53,6 @@ function publicIdentity(st: ProfileStatus | undefined): Pick<AccountProfile, 'em
     subscriptionType: on ? st.subscription_type ?? null : null, organization: on ? st.organization ?? null : null };
 }
 
-/** Record what `cursor_auth_status` said about a VPS's Cursor login; the
- *  header re-labels when the email changes. */
-export function acceptCursorIdentity(vpsId: string, loggedIn: boolean, email: unknown): void {
-  const next = loggedIn && typeof email === 'string' && email.trim() ? email.trim() : null;
-  const old = cursorIdentities.get(vpsId);
-  cursorIdentities.set(vpsId, next);
-  if ((old ?? null) !== next) emitGlobalAccountProfiles(vpsId);
-}
-
 /** Hub-owned accounts (§14.115) as the per-VPS profiles every surface already
  *  understands: one entry per (VPS × account), same id everywhere. There is no
  *  local login any more, so no `default` entry either. */
@@ -90,14 +81,13 @@ export function listLegacyAccountProfiles(vpsId?: string): AccountProfile[] {
   const rows = db.select().from(vps).where(vpsId ? eq(vps.id, vpsId) : undefined).all();
   const result: AccountProfile[] = [];
   for (const row of rows) {
-    for (const provider of ['claude', 'codex', 'cursor'] as const) {
+    for (const provider of ['claude', 'codex'] as const) {
       const st = profileStatuses.get(statusKey(row.id, provider));
       const login = providerBackendState(row, provider).loggedIn;
       const loggedIn = st?.logged_in ?? (login == null ? null : login === 1);
       result.push({ id: DEFAULT_ACCOUNT_PROFILE, vpsId: row.id, provider, number: 1, name: '',
         loggedIn, accountKey: st ? st.account_key ?? null : persisted[statusKey(row.id, provider)] ?? null,
-        ...publicIdentity(st),
-        ...(provider === 'cursor' && loggedIn ? { email: cursorIdentities.get(row.id) ?? null } : {}) });
+        ...publicIdentity(st) });
     }
   }
   const extra = db.select().from(accountProfiles).where(and(
@@ -131,7 +121,7 @@ export function requireAccountProfile(vpsId: string, provider: SessionProvider, 
 }
 
 /** Providers whose agent answers `account_profiles` (per-VPS profile homes).
- *  The others (Cursor, Antigravity) only ever run HUB accounts, whose state
+ *  The others (Grok, Antigravity) only ever run HUB accounts, whose state
  *  is the hub's own row (§14.115) — there is nothing on the box to probe. */
 export function probesAccountProfiles(provider: SessionProvider): boolean {
   return provider === 'claude' || provider === 'codex';
@@ -139,7 +129,7 @@ export function probesAccountProfiles(provider: SessionProvider): boolean {
 
 export async function readProfileStatus(vpsId: string, provider: SessionProvider, id = DEFAULT_ACCOUNT_PROFILE, force = false): Promise<ProfileStatus> {
   requireAccountProfile(vpsId, provider, id);
-  if (provider === 'cursor') throw new Error('Additional accounts are unavailable for this provider');
+  if (provider === 'grok') throw new Error('Additional accounts are unavailable for this provider');
   const client = getAgentClientForVpsId(vpsId);
   const response = await client.call<{ ok: boolean; profiles: ProfileStatus[] }>('account_profiles', {
     profiles: [{ provider, id }], force,
@@ -154,7 +144,7 @@ export async function readProfileStatus(vpsId: string, provider: SessionProvider
 /** Transcript browsing must work even when the SDK cannot sign in or boot. */
 export async function accountProfileDirectory(vpsId: string, provider: SessionProvider, id: string): Promise<string> {
   const profile = requireAccountProfile(vpsId, provider, id);
-  if (profile.number === 1 || provider === 'cursor') throw new Error('An isolated profile is required');
+  if (profile.number === 1 || provider === 'grok') throw new Error('An isolated profile is required');
   const cached = profileStatuses.get(statusKey(vpsId, provider, id))?.config_dir;
   if (cached) return cached;
   const client = getAgentClientForVpsId(vpsId);

@@ -1,5 +1,5 @@
 import type { EndpointModel, CustomEndpoint } from './customEndpoints';
-import type { CursorModelParameter } from './types/api';
+import type { GrokModelParameter } from './types/api';
 import { modelReleaseDate } from './endpointModelCatalog';
 
 /** Go's documented address, then the one it had before: one gateway, the same
@@ -31,8 +31,8 @@ export function parseOpenCodeModels(raw: unknown): Record<string, EndpointModel>
     const options = Array.isArray(m.reasoning_options) ? m.reasoning_options : [];
     const levels = options.find((v: any) => v?.type === 'effort')?.values;
     const effort = Array.isArray(levels) ? [...new Set(levels.filter((v): v is string => EFFORTS.has(v)))].slice(0, 8) : [];
-    const claude: CursorModelParameter[] = [];
-    const codex: CursorModelParameter[] = [];
+    const claude: GrokModelParameter[] = [];
+    const codex: GrokModelParameter[] = [];
     if (effort.length) {
       const axis = { id: 'effort', label: 'Effort', values: effort.map((value) => ({ value })) };
       claude.push(axis); codex.push(axis);

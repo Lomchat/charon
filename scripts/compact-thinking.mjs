@@ -10,7 +10,7 @@
 //   node scripts/compact-thinking.mjs --db <path> --offline --index
 //
 // What it does: merges a delta provider's per-token reasoning rows (one
-// `event` row per Codex/Cursor delta, written before the hub coalesced them)
+// `event` row per Codex/Grok delta, written before the hub coalesced them)
 // into their first row — rules in scripts/lib/thinkingCompaction.mjs — then
 // lets the operator VACUUM. Rendering is unchanged; replay identity of every
 // event above `last_seen_seq` is untouched.

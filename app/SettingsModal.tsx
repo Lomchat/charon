@@ -19,9 +19,9 @@ import ModelPicker from './ModelPicker';
 import ModelReleaseNotice from './ModelReleaseNotice';
 import type { AgentKind, ModelNoticesResponse } from '@/lib/types/api';
 import CodexModelPicker from './CodexModelPicker';
-import CursorModelPicker from './CursorModelPicker';
-import { CursorDefaultRows } from './CursorEffortPicker';
-import { pruneCursorEffort } from './cursorEffort';
+import GrokModelPicker from './GrokModelPicker';
+import { GrokDefaultRows } from './GrokEffortPicker';
+import { pruneGrokEffort } from './grokEffort';
 import { catalogVpsFor } from './modelPickers';
 import { AntigravityEffortPicker, AntigravityModelPicker } from './AntigravityPickers';
 import { MODE_LABELS, MODE_SWITCH_META, providerText } from '@/lib/providerText';
@@ -33,7 +33,7 @@ import { Ladder, Segmented, SetCard, SetChip, SetHeader, SetRow } from './Settin
 import { useClaudeEffortLevels, useCodexEffortLevels } from './effortOptions';
 import { invalidateModels } from './modelsCache';
 import {
-  ANTIGRAVITY_MODES, CLAUDE_PERMISSION_MODES, CODEX_SANDBOX_MODES, CURSOR_MODES, PROVIDERS,
+  ANTIGRAVITY_MODES, CLAUDE_PERMISSION_MODES, CODEX_SANDBOX_MODES, GROK_MODES, PROVIDERS,
   SESSION_PROVIDERS, defaultSessionMode, isSessionProvider, type SessionProvider,
 } from '@/lib/sessionCapabilities';
 import SettingSourcesPicker from './SettingSourcesPicker';
@@ -115,7 +115,7 @@ const NAV_KEYWORDS: Partial<Record<Cat, string>> = {
   ...Object.fromEntries(SESSION_PROVIDERS.map((p) => [p, 'model effort speed fast mode default']) as [Cat, string][]),
   claude: 'model fallback effort speed fast ultracode recap suggest next prompt tab complete mode settings files catalog api key',
   codex: 'model effort speed fast ultrafast persistent suggest next prompt tab complete mode approve reviewer',
-  cursor: 'model effort speed fast thinking context mode usage',
+  grok: 'model effort speed fast thinking context mode usage',
   antigravity: 'agy gemini google model thinking mode plan',
 };
 
@@ -164,7 +164,7 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
   // Both account-driven catalogs pick their box the same way — SIGNED IN
   // first, because an installed-but-signed-out VPS answers with an empty list
   // and the picker then looks like the provider has no models (§14.103).
-  const cursorVps = useMemo(() => catalogVpsFor('cursor', vpsList), [vpsList]);
+  const grokVps = useMemo(() => catalogVpsFor('grok', vpsList), [vpsList]);
   const codexVps = useMemo(() => catalogVpsFor('codex', vpsList), [vpsList]);
   const agyVps = useMemo(() => catalogVpsFor('antigravity', vpsList), [vpsList]);
   const codexSpeedChoices = useCodexSpeedChoices(codexVps?.id ?? null);
@@ -179,18 +179,18 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
     setDirty((prev) => ({ ...prev, [k]: v }));
   }
 
-  // A Cursor parameter set belongs to its model: a knob the new default does
+  // A Grok parameter set belongs to its model: a knob the new default does
   // not declare would fail every run of every session created from it
   // (§14.103), so the default effort follows the model, as in the header.
-  const cursorModelPick = useRef(0);
-  function setCursorDefaultModel(v: string) {
-    set('cursor.default_model', v);
-    const effort = s?.['cursor.default_effort'] ?? '';
-    if (!cursorVps || !effort) return;
-    const pick = ++cursorModelPick.current;
-    void pruneCursorEffort(cursorVps.id, v, effort).then((kept) => {
-      if (pick === cursorModelPick.current && (kept ?? '') !== effort) {
-        set('cursor.default_effort', kept ?? '');
+  const grokModelPick = useRef(0);
+  function setGrokDefaultModel(v: string) {
+    set('grok.default_model', v);
+    const effort = s?.['grok.default_effort'] ?? '';
+    if (!grokVps || !effort) return;
+    const pick = ++grokModelPick.current;
+    void pruneGrokEffort(grokVps.id, v, effort).then((kept) => {
+      if (pick === grokModelPick.current && (kept ?? '') !== effort) {
+        set('grok.default_effort', kept ?? '');
       }
     });
   }
@@ -696,26 +696,25 @@ export default function SettingsModal({ onClose, vpsList, initialCat, modelNotic
                   );
                 })()}
 
-                {cat === 'cursor' && (
+                {cat === 'grok' && (
                   <>
-                    {agentHeader('cursor', cursorVps)}
+                    {agentHeader('grok', grokVps)}
                     <SetCard title="New sessions start with">
-                      <SetRow label="Model" hint={cursorVps ? undefined : 'No catalog yet: no signed-in machine'}>
-                        {cursorVps
-                          ? <CursorModelPicker catalogVersion={modelNotices.cursor.map((m) => m.id).join(',')} vpsId={cursorVps.id}
-                              value={s['cursor.default_model'] ?? ''} onChange={setCursorDefaultModel}
-                              inheritPlaceholder={`${providerText.agentLabel('cursor')} default`} />
-                          : <input className="st-input st-mono" aria-label="Default model" value={s['cursor.default_model'] ?? ''}
-                              onChange={(e) => set('cursor.default_model', e.target.value)} placeholder="default" autoComplete="off" spellCheck={false} />}
+                      <SetRow label="Model" hint={grokVps ? undefined : 'No catalog yet: no signed-in machine'}>
+                        {grokVps
+                          ? <GrokModelPicker catalogVersion={modelNotices.grok.map((m) => m.id).join(',')} vpsId={grokVps.id}
+                              value={s['grok.default_model'] ?? ''} onChange={setGrokDefaultModel}
+                              inheritPlaceholder={`${providerText.agentLabel('grok')} default`} />
+                          : <input className="st-input st-mono" aria-label="Default model" value={s['grok.default_model'] ?? ''}
+                              onChange={(e) => set('grok.default_model', e.target.value)} placeholder="default" autoComplete="off" spellCheck={false} />}
                       </SetRow>
-                      {cursorVps && (
-                        <CursorDefaultRows vpsId={cursorVps.id} modelId={s['cursor.default_model'] ?? ''}
-                          value={s['cursor.default_effort'] ?? ''} onChange={(v) => set('cursor.default_effort', v)} />
+                      {grokVps && (
+                        <GrokDefaultRows vpsId={grokVps.id} modelId={s['grok.default_model'] ?? ''}
+                          value={s['grok.default_effort'] ?? ''} onChange={(v) => set('grok.default_effort', v)} />
                       )}
-                      {modeRow('cursor', 'cursor.default_permission_mode', CURSOR_MODES, defaultSessionMode('cursor'),
-                        'No per-request approval: the mode is the whole gate')}
+                      {modeRow('grok', 'grok.default_permission_mode', GROK_MODES, defaultSessionMode('grok'))}
                     </SetCard>
-                    {usageCard('cursor')}
+                    {usageCard('grok')}
                   </>
                 )}
 

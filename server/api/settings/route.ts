@@ -64,8 +64,8 @@ function sanitizeForResponse(all: Record<string, string>): Record<string, string
   delete all['models.notices'];
   // Same: the parsed price table and the stored catalogs ride on the model
   // routes, not on settings.
-  delete all['cursor.pricing_cache'];
-  delete all['cursor.models_cache'];
+  delete all['grok.pricing_cache'];
+  delete all['grok.models_cache'];
   delete all['antigravity.models_cache'];
   delete all['opencode.model_metadata'];
   delete all['opencode.model_metadata_at'];

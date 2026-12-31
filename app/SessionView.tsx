@@ -3543,7 +3543,7 @@ function SessionRuntimePanel({
         {/* Only a backend with a real effort AXIS gets the control — a provider
             with none would otherwise show furniture claiming a setting exists.
             `hasEffortAxis`, never `efforts.length`: an empty list also describes
-            a ladder declared PER MODEL (Cursor's, §14.103), which the control
+            a ladder declared PER MODEL (Grok's, §14.103), which the control
             fills from the selection beside it. */}
         {hasEffortAxis(kind) && (!endpoint.active || customEfforts.length > 0) && (
           <button ref={effortButton} type="button" className={`runtime-cell runtime-effort${anyPending ? ' has-pending' : ''}`}

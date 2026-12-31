@@ -7,7 +7,7 @@ import { isModelParamSet } from '@/lib/modelParams';
 import { sessionTokenUsage } from './sessionTokenUsage';
 import { invalidateSessionRowCaches } from './sessionRowCache';
 import type { SessionTokenUsage } from '@/lib/sessionTokenUsage';
-import { adaptCursorEffortForVps } from '@/lib/server/hub/cursorModels';
+import { adaptGrokEffortForVps } from '@/lib/server/hub/grokModels';
 import 'server-only';
 import { accountProfileId } from '@/lib/accountProfiles';
 import { cacheStateFromUsage, ledgerFromUsage, parsePromptCache, type TurnLedger } from '@/lib/promptCache';
@@ -38,7 +38,7 @@ import { getSetting, getSettingBool, type SettingKey } from '@/lib/server/hub/se
 import { switchesOnFlag } from '@/lib/server/hub/switchOnFlag';
 import type { AgentEvent, EffortLevel, AgentKind, AnyEffort, SessionMode } from './types';
 import type {
-  ClaudeSessionConfig, CodexSessionConfig, CursorSessionConfig, ProviderSessionConfig,
+  ClaudeSessionConfig, CodexSessionConfig, ProviderSessionConfig,
   EffortSwitches, FastModeVerdict,
 } from '@/lib/types/api';
 import { resolveSettingSources, safeParseSettingSources } from '@/lib/settingSources';
@@ -346,18 +346,6 @@ function resolveCodexConfig(value: CodexSessionConfig | null | undefined): Codex
   return { ...(value ?? {}), approvalsReviewer: reviewer, serviceTier };
 }
 
-/** Persist Cursor overrides without freezing values derived from the mode. */
-function resolveCursorConfig(
-  value: CursorSessionConfig | null | undefined,
-): CursorSessionConfig {
-  const { autoReview, settingSources, ...rest } = value ?? {};
-  return {
-    ...rest,
-    ...(typeof autoReview === 'boolean' ? { autoReview } : {}),
-    settingSources: settingSources ?? ['project', 'user'],
-  };
-}
-
 /**
  * Fill in the Claude construction options a session inherits rather than
  * chooses (§14.100). Today that is only the settings scope, resolved OUTSIDE-IN
@@ -397,8 +385,7 @@ function resolveProviderConfig(
       return resolveCodexConfig(requested as CodexSessionConfig | null);
     case 'claude':
       return resolveClaudeConfig(requested as ClaudeSessionConfig | null, vpsRow);
-    case 'cursor':
-      return resolveCursorConfig(requested as CursorSessionConfig | null);
+    case 'grok':
     case 'antigravity':
       return { ...(requested ?? {}) };
     default:
@@ -411,7 +398,7 @@ export function isValidEffort(v: string | null | undefined): v is EffortLevel {
 }
 // Kind-aware effort validity. A Codex session's effort is validated against the
 // Codex set (so 'ultra'/'none'/'minimal' aren't dropped); a Claude session uses
-// the Claude set; a provider whose ladder is per model (Cursor) stores a
+// the Claude set; a provider whose ladder is per model (Grok) stores a
 // parameter set, validated by SHAPE since no hub-side vocabulary exists.
 // Invalid values are dropped (persisted as null → default).
 function isValidEffortForKind(v: string | null | undefined, kind: AgentKind, customEndpoint = false): boolean {
@@ -611,8 +598,8 @@ export function emitGlobalVpsStatus(
     agentVersion?: string | null; agentPyzSha?: string | null; sdkVersion?: string | null;
     agentLastError?: string | null; codexAvailable?: number | null; codexSdkVersion?: string | null; codexCliVersion?: string | null;
     codexLoggedIn?: number | null; claudeLoggedIn?: number | null;
-    cursorAvailable?: number | null; cursorSdkVersion?: string | null;
-    cursorLoggedIn?: number | null;
+    grokAvailable?: number | null; grokVersion?: string | null;
+    grokLoggedIn?: number | null;
     antigravityAvailable?: number | null; antigravityVersion?: string | null;
     antigravityLoggedIn?: number | null;
   },
@@ -945,7 +932,7 @@ export class SessionStream {
   private pendingBroadcast: { lane: 'assistant' | 'thinking'; text: string; replay: boolean } | null = null;
   private liveBroadcastTimer: NodeJS.Timeout | null = null;
   // ── Delta-provider reasoning (CLAUDE.md §14.17/§14.31) ─────────────────
-  // Codex/Cursor stream reasoning one token per `thinking` event. They are
+  // Codex/Grok stream reasoning one token per `thinking` event. They are
   // coalesced into ONE `event` row per block, stamped with the FIRST delta's
   // seq and ts, and closed by every non-transparent event
   // (thinkingBoundaries.ts) BEFORE its identity gate. No other row is
@@ -3239,7 +3226,7 @@ export class SessionStream {
         if (strictViolation) this.pendingBlockingErrorRecorded = true;
         // Interrupted on purpose (§14.127): the stop button or a parent's
         // interrupt_sub_session. The provider says so (Claude `aborted_*` +
-        // is_error, Codex `interrupted`, Cursor `cancelled`), the marks cover
+        // is_error, Codex `interrupted`, Grok `cancelled`), the marks cover
         // what it does not. A card, no failure — but the strict model's own.
         const interrupted = strictViolation == null && (this.interruptManual || this.interruptSeen
           || String(ev.terminal_reason ?? '').startsWith('aborted')
@@ -6698,11 +6685,10 @@ export async function startNewSession(opts: {
   // Strict (§14.118): no fallback model to switch to — an overloaded model
   // fails the turn instead of quietly answering with another one.
   if (opts.strictModel) cfg.fallbackModel = null;
-  // Cursor's parameter set must match the model it runs with: an undeclared
-  // knob fails every turn, and the Settings default may predate its model
-  // (§14.103).
-  if (kind === 'cursor' && !customEndpoint && cfg.effort) {
-    cfg.effort = await adaptCursorEffortForVps(opts.vpsId, cfg.model, cfg.effort);
+  // Grok's parameter set must match the model it runs with: the Settings
+  // default may predate its model (§14.103).
+  if (kind === 'grok' && !customEndpoint && cfg.effort) {
+    cfg.effort = await adaptGrokEffortForVps(opts.vpsId, cfg.model, cfg.effort);
   }
   const effortPersist = isValidEffortForKind(cfg.effort, kind, customEndpoint) ? cfg.effort : null;
   // Allocated after the last await: nothing may yield between reading the

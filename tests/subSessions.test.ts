@@ -58,8 +58,8 @@ describe('childSpawnMode', () => {
     expect(m('claude', 'auto', 'claude', 'acceptEdits')).toEqual({ mode: 'acceptEdits', clamped: false });
     expect(m('claude', 'auto', 'claude', 'bypass')).toEqual({ mode: 'auto', clamped: true });
     expect(m('codex', 'workspace-write', 'codex', 'accept-all')).toEqual({ mode: 'workspace-write', clamped: true });
-    expect(m('cursor', 'agent', 'cursor', 'force')).toEqual({ mode: 'agent', clamped: true });
-    expect(m('cursor', 'force', 'cursor', 'force')).toEqual({ mode: 'force', clamped: false });
+    expect(m('grok', 'auto', 'grok', 'always-approve')).toEqual({ mode: 'auto', clamped: true });
+    expect(m('grok', 'always-approve', 'grok', 'always-approve')).toEqual({ mode: 'always-approve', clamped: false });
   });
   it('same provider, nothing requested: the parent mode', () => {
     expect(m('claude', 'acceptEdits', 'claude')).toEqual({ mode: 'acceptEdits', clamped: false });
@@ -69,11 +69,11 @@ describe('childSpawnMode', () => {
     // claude auto = 2/3 -> codex workspace-write (1/2) is the highest <= 0.667
     expect(m('claude', 'auto', 'codex')).toEqual({ mode: 'workspace-write', clamped: false });
     // claude bypass = 1 -> everything allowed
-    expect(m('claude', 'bypass', 'cursor')).toEqual({ mode: 'force', clamped: false });
+    expect(m('claude', 'bypass', 'grok')).toEqual({ mode: 'always-approve', clamped: false });
     // codex read-only = 0 -> the least permissive
-    expect(m('codex', 'read-only', 'cursor')).toEqual({ mode: 'plan', clamped: false });
-    // codex workspace-write = 0.5 -> cursor sandbox (1/3) not agent (2/3)
-    expect(m('codex', 'workspace-write', 'cursor')).toEqual({ mode: 'sandbox', clamped: false });
+    expect(m('codex', 'read-only', 'grok')).toEqual({ mode: 'plan', clamped: false });
+    // codex workspace-write = 0.5 -> grok default (1/3) not auto (2/3)
+    expect(m('codex', 'workspace-write', 'grok')).toEqual({ mode: 'default', clamped: false });
   });
   it('cross provider, requested: clamped to the ceiling; invalid request falls back', () => {
     expect(m('codex', 'read-only', 'claude', 'bypass')).toEqual({ mode: 'normal', clamped: true });
