@@ -13,7 +13,7 @@ token only opens the routes below; treat it like an SSH key to every machine.
 | `POST /api/sessions/<id>/sleep` · `effort` · `endpoint` · `archive` · `hidden` · `force-stop` | |
 | `GET /api/sessions/<id>/endpoint` | the session's custom connection |
 | `GET /api/accounts` · `GET /api/custom-endpoints` | accounts, custom connections |
-| `GET /api/<claude\|codex\|antigravity\|cursor>/models` | a provider's models |
+| `GET /api/<claude\|codex\|antigravity\|grok>/models` | a provider's models |
 
 Any other route, a missing or a wrong token answers `401`.
 
