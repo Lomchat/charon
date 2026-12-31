@@ -3,7 +3,7 @@
 // while one of its sessions is live, or always if the Accounts modal says so
 // (lib/accountGroups.ts). Each reads [logo · label · 5h/7d rings] — hovering
 // (fine pointers) or clicking opens the SAME usage popover the session header
-// uses (`UsageRings`), Cursor keeps its dashboard link — plus a ▾ that opens
+// uses (`UsageRings`), Grok keeps its dashboard link — plus a ▾ that opens
 // that account's sessions with the global nav's own sections and rows
 // (`NavSections`). Both panels ride ONE `useHoverPanels`: same hover grace and
 // click-pins-a-hover-open as the global nav, exclusive by construction; a hover
@@ -20,22 +20,15 @@
 // hides the toggle.
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type WheelEvent } from 'react';
 import type { AccountUsage } from '@/lib/server/hub/types';
-import type { SessionProvider } from '@/lib/sessionCapabilities';
 import { accountGroupUsage, type AccountGroup } from '@/lib/accountGroups';
 import { providerText } from '@/lib/providerText';
-import AgentLogo from './AgentLogo';
+import { BrandLogo } from './AgentLogo';
 import { openUsage } from './usage/usageModalStore';
 import { UsageRings } from './UsageMeter';
-import { readUsage, useUsageMap } from './usageStore';
+import { readEndpointUsage, readUsage, useUsageMap } from './usageStore';
 import {
   NavSections, navAttentionClass, navSections, useHoverPanels, useNavRows, usePulsePhase,
 } from './HeaderSessionNav';
-
-/** THE account button's mark — the one place to change it. `number` > 1
- *  badges the logo like the resets calendar does (Claude 2 vs Claude 1). */
-export function AccountLogo({ provider, number, size = 14 }: { provider: SessionProvider; number?: number; size?: number }) {
-  return <AgentLogo kind={provider} profileNumber={number} size={size} title="" />;
-}
 
 type ItemProps = {
   group: AccountGroup;
@@ -49,11 +42,13 @@ type ItemProps = {
   current?: boolean;
   /** The open session's login: marked like the sidebar's selected card. */
   selected?: boolean;
+  /** A row of the phone's menu: always named (no hover there to read it). */
+  named?: boolean;
 };
 
 // Memoized: HubPanel re-renders on every drawer/modal/selection change;
 // an item only re-renders when its group, its usage or the selection moves.
-export const AccountNavItem = memo(function AccountNavItem({ group, usage, onRefreshUsage, vpsName, selectedId, onOpen, current, selected }: ItemProps) {
+export const AccountNavItem = memo(function AccountNavItem({ group, usage, onRefreshUsage, vpsName, selectedId, onOpen, current, selected, named }: ItemProps) {
   // The usage popover and the sessions panel share one anchor: exactly one
   // may be open at a time per item.
   // keepPinned: a click-opened popover stays until Escape / an outside press.
@@ -113,17 +108,16 @@ export const AccountNavItem = memo(function AccountNavItem({ group, usage, onRef
         }}
         onTriggerEnter={() => menu.onPointerEnter('usage')}
         onTriggerLeave={menu.onTriggerLeave}
-        vpsName={group.vpsNames.join(', ')}
         onRefresh={onRefresh}
         className="acct-nav-usage"
-        lead={<><AccountLogo provider={group.provider} number={group.number} /><span className="acct-nav-label">{group.label}</span></>}
+        lead={<><BrandLogo brand={group.provider} number={group.number} size={14} />{(named || !group.hideLabel) && <span className="acct-nav-label">{group.label}</span>}</>}
       />
       <button
         type="button"
         className="acct-nav-caret"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={providerText.accountSessions(group.provider, group.label)}
+        aria-label={providerText.accountSessions(group.accountLabel)}
         onMouseEnter={() => menu.onPointerEnter('sessions')}
         onMouseLeave={menu.onTriggerLeave}
         onClick={() => { menu.onTriggerClick('sessions'); }}
@@ -138,7 +132,7 @@ export const AccountNavItem = memo(function AccountNavItem({ group, usage, onRef
       {open && (
         <div className="hnav-panel acct-nav-panel" role="menu" onMouseEnter={menu.onPanelEnter}>
           <div className="acct-nav-panel-head">
-            <AccountLogo provider={group.provider} number={group.number} />
+            <BrandLogo brand={group.provider} number={group.number} size={14} />
             <span>{group.title}</span>
           </div>
           <NavSections rows={rows} selectedId={selectedId} vpsName={vpsName}
@@ -163,7 +157,7 @@ export default function AccountNav({ groups, onRefreshUsage, vpsName, selectedId
   // readings keep their identity, so unchanged items stay memo-hit.
   const usageMap = useUsageMap();
   const usage = useMemo(
-    () => new Map(groups.map((g) => [g.key, accountGroupUsage(g, (m, provider) => readUsage(usageMap, m.vpsId, provider, m.profileId))] as const)),
+    () => new Map(groups.map((g) => [g.key, g.endpointAccount ? readEndpointUsage(usageMap, g.endpointAccount.keyId) : accountGroupUsage(g, (m, provider) => readUsage(usageMap, m.vpsId, provider, m.profileId))] as const)),
     [groups, usageMap],
   );
   const stripRef = useRef<HTMLDivElement>(null);
@@ -225,7 +219,7 @@ export default function AccountNav({ groups, onRefreshUsage, vpsName, selectedId
         <div className="acct-nav-menu" role="group" aria-label={providerText.accountNavLabel}>
           {groups.map((g) => (
             <AccountNavItem key={g.key} group={g} usage={usage.get(g.key) ?? null} onRefreshUsage={onRefreshUsage}
-              vpsName={vpsName} selectedId={selectedId} onOpen={openAndFold} selected={g.key === selectedKey} />
+              vpsName={vpsName} selectedId={selectedId} onOpen={openAndFold} selected={g.key === selectedKey} named />
           ))}
         </div>
       )}

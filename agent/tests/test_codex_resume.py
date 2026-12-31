@@ -992,6 +992,29 @@ class TestCodexAbandonedMessage(unittest.TestCase):
         self.assertEqual(written, ["Tout est en ligne."])
         self.assertIn({"event": "assistant_preview", "clear": True}, out)
 
+    def test_an_answer_cut_by_a_steer_is_kept(self):
+        """A message sent while Codex writes: it reads it at once and never
+        completes the answer it was writing (measured, CLI 0.180). What the
+        user read stays, before their message, and is written once."""
+        s = _make_session(THREAD_ID)
+        s._async_question_items, s._user_items_seen, s._active_turn = set(), set(), object()
+        s._steered, s._turn_inputs, s._turn_opening_text = [("c2", "second")], [], None
+        s._pv_reset()
+
+        def feed(kind, **fields):
+            for e in s._translate(_payload(kind, turn_id="t1", **fields)):
+                s._emitted.append((e.pop("event"), e))
+        steer = _payload("UserMessageThreadItem", id="u2", client_id="c2", content=[])
+        feed("AgentMessageDeltaNotification", delta="The first answer", item_id="a")
+        feed("ItemStartedNotification", item=steer)
+        feed("ItemCompletedNotification", item=steer)
+        feed("AgentMessageDeltaNotification", delta="Second.", item_id="b")
+        # Completed after all: only what the kept text lacks is added.
+        feed("ItemCompletedNotification", item=_payload("AgentMessageThreadItem", id="a", text="The first answer, whole.", questions=None))
+        order = [e[1].get("delta") or e[1].get("client_message_ids") for e in s._emitted
+                 if e[0] in ("assistant_text", "inputs_taken")]
+        self.assertEqual(order, ["The first answer", ["c2"], ", whole."])
+
 
 if __name__ == "__main__":
     unittest.main()

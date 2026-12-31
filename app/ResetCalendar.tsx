@@ -53,7 +53,7 @@ function whoOf(a: ProviderAccount): string {
   return `${providerName(a.provider)}${a.number > 1 ? ` ${a.number}` : ''}${n ? ` · ${n}` : ''}`;
 }
 
-/** Accounts with a usage API (Cursor publishes none), in account order: the
+/** Accounts with a usage API (Grok publishes none), in account order: the
  *  colour follows the account, whatever month is shown. */
 function calendarRows(data: AccountsResponse, enabled: Readonly<Record<SessionProvider, boolean>>, now: number): Row[] {
   return data.accounts

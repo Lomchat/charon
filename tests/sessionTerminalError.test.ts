@@ -144,6 +144,17 @@ describe('terminal Claude assistant errors', () => {
     expect(sessionStatus()).toBe('active');
   });
 
+  it('the CLI\'s own words make ONE error row, no answer bubble, and sign nobody out by their prose', () => {
+    const stream = createStream();
+    const text = 'API Error: 400 max_tokens: token budget is invalid';
+    stream._onAgentEvent({ event: 'turn_error', session_id: SID, kind: 'invalid_request', message: text, seq: 1 });
+    stream._onAgentEvent({ event: 'stop', session_id: SID, subtype: 'success', is_error: true, terminal_reason: 'api_error', seq: 2 });
+    expect(sessionStatus()).toBe('failed');
+    expect(persistedErrors()).toMatchObject([{ kind: 'api', action: 'continue', message: text }]);
+    expect(db.select().from(schema.sessionMessages).all().filter((r: any) => r.role === 'assistant')).toEqual([]);
+    expect(db.select().from(schema.vps).all()[0].claudeLoggedIn).toBe(1);
+  });
+
   it.each([
     'Failed to authenticate. API Error: 401 Unauthorized',
     'Failed to authenticate: OAuth session expired and could not be refreshed',

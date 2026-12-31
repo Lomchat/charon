@@ -9,6 +9,7 @@ process.env.MASTER_PASSWORD = 'endpoint-test-password';
 process.env.MASTER_SALT = '00112233445566778899aabbccddeeff';
 vi.mock('server-only', () => ({}));
 const runtime = vi.hoisted(() => ({ status: 'active', sleepBusy: false, calls: [] as any[], resumes: [] as string[], probe: null as any, parameters: true, discovery: true }));
+vi.mock('@/lib/server/accounts/engine', () => ({ emitAccountsChanged: vi.fn() }));
 vi.mock('@/lib/server/agent/sessionOps', () => ({
   emitGlobalSessionListChanged: vi.fn(),
   peekStream: () => ({ status: runtime.status, hasRunningBgTasks: () => false }),
@@ -101,6 +102,87 @@ describe('custom endpoint isolation', () => {
     expect(store.parseEndpoint({ ...input, token: undefined }, previous).secret).toBe(previous.secret);
     expect(() => store.parseEndpoint({ ...input, token: undefined, baseUrl: 'https://another.example' }, previous)).toThrow('token');
     expect(store.parseEndpoint({ ...input, auth: 'none' }, previous).secret).toBeUndefined();
+    // OpenCode Go moved: its two addresses share the key, no other path does.
+    const go = { ...store.parseEndpoint({ ...input, baseUrl: 'https://opencode.ai/zen/go/v1' }), checks: { codex: { ok: true } as any } };
+    const moved = store.parseEndpoint({ ...input, token: undefined, baseUrl: 'https://opencode.ai/inference/go/v1/responses' }, go);
+    expect(moved).toMatchObject({ baseUrl: 'https://opencode.ai/inference/go', secret: go.secret });
+    expect(moved.checks).toBeUndefined();
+    expect(() => store.parseEndpoint({ ...input, token: undefined, baseUrl: 'https://opencode.ai/zen' }, go)).toThrow('token');
+  });
+  it('reads OpenCode Go limits with its key only, and keeps them through an outage', async () => {
+    const { openCodeGoUsage } = await import('@/lib/server/opencodeUsage');
+    const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+    const body = { usage: {
+      rolling: { status: 'ok', percent: 0, resetsAt: at(5 * 3_600_000) },
+      weekly: { status: 'rate-limited', percent: 100, resetsAt: at(86_400_000) },
+      monthly: { status: 'ok', percent: 50, resetsAt: at(10 * 86_400_000) },
+    } };
+    const answers = [new Response(JSON.stringify(body)), new Response('', { status: 503 }), new Response('{}', { status: 403 })];
+    const fetched = vi.fn(async (_url: string, _init: RequestInit) => answers.shift()!);
+    vi.stubGlobal('fetch', fetched);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      expect(await openCodeGoUsage(store.parseEndpoint(input))).toBeNull();
+      expect(fetched).not.toHaveBeenCalled();
+      const go = store.parseEndpoint({ ...input, auth: 'api-key', baseUrl: 'https://opencode.ai/zen/go' });
+      const first = await openCodeGoUsage(go);
+      expect(fetched.mock.calls[0]).toMatchObject(['https://opencode.ai/inference/go/v1/usage', { redirect: 'error', headers: { Authorization: `Bearer ${input.token}` } }]);
+      expect(first).toMatchObject({ ok: true, fiveHour: { utilization: 0, resetsAt: null }, sevenDay: { utilization: 100 } });
+      expect(first!.limits!.map((l) => [l.kind, l.percent, l.severity])).toEqual([['session', 0, 'normal'], ['weekly_all', 100, 'critical'], ['monthly', 50, 'normal']]);
+      await openCodeGoUsage(go);
+      expect(fetched).toHaveBeenCalledTimes(1);
+      vi.setSystemTime(Date.now() + 61_000);
+      expect(await openCodeGoUsage(go)).toMatchObject({ ok: true, sevenDay: { utilization: 100 }, degraded: { statusCode: 503 } });
+      vi.setSystemTime(Date.now() + 121_000);
+      expect(await openCodeGoUsage(go)).toMatchObject({ ok: false, statusCode: 403 });
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
+  });
+  it('adds an OpenCode Go account only once Go accepts its key, and never hands the key out', async () => {
+    const accounts = await import('@/lib/server/opencodeAccounts');
+    let status = 401;
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/usage')
+      ? new Response(JSON.stringify({ usage: { rolling: { status: 'ok', percent: 1 } } }), { status })
+      : new Response(JSON.stringify(url.includes('models.dev') ? { 'opencode-go': { models: { 'glm-5.3': { name: 'GLM' } } } }
+        : { data: [{ id: 'glm-5.3', type: 'chat' }, { id: 'embed', type: 'embedding' }] }))));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      await expect(accounts.addOpenCodeAccount('perso', 'go-key-of-the-test')).rejects.toThrow('refused');
+      expect(accounts.listEndpointAccounts()).toEqual([]);
+      status = 200; vi.setSystemTime(Date.now() + 6_000);
+      await accounts.addOpenCodeAccount('perso', 'go-key-of-the-test');
+      await expect(accounts.addOpenCodeAccount('again', 'go-key-of-the-test')).rejects.toThrow('already here: perso');
+      const [added] = accounts.listEndpointAccounts();
+      expect(added).toMatchObject({ name: 'perso', alwaysShow: true, hideName: false });
+      const saved = store.savedEndpoint(added!.id);
+      expect(saved).toMatchObject({ model: 'glm-5.3', models: [{ id: 'glm-5.3' }] });
+      expect(JSON.stringify([added, store.publicEndpoint(saved)])).not.toMatch(/go-key-of-the-test|enc:/);
+      // A session on this key is this account's; the agent gets none of it.
+      const session = store.parseEndpoint({ ...input, token: undefined, name: saved.name, baseUrl: saved.baseUrl, auth: saved.auth, model: saved.model }, saved);
+      expect(store.publicEndpoint(session)!.keyId).toBe(added!.keyId);
+      const runtimeEndpoint = store.runtimeConnection({ customEndpoint: saved }).customEndpoint as any;
+      for (const own of ['keyId', 'alwaysShow', 'hideName']) expect(runtimeEndpoint).not.toHaveProperty(own);
+      // Named empty = logo alone; an edit of the connection keeps both choices.
+      accounts.updateOpenCodeAccount(added!.id, { name: '' });
+      const { id, ...edited } = store.savedEndpoint(added!.id);
+      store.saveEndpoint(store.parseEndpoint({ ...edited, token: undefined }, edited), id);
+      expect(accounts.listEndpointAccounts()[0]).toMatchObject({ name: 'OpenCode Go', alwaysShow: true, hideName: true });
+      accounts.removeOpenCodeAccount(added!.id);
+      expect(accounts.listEndpointAccounts()).toEqual([]);
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
+  });
+  it('lists a session on an OpenCode Go key under that account, not under its engine login', async () => {
+    const { buildAccountGroups } = await import('@/lib/accountGroups');
+    const profile = { id: 'codex-1', vpsId: 'test', provider: 'codex', number: 1, name: '', loggedIn: true, accountKey: 'k', email: 'ada@example.com', hideName: true };
+    const session = (id: string, keyId?: string) => ({ id, vpsId: 'test', kind: 'codex', status: 'active', liveStatus: 'active', accountProfile: 'codex-1',
+      ...(keyId ? { endpoint: { active: { name: 'Go', baseUrl: 'https://opencode.ai/zen/go', keyId } } } : {}) });
+    const account = { id: 'e1', keyId: 'key1', name: 'perso', alwaysShow: false, hideName: false };
+    const build = (sessions: unknown[], endpointAccounts = [account]) => buildAccountGroups({ sessions, profiles: [profile], endpointAccounts,
+      enabled: { claude: true, codex: true, cursor: true, antigravity: true }, vpsName: (v: string) => v } as any)
+      .map((g) => [g.provider, g.label, g.hideLabel, g.sessions.map((s) => s.id)]);
+    expect(build([session('own'), session('go', 'key1'), session('other', 'key2')])).toEqual([
+      ['codex', 'ada@example.com', true, ['own', 'other']], ['opencode', 'perso', false, ['go']]]);
+    expect(build([session('own')])).toHaveLength(1);
+    expect(build([], [{ ...account, alwaysShow: true }])).toEqual([['opencode', 'perso', false, []]]);
   });
   it('does not trust claimed browser capability results', () => {
     const endpoint = store.parseEndpoint({ ...input, checks: { claude: { ok: true, effortLevels: ['max'] } } });

@@ -2,7 +2,7 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import type { Vps, VpsFolder, VpsPath } from '@/lib/db/schema';
 import type { SessionListItem, InstallInfo, AgentKind, VpsStalenessBaselines } from '@/lib/types/api';
-import { IconAlarm, IconArrowClockwise, IconArrowRepeat, IconCheck2Circle, IconClockHistory, IconLightningCharge, IconEyeSlash, IconListUl, IconMoon, IconPencil, IconRobot, IconServers, IconStar, IconSubTree, IconTerminal, IconTrash, IconWrench } from './icons';
+import { IconWarning, IconAlarm, IconArrowClockwise, IconArrowRepeat, IconCheck2Circle, IconClockHistory, IconLightningCharge, IconEyeSlash, IconListUl, IconMoon, IconPencil, IconPlus, IconRobot, IconServers, IconStar, IconSubTree, IconTerminal, IconTrash, IconWrench } from './icons';
 import { IconFolder, IconFolderOpen } from './fileIcons';
 import { getDraft, useHasDraft } from './inputDraftStore';
 import { fmtMoment } from './taskTime';
@@ -41,6 +41,7 @@ import {
 } from '@/lib/sessionCapabilities';
 import { reconcileSidebarSessionSelection } from './sidebarSessionSelection';
 import { attentionForRow, pendingSplit, rowStatus, shellAttention } from '@/lib/sessionAttention';
+import { substitutionFacts } from '@/lib/modelSubstitution';
 import { useShowHidden, useShowPaused } from './showPaused';
 import { focusAdmits, focusEmptyText, sessionFocusFacts, shellFocusFacts } from './sidebarFocus';
 import PanelResizer from './PanelResizer';
@@ -277,7 +278,7 @@ type Props = {
    *  loses its ＋ button on every VPS; with both off only the shell one is
    *  left. Display only — running sessions of that kind are untouched. */
   enabledBackends?: EnabledBackends;
-  onNew: (opts: { vpsId?: string; cwd?: string; agentKind?: AgentKind; accountProfile?: string }) => void;
+  onNew: (opts: { vpsId?: string; cwd?: string; agentKind?: AgentKind; accountProfile?: string; offerShell?: boolean }) => void;
   onNewShell: (opts: { vpsId?: string; cwd?: string | null }) => void;
   onScan: (vpsId: string) => void;
   // "Manage VPS & folders" button in the sidebar toolbar.
@@ -1065,7 +1066,7 @@ type VpsRenderOpts = FavoriteProps & {
   selectedSessionIds: ReadonlySet<string>;
   onSessionSelectionGesture: (session: SessionListItem, modifiers: TreeSelectionModifiers) => boolean;
   enabledBackends: EnabledBackends;
-  onNew: (opts: { vpsId?: string; cwd?: string; agentKind?: AgentKind; accountProfile?: string }) => void;
+  onNew: (opts: { vpsId?: string; cwd?: string; agentKind?: AgentKind; accountProfile?: string; offerShell?: boolean }) => void;
   onNewShell: (opts: { vpsId?: string; cwd?: string | null }) => void;
   onScan: (vpsId: string) => void;
   onContext?: (session: SessionListItem, x: number, y: number) => void;
@@ -1345,6 +1346,7 @@ function renderVpsBox(v: Vps, opts: VpsRenderOpts) {
             favorites={favorites}
             favoriteEdit={favoriteEdit}
             onEditFavorite={onEditFavorite}
+            onNew={onNew}
             subFolded={subFolded}
             onToggleSubFold={onToggleSubFold}
             sessions={vpsSessions}
@@ -1550,8 +1552,8 @@ function WorkspacePathGroups({
   editingId, onRenameSubmit, onRenameCancel, onReorder,
   activeWorkspace, shells, selectedShellId, onSelectShell, onContextShell,
   collapsedPaths, onTogglePath, subFolded, onToggleSubFold,
-  favorites, favoriteEdit, onEditFavorite,
-}: FavoriteProps & {
+  favorites, favoriteEdit, onEditFavorite, onNew,
+}: FavoriteProps & Pick<VpsRenderOpts, 'onNew'> & {
   collapsedPaths: ReadonlySet<string>;
   onTogglePath: (key: string) => void;
   subFolded: ReadonlySet<string>;
@@ -1626,6 +1628,7 @@ function WorkspacePathGroups({
           favorite={favorites.get(pathCollapseKey(vpsId, group.path)) ?? null}
           naming={favoriteEdit?.vpsId === vpsId && favoriteEdit.path === group.path}
           onEditFavorite={onEditFavorite}
+          onNew={onNew}
           rows={group.rows}
           total={group.total}
           subFolded={subFolded}
@@ -1715,8 +1718,8 @@ function SessionPathGroup({
   showDetails, sessionHandles, activeWorkspace,
   onSelect, onSelectShell, onSelectionGesture, onContext, onContextShell,
   editingId, onRenameSubmit, onRenameCancel, onReorder, dnd: pathDnd,
-  favorite, naming, onEditFavorite,
-}: {
+  favorite, naming, onEditFavorite, onNew,
+}: Pick<VpsRenderOpts, 'onNew'> & {
   /** This folder as a saved path of the VPS: its heading reads by name. */
   favorite: VpsPath | null;
   /** Its name is being typed under the heading. */
@@ -1817,7 +1820,8 @@ function SessionPathGroup({
       data-dragging={pathDnd?.['data-dragging']}
       data-over={pathDnd?.['data-over']}
     >
-      {/* A <div>, not a <button>: it hosts the favorite's own button. */}
+      {/* A <div>, not a <button>: it hosts two buttons, one per end of the rule
+          (the folder's favorite, a new session in it). */}
       <div role="button" tabIndex={0} className={`cs-path-head${naming ? ' is-naming' : ''}`} data-tip-side="right"
         onClick={onToggleCollapsed}
         onKeyDown={(e) => {
@@ -1853,6 +1857,8 @@ function SessionPathGroup({
             </button>
           )}
         </PathTail>
+        <button type="button" className="cs-path-new" title="New session" aria-label={`new session in ${path}`}
+          onClick={(e) => { e.stopPropagation(); onNew({ vpsId, cwd: path, offerShell: true }); }}><IconPlus /></button>
         <span className="cs-path-count">{count}</span>
       </div>
       {!collapsed && ownRows.map((row) => renderRow(row, 0, true))}
@@ -1955,6 +1961,8 @@ const SessionRow = memo(function SessionRow({
   const draft = hasDraft && !selected && !deleting
     ? getDraft(s.id).replace(/\s+/g, ' ').trim()
     : '';
+  // Another model answers instead of the chosen one (§14.143).
+  const swapped = deleting ? null : s.modelSubstitution ?? null;
   // Its tooltip: the name; the agent, address, folder and age; the first
   // message as an excerpt; what the pointer can do, small at the bottom.
   const tooltip = tipAttrs({
@@ -2063,6 +2071,12 @@ const SessionRow = memo(function SessionRow({
           <span className="cs-sched" title={scheduled.length === 0 ? plural(reminders.length, 'reminder') : `${scheduled.length + reminders.length} scheduled`}
             {...tipAttrs({ detail: scheduledTip(reminders, scheduled) })}>
             <IconAlarm />
+          </span>
+        )}
+        {swapped && (
+          <span className="cs-swapped" title={swapped.got === null ? 'Stopped by safeguards' : 'Not the chosen model'}
+            {...tipAttrs({ detail: substitutionFacts(swapped, s.model) })}>
+            <IconWarning />
           </span>
         )}
         {errorUnread && (

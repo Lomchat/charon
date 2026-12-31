@@ -1,0 +1,1 @@
+ALTER TABLE `provider_accounts` ADD `hide_name` integer DEFAULT 0 NOT NULL;

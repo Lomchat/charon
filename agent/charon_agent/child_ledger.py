@@ -2,7 +2,7 @@
 
 `KillMode=process` (§14.44) is what lets shell holders survive a restart, and
 it applies to EVERY process in the unit. A daemon that exits cleanly stops its
-sessions first, so their CLIs (Claude, the Codex app-server, the Cursor bridge,
+sessions first, so their CLIs (Claude, the Codex app-server, the Grok bridge,
 language servers) go with it. A daemon that is SIGKILLed (OOM, `kill -9`)
 cannot: its children are reparented to the user manager and carry on. A Claude
 CLI in the middle of a turn keeps running its tool calls (invisibly, nobody

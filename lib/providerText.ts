@@ -8,7 +8,7 @@ import { PROVIDERS, asSessionProvider, type SessionProvider } from './sessionCap
  * option. Every one of them used to build its own sentence, so a hard-coded
  * "Claude" could slip into any of them and only a human running the app would
  * ever notice. It did, repeatedly: the wizard said "⚠ Claude: not installed"
- * about Cursor, the chat said "Claude is thinking" on a Cursor turn, the
+ * about Grok, the chat said "Claude is thinking" on a Grok turn, the
  * sidebar offered to "scan existing Claude sessions" for every backend.
  *
  * The rule that replaces all that:
@@ -32,7 +32,7 @@ export const PROVIDER_ACCOUNT_LINKS: Record<SessionProvider, string> = {
   claude: 'https://claude.ai/settings/billing',
   codex: 'https://chatgpt.com/#settings',
   antigravity: 'https://one.google.com/settings',
-  cursor: 'https://cursor.com/dashboard',
+  grok: 'https://grok.com/dashboard/usage',
 };
 
 /** Antigravity's quota pools, as its status line names them (`<pool>-5h`,
@@ -104,9 +104,7 @@ export const providerText = {
 
   /** Header account buttons (app/AccountNav.tsx). `account` is the full
    *  `usageAccountLabel`, which already starts with the provider's name. */
-  accountButton: (_kind: Kind, account: string, vpsNames: readonly string[]) =>
-    `${account}${vpsNames.length ? ` — on ${vpsNames.join(', ')}` : ''}`,
-  accountSessions: (kind: Kind, label: string) => `Recent sessions — ${providerName(kind)} · ${label}`,
+  accountSessions: (account: string) => `Recent sessions — ${account}`,
   accountNavLabel: 'Accounts',
 
   /** A launcher whose backend is not signed in yet. It IS the sign-in button
@@ -164,10 +162,7 @@ export const providerText = {
     `${providerName(kind)} writes a note here when it learns something worth keeping — or when you tell it to remember.`,
   memoryForgetEffect: (kind: Kind) => `${providerName(kind)} will no longer recall it.`,
 
-  /** A provider with no per-item stop API (§14.91). */
-  cannotStopItem: (kind: Kind) =>
-    `${providerName(kind)} cannot stop this item on its own — interrupt the turn to stop its work`,
-  /** Same fact, phrased for the bar's inline hint rather than a thrown error. */
+  /** An item with no stop of its own (§14.91). */
   noPerItemStop: (kind: Kind) =>
     `${providerName(kind)} has no per-item stop for this kind of work — interrupt the turn to end it`,
 
@@ -201,26 +196,22 @@ export const providerText = {
  * Permission-mode labels, per provider.
  *
  * Each backend's ladder means something different — Claude asks per tool,
- * Codex sandboxes, Cursor asks only in its ask, sandbox and agent rungs — so the
+ * Codex sandboxes, Grok Build lets its own classifier decide — so the
  * wording has to be per provider, and it belongs with the other words.
  */
 export const MODE_LABELS: Record<string, string> = {
   // Claude — the CLI's own modes, plus bypass.
   normal: 'normal — reads pass, the rest asks',
   acceptEdits: 'accept edits — project edits pass too',
-  auto: 'auto — Claude’s reviewer decides',
+  auto: 'auto — its own reviewer decides',
   bypass: 'bypass — accept everything',
-  // Claude never offers it any more; Cursor still does.
+  // Claude never offers it any more; Antigravity and Grok Build do.
   plan: 'plan mode — read and plan',
   // Codex — the CLI's /approvals presets, under their CLI names.
   'read-only': 'read only — asks to edit or go online',
   'workspace-write': 'default — edits the project, asks for the rest',
   'accept-all': 'full access — anywhere, never asks',
-  // Cursor: each rung says what it costs.
-  ask: 'ask — every action asks first',
-  sandbox: 'sandbox — writes confined to a sandbox, the rest asks',
-  agent: 'agent — its own reviewer vets risky calls, the rest asks',
-  force: 'force — every tool call runs unreviewed',
+  'always-approve': 'always approve — every tool call runs unasked',
   // Antigravity — agy's own modes, plus Charon answering every gate.
   default: 'default — asks before edits and commands',
   'accept-edits': 'accept edits — workspace edits pass, commands ask',
@@ -234,7 +225,7 @@ export const MODE_LABELS: Record<string, string> = {
  * Keyed by MODE, not by provider: `plan` means the same thing to the two
  * backends that have it, and the radio group renders `sessionModes(kind)`
  * straight from the registry. Before this, the group was an `isCodex ? … : …`
- * over a three-member union, so a Cursor session was offered Claude's four
+ * over a three-member union, so a Grok session was offered Claude's four
  * modes — and clicking one sent `'normal'`, which the agent silently coerced
  * to `agent`: from `plan` that is a silent grant of write access (§14.102).
  */
@@ -243,20 +234,17 @@ export const MODE_SWITCH_META: Record<string, { glyph: string; label: string; ti
   // Claude
   normal: { glyph: '▷', label: 'normal', title: 'normal — Claude Code’s default: reads and allowed rules pass, everything else asks', risk: 'safe' },
   acceptEdits: { glyph: '▶▶', label: 'accept edits', title: 'accept edits — file edits and file commands (mkdir, mv, cp…) in the project pass too; the rest asks', risk: 'medium' },
-  auto: { glyph: '◎', label: 'auto', title: 'auto — Claude Code’s own reviewer runs safe actions and refuses risky ones, without asking', risk: 'medium' },
+  auto: { glyph: '◎', label: 'auto', title: 'auto — the provider’s own reviewer runs safe actions; the risky ones are refused, or ask', risk: 'medium' },
   bypass: { glyph: '⚡', label: 'bypass', title: 'bypass — every request is accepted, even Claude Code’s own safety checks (DANGER)', risk: 'danger' },
   plan: { glyph: '⏸', label: 'plan mode', title: 'plan mode — proposes a plan without running tools', risk: 'safe' },
   // Codex
   'read-only': { glyph: '⊘', label: 'read only', title: 'read only — Codex reads the workspace; approval is required to edit files or access the internet', risk: 'safe' },
   'workspace-write': { glyph: '✎', label: 'default', title: 'default — Codex edits the workspace and runs commands; approval is required for the internet or edits elsewhere', risk: 'medium' },
   'accept-all': { glyph: '⚡', label: 'full access', title: 'full access — Codex edits anywhere and uses the internet without asking (DANGER)', risk: 'danger' },
-  // Cursor — the mode IS the gate here, so each tooltip says what it costs.
-  ask: { glyph: '▷', label: 'ask', title: 'ask — every command, edit, delete, outside read and MCP call asks first', risk: 'safe' },
-  sandbox: { glyph: '⊡', label: 'sandbox', title: 'sandbox — writes are confined to the SDK sandbox; what it refuses asks', risk: 'safe' },
-  agent: { glyph: '✎', label: 'agent', title: 'agent — normal access, the provider’s own reviewer vets risky calls; what it refuses asks', risk: 'medium' },
-  force: { glyph: '⚡', label: 'force', title: 'force — every tool call runs unreviewed, with no sandbox (DANGER)', risk: 'danger' },
+  // Grok Build
+  'always-approve': { glyph: '⚡', label: 'always approve', title: 'always approve — every edit and command runs without asking (DANGER)', risk: 'danger' },
   // Antigravity
-  default: { glyph: '▷', label: 'default', title: 'default — Antigravity asks before every edit and command', risk: 'safe' },
+  default: { glyph: '▷', label: 'default', title: 'default — asks before every edit and command', risk: 'safe' },
   'accept-edits': { glyph: '▶▶', label: 'accept edits', title: 'accept edits — edits in the workspace pass without asking; commands still ask', risk: 'medium' },
   'allow-all': { glyph: '⚡', label: 'allow all', title: 'allow all — every edit and command runs without asking (DANGER)', risk: 'danger' },
 };
@@ -274,7 +262,7 @@ export const backgroundWorkText = {
   noWrittenOutput: 'No written result in this part of the transcript. Tool activity is shown above.', jsonFormatted: 'JSON formatted',
   command: 'Command', arguments: 'Details', toolResult: 'Tool result', earlierToolResult: 'Result of an earlier call',
   toolSucceeded: 'Succeeded', toolFailed: 'Failed', resultNotLoaded: 'No result in the loaded history', emptyToolResult: 'Completed without textual output.',
-  noToolTarget: 'No readable description is available.', toResult: 'to result',
+  toResult: 'to result',
   toolActions: { Read: 'Read file', Write: 'Write file', Edit: 'Edit file', MultiEdit: 'Edit file', NotebookEdit: 'Edit notebook',
     Bash: 'Run command', Monitor: 'Monitor command', TaskStop: 'Stop task', TaskOutput: 'Read task output', ToolSearch: 'Find tools', TodoWrite: 'Update checklist', Grep: 'Search content', Glob: 'Find files', WebFetch: 'Read webpage', WebSearch: 'Search the web', Agent: 'Delegate task', Task: 'Delegate task' },
   graph: 'Graph', list: 'List', inspect: 'Inspect', output: 'Output', preview: 'Provider preview',
@@ -286,13 +274,14 @@ export const backgroundWorkText = {
   parentStop: 'Select the workflow node to stop the task. Individual workflow agents have no stop handle.',
   tokens: 'Tokens', elapsed: 'Elapsed', workflow: 'Workflow', task: 'Task',
   stop: 'Stop', stopping: 'stopping…', stopHint: 'Stop this task. The session keeps running.',
+  stopAll: 'Stop all', stopAllTitle: (n: number) => `Stop ${n} running items?`, stopAllBody: 'The session keeps running.',
   resume: 'Resume', resuming: 'resuming…', resumeHint: 'Finished agents are not run again',
   resumePrompt: (run: string) =>
     `Resume the workflow run ${run} with the Workflow tool's resumeFromRunId. Agents that already finished are not run again.`,
   finished: 'Finished', showMore: 'Show more', running: 'Running',
   tailHint: 'Recent output · scroll up to read', loading: 'Reading output…',
   unavailablePath: 'The output path cannot be resolved for this session.',
-  sessionAgents: 'Session sub-agents', transcript: 'Saved transcript',
+  sessionAgents: 'Session sub-agents',
   inventoryLoading: 'Reading session sub-agents…', inventoryUnavailable: 'Session sub-agents are unavailable.',
   needsAgentUpdate: "This machine's agent does not support the sub-agent reader. Update the agent to use it.",
   inventoryHint: 'Saved sub-agents for this session. Their association with the selected task is not reported.',
@@ -306,14 +295,21 @@ export const backgroundWorkText = {
   // Workflow lanes and details (BgFrise)
   wfStartedAt: 'started', wfRunningFor: 'running for', wfTook: 'took', wfAgentsDone: 'agents done',
   wfLastActivity: 'last activity', wfNow: 'now', wfReading: 'Reading the workflow journal…',
-  wfDone: 'done', wfNegative: 'answered no', wfFailed: 'failed', wfRunning: 'running', wfUnknown: 'no result', wfWave: 'started together',
+  wfDone: 'done', wfNegative: 'answered no', wfFailed: 'failed', wfRunning: 'running', wfUnknown: 'no result',
   wfSlow: (label: string, elapsed: string, usual: string, ago: string) =>
     `${label} has been running for ${elapsed} — this step took ${usual} before. Last activity ${ago}.`,
   wfAgo: (d: string) => `${d} ago`,
   wfPickAgent: 'Select a bar to read that agent.',
-  // One frise for all background work (BgFrise)
+  // The wall of running work, its strip and its drawer (BgWall)
   process: 'Process', cpu: 'CPU', memory: 'Memory', pid: 'PID', folder: 'Folder',
-  earlier: (n: number) => `${n} earlier`, showEarlier: 'show', olderNotKept: (n: number) => `${n} older, not kept`,
+  olderNotKept: (n: number) => `${n} older, not kept`,
+  doing: { read: 'Reading', edit: 'Editing', run: 'Running', search: 'Searching', web: 'Browsing', agent: 'Delegating', tool: 'Tool', say: 'Writing', think: 'Thinking' },
+  starting: 'Starting…', noOutputYet: 'no output yet', noOutput: 'no output', needsYou: 'needs you',
+  nRunning: (n: number) => `${n} running`, nothingRunning: 'Nothing running', nToCheck: (n: number) => `${n} to check`,
+  nFinished: (n: number) => `${n} finished`, markSeen: 'Seen', seeAll: 'Mark all as seen',
+  hideFinished: 'Hide finished', showFinished: 'Show finished', nothingFound: 'Nothing found',
+  finishedTabs: { all: 'All', failed: 'Failed', agents: 'Sub-agents' },
+  stripGroups: { command: 'Commands', agent: 'Agents', workflow: 'Workflows', charon: 'Charon agents' },
   ranges: { auto: 'Auto', '1h': '1 h', '6h': '6 h', all: 'All' },
   lostHint: 'The session restarted while this ran: its outcome is unknown.',
   waitsForAgents: 'Waiting for its own agents.',
@@ -322,7 +318,7 @@ export const backgroundWorkText = {
     api_error: 'Ended on an API error.', no_report: 'Ended without a report.',
   } as Record<import('@/lib/types/api').BgStopCause, string>,
   noPerAgentStop: 'no per-agent stop', nothing: 'Nothing in the background right now.',
-  stopped: 'stopped', lost: 'lost', untimed: 'no times yet',
+  stopped: 'stopped', lost: 'lost',
   // Charon sub-sessions (§14.91)
   charonAgent: 'Charon agent', open: 'Open', interrupt: 'Interrupt', interruptHint: 'Interrupt its turn. The sub-session stays.',
   under: 'under',

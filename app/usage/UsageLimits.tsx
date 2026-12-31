@@ -2,11 +2,12 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { DAY_MS, HOUR_MS, type UsageStats, type UsageWindow } from '@/lib/usageStats';
 import { IconArrowCounterclockwise } from '../icons';
+import { IconSnow } from '../PromptCacheMarks';
 import {
-  colorize, currentWindow, day, dayNumber, level, limitedAccounts, limitView, month, OUTSIDE, percent, resetKind, span, ticks, time, tzOffset, usd, weekday, weekdayTime,
-  windowLabel, windowsOf, type Filters, type LimitView, type UsageViewState,
+  colorize, count, currentWindow, day, dayNumber, level, limitedAccounts, limitView, minutes, month, OUTSIDE, percent, perPoint, resetKind, span, ticks, time, tokens, tokensOf, tzOffset, usd, weekday, weekdayTime,
+  windowLabel, windowsOf, windowUse, type Filters, type LimitView, type UsageViewState, type WindowUse,
 } from './usageModel';
-import { AccountMark, darkInk, Icon, nameOf, RESET_TEXT, ResetMark, Seg, seriesColor, useBox } from './usageParts';
+import { AccountMark, darkInk, Icon, nameOf, RESET_TEXT, ResetMark, Seg, seriesColor, SliceTip, useBox } from './usageParts';
 import { hideTip, showTip, TipHead, TipRow } from './UsageTip';
 import UsageRank from './UsageRank';
 
@@ -42,6 +43,32 @@ function Tank({ d, v, by, colors, lit }: { d: UsageStats; v: LimitView; by: By; 
       {outside && part(OUTSIDE, outside.points, 'var(--us-outside)', 'Outside Charon')}
       {part(' rest', v.rest, 'var(--us-outside)', 'Everything else')}
       {ahead > 0.5 && <span className={`us-ahead${v.full ? ' hot' : ''}`} style={{ width: `calc(${ahead}% - 2px)` }} />}
+    </div>
+  );
+}
+
+/** What went through the window, under its tank. `before`: tokens a point
+ *  bought in the window before. */
+function Facts({ v, use, before }: { v: LimitView; use: WindowUse; before: number | null }) {
+  const buys = perPoint(use.tokens, use.points);
+  const change = buys != null && before != null ? buys / before - 1 : 0;
+  const { sub, miss, misses } = use.series.parts;
+  const days = Math.max(1 / 24, (v.end - v.start) / DAY_MS);
+  const share = (n: number) => (use.cost > 0 ? (n / use.cost) * 100 : 0);
+  const part = (n: number) => (n > 0 ? percent(share(n)) : '0%');
+  const cells: Array<{ label: string; value: ReactNode; note: ReactNode; hot?: boolean }> = [
+    { label: 'Tokens', value: tokens(use.tokens), note: <>{tokens(use.output)} out · {Math.round((use.cached / Math.max(1, use.tokens)) * 100)}% cached</> },
+    { label: '1% buys', value: buys == null ? '–' : tokens(buys), note: buys != null && <>{usd(use.cost / use.points)}{Math.abs(change) >= 0.05 && <> · {change > 0 ? '↑' : '↓'} {Math.round(Math.abs(change) * 100)}%</>}</> },
+    v.pace != null && v.allowed != null
+      ? { label: 'Pace', value: <>{percent(v.pace)}<i>/day</i></>, note: <>{percent(v.allowed)} to last</>, hot: v.full != null }
+      : { label: 'Pace', value: <>{percent(v.window.pct / days)}<i>/day</i></>, note: span(v.end - v.start) },
+    { label: 'Sub-agents', value: part(sub), note: usd(sub) },
+    { label: 'Cold restarts', value: <><IconSnow className="cold" />{part(miss)}</>, note: <>{count(misses)} · {usd(miss)}</>, hot: share(miss) >= 10 },
+    { label: 'Agent time', value: minutes(use.time), note: <>{count(use.sessions)} {use.sessions === 1 ? 'session' : 'sessions'} · {count(use.requests)} req</> },
+  ];
+  return (
+    <div className="us-lf">
+      {cells.map((c) => <div key={c.label} className={c.hot ? 'hot' : undefined}><small>{c.label}</small><b>{c.value}</b><span>{c.note}</span></div>)}
     </div>
   );
 }
@@ -110,8 +137,14 @@ function Area({ d, v, by, colors, lit, width, height }: {
   );
 }
 
+function WindowRows({ d, account, filters, w }: { d: UsageStats; account: string; filters: Filters; w: UsageWindow }) {
+  const use = windowUse(d, limitView(d, account, w, 'model', filters), account, 'model', filters);
+  const buys = perPoint(use.tokens, use.points);
+  return <><TipRow label="Tokens" value={tokens(use.tokens)} />{buys != null && <TipRow label="1% buys" value={tokens(buys)} />}</>;
+}
+
 /** Every window of the account, oldest first: how full each one ended. */
-function Windows({ list, index, onPick }: { list: UsageWindow[]; index: number; onPick: (i: number) => void }) {
+function Windows({ d, account, filters, list, index, onPick }: { d: UsageStats; account: string; filters: Filters; list: UsageWindow[]; index: number; onPick: (i: number) => void }) {
   const strip = useRef<HTMLDivElement>(null);
   // The chosen one in view; the newest are at the right end.
   useEffect(() => {
@@ -130,6 +163,7 @@ function Windows({ list, index, onPick }: { list: UsageWindow[]; index: number; 
             onClick={() => { hideTip(); onPick(i); }}
             onPointerMove={(e) => showTip(<>
               <TipHead label={windowLabel(w)} value={level(w)} />
+              <WindowRows d={d} account={account} filters={filters} w={w} />
               <TipRow label="API value" value={usd(w.cost)} />
               {(kind === 'you' || kind === 'early') && <TipRow tone={kind} label={RESET_TEXT[kind]} value={weekdayTime(w.end * 1000)} />}
             </>, e)}>
@@ -155,6 +189,10 @@ export function LimitDetail({ d, account, index, by, filters, chips, onBy, onPic
   const w = list[index]!;
   const v = limitView(d, account, w, by, filters);
   const colors = colorize(by, v.slices.map((s) => s.key));
+  const use = windowUse(d, v, account, by, filters);
+  const useAt = new Map(use.series.slices.map((s) => [s.key, s]));
+  const prev = list[index - 1];
+  const past = prev && windowUse(d, limitView(d, account, prev, by, filters), account, by, filters);
   return <>
     <div className="us-lim">
       <strong>{level(w)}</strong>
@@ -167,6 +205,7 @@ export function LimitDetail({ d, account, index, by, filters, chips, onBy, onPic
           {w.live && <b><IconArrowCounterclockwise />{weekdayTime(w.due * 1000)}</b>}
         </small>
       </div>
+      {use.tokens > 0 && <Facts v={v} use={use} before={past ? perPoint(past.tokens, past.points) : null} />}
     </div>
     <section className="us-duo">
       <div className="us-pic">
@@ -177,11 +216,21 @@ export function LimitDetail({ d, account, index, by, filters, chips, onBy, onPic
         <div className="us-plot" ref={plotRef}>
           {box.w > 0 && (v.slices.length ? <Area d={d} v={v} by={by} colors={colors} lit={lit} width={box.w} height={box.h} /> : <div className="us-none">No usage</div>)}
         </div>
-        <Windows list={list} index={index} onPick={onWindow} />
+        <Windows d={d} account={account} filters={filters} list={list} index={index} onPick={onWindow} />
       </div>
       <UsageRank key={by} d={d} dim={by} colors={colors} format={percent} childrenOf={v.children} onOpenSession={onOpenSession}
-        rows={v.slices.map((s) => ({ key: s.key, value: s.points, text: percent(s.points), note: s.key === OUTSIDE ? '' : usd(s.cost) }))}
-        onPick={(key) => { setLit(null); onPick(key); }} onHover={(key) => setLit(key)} />
+        rows={v.slices.map((s) => {
+          const u = useAt.get(s.key);
+          const buys = by === 'model' && u ? perPoint(tokensOf(u), s.points) : null;
+          return { key: s.key, value: s.points, text: percent(s.points), more: u ? tokens(tokensOf(u)) : '', note: s.key === OUTSIDE ? '' : usd(s.cost), ...(buys != null ? { hint: `1% = ${tokens(buys)}` } : {}) };
+        })}
+        onPick={(key) => { setLit(null); hideTip(); onPick(key); }}
+        onHover={(key, e) => {
+          setLit(key);
+          const u = key == null ? undefined : useAt.get(key);
+          if (!u) { hideTip(); return; }
+          showTip(<SliceTip d={d} by={by} s={u} points={v.slices.find((s) => s.key === key)?.points ?? 0} />, e);
+        }} />
     </section>
   </>;
 }

@@ -52,6 +52,8 @@
   --danger-deep:     #944f57;
   --danger-bg:       #2a1414;  /* error box ground                           */
   --danger-bg-strong: #4a1f1f;
+  --danger-solid:    #cf3341;  /* a solid alarm, white on it (≥4.5:1) */
+  --on-danger-solid: #fff;
   --success:         #7fbf7f;  /* ok status                                  */
   --success-soft:    #bcdf98;
   --success-deep:    #6b8855;
@@ -172,6 +174,8 @@
   --danger-deep:     #7c2b30;
   --danger-bg:       #fbe9e9;
   --danger-bg-strong: #f4cfcf;
+  --danger-solid:    #c2404b;
+  --on-danger-solid: #fff;
   --success:         #2f7d33;
   --success-soft:    #4f9a53;
   --success-deep:    #1c5e21;
@@ -271,6 +275,8 @@
   --danger-deep:     #8a3c36;
   --danger-bg:       #2a1512;
   --danger-bg-strong: #48211b;
+  --danger-solid:    #c93a30;
+  --on-danger-solid: #fff;
   --success:         #93b071;
   --success-soft:    #b9d19a;
   --success-deep:    #62784a;
@@ -375,6 +381,8 @@
   --danger-deep:     #7a0a12;
   --danger-bg:       #ffeceb;
   --danger-bg-strong: #ffd9d6;
+  --danger-solid:    #d70015;
+  --on-danger-solid: #fff;
   --success:         #248a3d;  /* Green (accessible)                         */
   --success-soft:    #30a14e;
   --success-deep:    #16642b;
@@ -490,6 +498,8 @@
   --danger-deep:     #a5251d;
   --danger-bg:       #2c1414;
   --danger-bg-strong: #4a1c18;
+  --danger-solid:    #d92b22;
+  --on-danger-solid: #fff;
   --success:         #30d158;  /* systemGreen (dark)                        */
   --success-soft:    #6ee787;
   --success-deep:    #1f8a3b;

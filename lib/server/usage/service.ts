@@ -192,7 +192,8 @@ export function armUsageLedger(): void {
   st.timer.unref();
   setTimeout(() => { void prepareView(); }, 2000).unref();
   const t = setTimeout(() => {
-    if (!getSetting('usage.hub_turns_done')) { backfillHubTurns(); setSetting('usage.hub_turns_done', '1'); }
+    // A new number runs it again: known turns are not counted twice.
+    if (getSetting('usage.hub_turns_done') !== '2') { backfillHubTurns(); setSetting('usage.hub_turns_done', '2'); }
     requestUsageScan();
   }, 45_000);
   t.unref();

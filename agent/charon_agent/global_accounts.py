@@ -17,14 +17,15 @@ file below is what makes a profile GLOBAL. Per provider:
 - Codex: sessions keep the default CODEX_HOME (threads stay where they are);
   the access token is handed to each app-server in memory
   (`account/login/start` chatgptAuthTokens), which ignores any `auth.json`.
-- Cursor: the API key is passed explicitly to each session.
+- Grok Build: `<root>/accounts/grok/<id>/auth.json`, the access token alone in
+  grok's own format, named to each process by GROK_AUTH_PATH (grok_runtime).
 - Antigravity: `<root>/accounts/antigravity/<id>/` is the session's GEMINI_HOME,
   holding agy's token file WITH its refresh token — the one exception to
   hub-only refresh: agy keeps the token in memory and never re-reads the file,
   so it must refresh itself; Google refresh tokens do not rotate, so boxes
   refreshing one login never race (antigravity_runtime).
 
-Codex and Cursor credentials are also kept on disk (0600) so sessions the
+Codex and Grok Build credentials are also kept on disk (0600) so sessions the
 daemon restores at boot run before the hub reconnects.
 """
 from __future__ import annotations
@@ -39,10 +40,10 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
-PROVIDERS = ("claude", "codex", "antigravity", "cursor")
+PROVIDERS = ("claude", "codex", "antigravity", "grok")
 MARKER = ".charon-global"
 _ID = re.compile(r"[a-f0-9]{16}")
-_CRED_FILE = {"codex": "codex-tokens.json", "cursor": "cursor-key.json"}
+_CRED_FILE = {"codex": "codex-tokens.json"}
 
 # Claude: entries of the default home every account shares. Settings and
 # instructions (what profiles already shared) plus everything a conversation
@@ -196,7 +197,7 @@ def claude_token(account_id: str) -> Optional[str]:
         return None
 
 
-# ── Codex / Cursor credentials ───────────────────────────────────────────────
+# ── Codex / Grok Build credentials ───────────────────────────────────────────────
 
 def credentials(provider: str, account_id: str) -> Optional[dict[str, Any]]:
     if provider == "claude":
@@ -205,6 +206,9 @@ def credentials(provider: str, account_id: str) -> Optional[dict[str, Any]]:
     if provider == "antigravity":
         from .antigravity_runtime import read_token
         return read_token(account_dir(provider, account_id))
+    if provider == "grok":
+        from .grok_runtime import read_auth
+        return read_auth(account_dir(provider, account_id))
     try:
         data = json.loads((account_dir(provider, account_id) / _CRED_FILE[provider]).read_text())
         return data if isinstance(data, dict) else None
@@ -236,14 +240,16 @@ def _apply_secret(provider: str, account_id: str, account: dict[str, Any]) -> No
             write_token(directory, creds)
             _write_private(stamp, digest)
         return
+    if provider == "grok":
+        from .grok_runtime import write_auth
+        write_auth(account_dir(provider, account_id), creds)
+        return
     if provider == "codex":
         if not (isinstance(creds.get("accessToken"), str) and isinstance(creds.get("accountId"), str)):
             raise ValueError("codex credentials need accessToken and accountId")
         keep = {k: creds.get(k) for k in ("accessToken", "accountId", "planType")}
     else:
-        if not isinstance(creds.get("apiKey"), str) or not creds["apiKey"]:
-            raise ValueError("cursor credentials need apiKey")
-        keep = {"apiKey": creds["apiKey"], "expiresAt": creds.get("expiresAt")}
+        raise ValueError(f"unknown provider {provider}")
     directory = account_dir(provider, account_id)
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     _write_private(directory / _CRED_FILE[provider], json.dumps(keep))
@@ -266,12 +272,6 @@ def codex_refresh_answer(account_id: str) -> dict[str, Any]:
     if params is None:
         raise RuntimeError("no Charon credentials for this Codex account")
     return {k: params[k] for k in ("accessToken", "chatgptAccountId", "chatgptPlanType")}
-
-
-def cursor_api_key(account_id: str) -> Optional[str]:
-    creds = credentials("cursor", account_id)
-    key = (creds or {}).get("apiKey")
-    return key if isinstance(key, str) and key else None
 
 
 # ── accounts_set ─────────────────────────────────────────────────────────────
@@ -315,6 +315,8 @@ def apply(params: dict[str, Any]) -> dict[str, Any]:
         if isinstance(item, dict) and item.get("provider") in PROVIDERS and valid_id(item.get("id")):
             targets.add((item["provider"], item["id"]))
     if params.get("replace"):
+        # Cursor's API keys, before Grok Build took its place.
+        shutil.rmtree(_root() / "accounts" / "cursor", ignore_errors=True)
         for provider in PROVIDERS:
             base = _root() / "accounts" / provider
             try:

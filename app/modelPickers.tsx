@@ -6,13 +6,13 @@ import ModelPicker from './ModelPicker';
 import EffortPicker from './EffortPicker';
 import CodexModelPicker from './CodexModelPicker';
 import CodexEffortPicker from './CodexEffortPicker';
-import CursorModelPicker from './CursorModelPicker';
-import CursorEffortPicker, { CursorParamSwitches } from './CursorEffortPicker';
-import CursorEffortSummary from './CursorEffortSummary';
-import { pruneCursorEffort } from './cursorEffort';
+import GrokModelPicker from './GrokModelPicker';
+import GrokEffortPicker, { GrokParamSwitches } from './GrokEffortPicker';
+import GrokEffortSummary from './GrokEffortSummary';
+import { pruneGrokEffort } from './grokEffort';
 import { invalidateModels } from './modelsCache';
 import { invalidateCodexModels } from './codexModelsCache';
-import { invalidateCursorModels } from './cursorModelsCache';
+import { invalidateGrokModels } from './grokModelsCache';
 import { AntigravityEffortPicker, AntigravityModelPicker, invalidateAntigravityModels } from './AntigravityPickers';
 import {
   PROVIDERS, providerBackendState, type SessionProvider,
@@ -70,17 +70,17 @@ export type ProviderCatalog = {
 /**
  * The VPS whose account should answer a provider's catalog.
  *
- * Prefers a box that is SIGNED IN: an account-driven catalog (Codex, Cursor)
+ * Prefers a box that is SIGNED IN: an account-driven catalog (Codex, Grok)
  * answers `unauthenticated` on a box that merely has the runtime installed, and
- * the picker then renders empty with no hint why — which reads as "Cursor has
+ * the picker then renders empty with no hint why — which reads as "Grok has
  * no models" rather than "this VPS is not signed in". Falls back to a
  * connected-but-unverified box, then to any box at all, so the picker still
  * offers something on a fleet that has never been probed.
  */
 export function catalogVpsFor<T extends {
   agentStatus?: string | null;
-  claudeLoggedIn?: number | null; codexLoggedIn?: number | null; cursorLoggedIn?: number | null;
-  codexAvailable?: number | null; cursorAvailable?: number | null;
+  claudeLoggedIn?: number | null; codexLoggedIn?: number | null; grokLoggedIn?: number | null;
+  codexAvailable?: number | null; grokAvailable?: number | null;
 }>(provider: SessionProvider, list: readonly T[] | null | undefined): T | null {
   const rows = list ?? [];
   const backend = PROVIDERS[provider].backend;
@@ -113,15 +113,15 @@ export const PROVIDER_CATALOGS: Record<SessionProvider, ProviderCatalog> = {
     Effort: (props) => <AntigravityEffortPicker {...props} />,
     invalidate: () => invalidateAntigravityModels(),
   },
-  cursor: {
-    Model: (props) => <CursorModelPicker {...props} />,
+  grok: {
+    Model: (props) => <GrokModelPicker {...props} />,
     // Per-model effort: the control offers the SELECTED model's own ladder and
     // switches, which is why `modelId` is part of the shared prop shape rather
     // than a Codex extra (§14.103).
-    Effort: (props) => <CursorEffortPicker {...props} />,
-    invalidate: (vpsId) => invalidateCursorModels(vpsId),
-    EffortSummary: (props) => <CursorEffortSummary {...props} />,
-    EffortSwitches: (props) => <CursorParamSwitches {...props} />,
-    pruneEffort: pruneCursorEffort,
+    Effort: (props) => <GrokEffortPicker {...props} />,
+    invalidate: (vpsId) => invalidateGrokModels(vpsId),
+    EffortSummary: (props) => <GrokEffortSummary {...props} />,
+    EffortSwitches: (props) => <GrokParamSwitches {...props} />,
+    pruneEffort: pruneGrokEffort,
   },
 };

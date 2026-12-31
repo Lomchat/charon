@@ -4,7 +4,7 @@ import { db, sessionMessages } from '@/lib/db';
 import { bgTaskLaunchAnchorsIfWarm } from '@/lib/server/hub/bgTaskState';
 import { compactToolInputForWire } from '@/lib/server/hub/messageWire';
 import { isBgLaunchToolUse, type BgTask } from '@/app/bgTasks';
-import type { AgentSessionToolCallsResponse, ToolCallSummary } from '@/lib/types/api';
+import type { AgentSessionToolCallsResponse, BgTaskCallResponse, ToolCallSummary } from '@/lib/types/api';
 
 /**
  * Compact sources for what tool rows used to feed (CLAUDE.md §14.25).
@@ -89,9 +89,62 @@ export function exitPlanFallback(sessionId: string): string {
 /** tool_use rows looked at, backward from a task's `started` row. */
 export const BG_LAUNCHER_LOOKBACK = 50;
 
+type Launcher = { command: string | null; description: string | null };
+
+/** The Bash call a task's `started` row names, looked for just before it. */
+function launcherAt(sessionId: string, anchor: { rowId: number; toolUseId: string }): Launcher | null {
+  const hit = db.get<{ wc: string }>(sql`
+    SELECT id, wc FROM (
+      SELECT id, coalesce(wire_content, content) AS wc FROM session_messages
+      WHERE ${TOOL_ROWS(sessionId, 'tool_use')} AND id < ${anchor.rowId}
+      ORDER BY id DESC LIMIT ${BG_LAUNCHER_LOOKBACK}
+    )
+    WHERE CASE WHEN json_valid(wc) THEN json_extract(wc, '$.id') END = ${anchor.toolUseId}
+    ORDER BY id DESC LIMIT 1`);
+  if (!hit) return null;
+  try {
+    const parsed = JSON.parse(hit.wc);
+    if (!isBgLaunchToolUse(parsed?.name, parsed?.input)) return null;
+    return {
+      command: typeof parsed.input.command === 'string' ? parsed.input.command : null,
+      description: typeof parsed.input.description === 'string' ? parsed.input.description : null,
+    };
+  } catch { return null; /* unparsable launcher: nothing to add */ }
+}
+
+/** tool_result rows looked at after a task's `started` row. */
+export const BG_RESULT_LOOKAHEAD = 400;
+const BG_RESULT_TAIL_CHARS = 16_000;
+
+/**
+ * An ended command's own call: its line, and the end of what it answered. A
+ * Bash call sent without `run_in_background` is a task once it lasts, but has
+ * no output file: its output is the call's tool_result. One task, on demand,
+ * by its launch anchor; the one matching row is read whole, its end only.
+ */
+export function loadBgTaskCall(sessionId: string, taskId: string): BgTaskCallResponse {
+  const anchor = bgTaskLaunchAnchorsIfWarm(sessionId, [taskId])?.get(taskId);
+  if (!anchor) return { command: null, result: null };
+  const row = db.get<{ id: number }>(sql`
+    SELECT id FROM (
+      SELECT id, coalesce(wire_content, content) AS wc FROM session_messages
+      WHERE ${TOOL_ROWS(sessionId, 'tool_result')} AND id > ${anchor.rowId}
+      ORDER BY id LIMIT ${BG_RESULT_LOOKAHEAD}
+    )
+    WHERE CASE WHEN json_valid(wc) THEN json_extract(wc, '$.tool_use_id') END = ${anchor.toolUseId}
+    ORDER BY id LIMIT 1`);
+  const answer = row && db.get<{ tail: unknown }>(sql`
+    SELECT substr(CASE json_type(content, '$.content') WHEN 'array' THEN (
+        SELECT group_concat(json_extract(value, '$.text'), char(10)) FROM json_each(content, '$.content')
+        WHERE json_extract(value, '$.type') = 'text')
+      ELSE json_extract(content, '$.content') END, ${-BG_RESULT_TAIL_CHARS}) AS tail
+    FROM session_messages WHERE id = ${row.id} AND json_valid(content)`);
+  return { command: launcherAt(sessionId, anchor)?.command ?? null, result: typeof answer?.tail === 'string' ? answer.tail : null };
+}
+
 /**
  * Running tasks get the `command`/`description` of their launcher tool_use —
- * what the browser's rebuild takes from a `Bash run_in_background` row
+ * what the browser's rebuild takes from a `Bash` row
  * (`app/bgTasks.ts § applyBgTaskEvent` launch candidates), which the server
  * registry deliberately never scans for. Bounded by the RUNNING count: from
  * each task's latest `started` row naming that launcher (its row id, kept by
@@ -109,27 +162,11 @@ export function withBgTaskLaunchers(sessionId: string, tasks: BgTask[]): BgTask[
   if (wanted.size === 0) return tasks;
   // The latest `started` row naming that launcher (O(running), no row read).
   const anchors = bgTaskLaunchAnchorsIfWarm(sessionId, wanted.keys()) ?? new Map();
-  const launchers = new Map<string, { command: string | null; description: string | null }>();
+  const launchers = new Map<string, Launcher>();
   for (const [taskId, toolUseId] of wanted) {
     const anchor = anchors.get(taskId);
-    if (!anchor || anchor.toolUseId !== toolUseId) continue;
-    const hit = db.get<{ wc: string }>(sql`
-      SELECT id, wc FROM (
-        SELECT id, coalesce(wire_content, content) AS wc FROM session_messages
-        WHERE ${TOOL_ROWS(sessionId, 'tool_use')} AND id < ${anchor.rowId}
-        ORDER BY id DESC LIMIT ${BG_LAUNCHER_LOOKBACK}
-      )
-      WHERE CASE WHEN json_valid(wc) THEN json_extract(wc, '$.id') END = ${toolUseId}
-      ORDER BY id DESC LIMIT 1`);
-    if (!hit) continue;
-    try {
-      const parsed = JSON.parse(hit.wc);
-      if (!isBgLaunchToolUse(parsed?.name, parsed?.input)) continue;
-      launchers.set(taskId, {
-        command: typeof parsed.input.command === 'string' ? parsed.input.command : null,
-        description: typeof parsed.input.description === 'string' ? parsed.input.description : null,
-      });
-    } catch { /* unparsable launcher: nothing to add */ }
+    const launcher = anchor?.toolUseId === toolUseId ? launcherAt(sessionId, anchor) : null;
+    if (launcher) launchers.set(taskId, launcher);
   }
   if (launchers.size === 0) return tasks;
   return tasks.map((t) => {

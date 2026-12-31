@@ -6,14 +6,15 @@ import SessionAccountChoice from './SessionAccountChoice';
 import type { AccountSwitchTarget } from './UsageAccountSwitch';
 import dynamic from '@/app/dynamic';
 import { useSessionEndpoint } from './useSessionEndpoint';
-import { endpointParameters, supportsCustomEndpoint, type EndpointState } from '@/lib/customEndpoints';
+import { useEndpointUsageFeed } from './endpointUsage';
+import { openCodeAccountLabel } from '@/lib/providerAccounts';
+import { endpointParameters, supportsCustomEndpoint, type CustomEndpoint, type EndpointState } from '@/lib/customEndpoints';
 import EndpointModelPicker from './EndpointModelPicker';
 import EndpointEffortPicker, { EndpointEffortSummary } from './EndpointEffortPicker';
 import { isOpenCodeGo } from '@/lib/opencodeModels';
 
 import SessionSettingsModal from './SessionSettingsModal';
 import { IconArrowRepeat, IconGear, IconPause, IconPlay, IconStop, IconRewind, IconGitBranch, IconChatSide, IconEnvelope, IconSparkle, IconSearch, IconPencil } from './icons';
-import { sameModel } from '@/lib/strictModel';
 import type { SessionRecap } from '@/lib/sessionRecap';
 import { FoldEdge, foldRootProps, setFoldScope, textLines, useBubbleFold } from './bubbleFold';
 import { coldResumeShare, fmtTokens as fmtDriverTokens } from '@/lib/usageDrivers';
@@ -54,8 +55,9 @@ import { SpeedRow, SwitchRow, fastModeBlocker, fastModeOffered } from './EffortS
 import { CLAUDE_FAST_BILLING, CLAUDE_FAST_HINT, CLAUDE_FAST_PRICE, CLAUDE_FAST_SPEED } from '@/lib/speedCosts';
 import { tipAttrs } from './tooltipText';
 import UsageMeter, { UsageRings } from './UsageMeter';
-import SessionTokenMeter from './SessionTokenMeter';
+import SessionTokenMeter, { SessionTokenTile } from './SessionTokenMeter';
 import type { SessionTokenUsage } from '@/lib/sessionTokenUsage';
+import type { ModelSubstitution } from '@/lib/modelSubstitution';
 import QuestionCard from './QuestionCard';
 import AsyncQuestionBubble from './AsyncQuestionBubble';
 import AsyncQuestionStrip, { ComposerWithAsyncStrip } from './AsyncQuestionStrip';
@@ -90,7 +92,7 @@ import {
 } from './sessionCache';
 import { setDraft, useInputDraft } from './inputDraftStore';
 import { useLatest, useStableCallback, useStableOptionalCallback, useStableValue, shallowEqualRows } from './useStable';
-import { useUsage } from './usageStore';
+import { useEndpointUsage, useUsage } from './usageStore';
 import { COMPOSER_MAX_VIEWPORT_SHARE, DEFAULT_COMPOSER_SIZE, revealComposer, useComposerMaxLines, useComposerSize, type ComposerSize } from './composerSize';
 import { formatQuote, insertQuoteBlock } from './chatQuote';
 import QuoteSelectionButton from './QuoteSelectionButton';
@@ -107,8 +109,10 @@ import {
   settleSentUploads, useAttachmentUploads,
 } from './attachmentUploads';
 import AttachmentChips from './AttachmentChips';
+import DictationButton from './DictationButton';
+import { useDictation } from './useDictation';
 import { IconPaperclip, IconSend, IconUpload } from './icons';
-import { chatBubbleAbove } from './chatScroll';
+import { chatBubbleAbove, newestBubble, slideChatTo } from './chatScroll';
 import { shouldShowChatRole, transcriptViewFor } from './chatVisibility';
 import { canCompactSession } from './sessionInsightState';
 import { useSessionContext } from './useSessionContext';
@@ -119,6 +123,7 @@ import { attentionForRow } from '@/lib/sessionAttention';
 import { usePeerMessageNavigation } from './usePeerMessageNavigation';
 import { outcome } from './outcome';
 import { useChatWindow, type ChatWindowController } from './chatWindow';
+import { useChatSelection } from './useChatSelection';
 import { parseAsyncQuestion } from '@/lib/asyncQuestions';
 import SessionSearch from './SessionSearch';
 import type { TranscriptView } from '@/lib/transcriptRows';
@@ -389,7 +394,7 @@ export default function SessionView({
     messages, currentAssistant, streamingInto, status, compacting: liveCompacting, held, waiting, pending, runtimeOutdated, runtimeVersions, permissionMode,
     liveActivity,
     model, fallbackModel, effort, ultracode, fastMode, fastModeVerdict, serviceTier, speedNextTurn, persistent, modelPendingApply, effortPendingApply,
-    effectiveModel, liveUsage, tokenUsage, responseSpeed,
+    effectiveModel, substitution, liveUsage, tokenUsage, responseSpeed,
     toolCalls, toolCallCount, edits, editsMissing, loadEditContents, bgTasks, bgOlderEnded,
     permQueue, questionQueue, exitPlanQueue,
     prefillInput, restoredInput, clearRestoredInput, error, isLoadingHistory, isSyncing, historyReady,
@@ -399,6 +404,7 @@ export default function SessionView({
     respondPermission, respondQuestion, respondExitPlan,
     clearPrefillInput, loadMoreHistory, trimHistory, setHistoryHold, clearError,
   } = stream;
+  const refreshEndpointUsage = useEndpointUsageFeed(sessionId, endpoint.active?.keyId, status === 'thinking');
 
   // ── Missing gate payload (S3 defense) ─────────────────────────────────────
   // The session summary (the cross-session store's row) lists a BLOCKING gate
@@ -431,7 +437,6 @@ export default function SessionView({
   // per-message logo, the diff rendering, and whether a config change shows the
   // deferred "apply now ↻" badge (Codex applies on the next turn → no badge).
   const sessionKind: AgentKind = asSessionProvider(selected.kind);
-  const substitute = substitutedModel(sessionKind, model, effectiveModel);
   const vpsId = selectedVps?.id ?? '';
   const {
     context: sessionContext,
@@ -819,6 +824,8 @@ export default function SessionView({
   }, [isSyncing]);
 
   const chatBodyRef = useRef<HTMLDivElement | null>(null);
+  const chatFlowRef = useRef<HTMLDivElement | null>(null);
+  useChatSelection(chatBodyRef);
   // The transcript's mounted window (chatWindow.ts): its navigation.
   const chatWindowRef = useRef<ChatWindowController | null>(null);
   const peerTurns = useMemo(() => peerRequestTurns(messages), [messages]);
@@ -1278,9 +1285,8 @@ export default function SessionView({
     // discards the paginated pages mid-read (CLAUDE.md §14 gotcha 24).
     setHistoryHold(!atBottom || isPeerJumping || isQuestionJumping);
     // Near-top detect → loadMore. The hook guards against concurrent calls
-    // and hasMore=false. The browser does scroll anchoring natively when
-    // we append to the end of the DOM (= visual top in column-reverse),
-    // so the position is preserved without manually fiddling with scrollTop.
+    // and hasMore=false. Older rows grow the list away from its bottom, the
+    // scroll origin: the position holds without fiddling with scrollTop.
     const max = el.scrollHeight - el.clientHeight;
     const distFromTop = max - Math.abs(el.scrollTop);
     // One screenful of lead time, so a wheel flick doesn't outrun the fetch.
@@ -1299,15 +1305,12 @@ export default function SessionView({
       loadMoreHistory();
     }
     setIsAtTop(max <= 0 || distFromTop < 4);
-    // Jump-to-message-start pill visibility. In column-reverse the FIRST
-    // [data-msg-role] element in DOM order is the newest user/assistant
-    // bubble (tool/thinking cards don't carry the attribute — irrelevant
-    // here). Show only when that bubble is an assistant one AND its top sits
-    // >4px above the visible top (start of the message out of view). Cheap:
-    // querySelector stops at the first match, which is near the DOM start.
+    // Jump-to-message-start pill visibility: only when the newest bubble
+    // (tool/thinking cards don't count) is an assistant one AND its top sits
+    // >4px above the visible top (start of the message out of view).
     // Only while the newest rows are mounted (the window, chatWindow.ts):
-    // further up, the first [data-msg-role] is not the newest bubble.
-    const newest = chatWindowRef.current?.atNewest() === false ? null : el.querySelector<HTMLElement>('[data-msg-role]');
+    // further up, the last mounted bubble is not the newest one.
+    const newest = chatWindowRef.current?.atNewest() === false ? null : newestBubble(chatFlowRef.current);
     let jumpable = false;
     if (newest && newest.dataset.msgRole === 'assistant') {
       const gap = el.getBoundingClientRect().top - newest.getBoundingClientRect().top;
@@ -1370,7 +1373,8 @@ export default function SessionView({
     // In a window around a hit, ↓ is "back to the present".
     if (detachedRef.current) { exitDetached(true); return; }
     const el = chatBodyRef.current;
-    if (el) el.scrollTo({ top: 0, behavior: 'smooth' });
+    // From far up, only the last screens slide by: the rest is not mounted.
+    if (el) slideChatTo(el, 0, Math.max(el.scrollTop, -3 * el.clientHeight));
   }, [detachedRef, exitDetached]);
 
   // ── Scroll-up, message by message ─────────────────────────────────────
@@ -1424,12 +1428,10 @@ export default function SessionView({
       // again to keep scrolling up.
       loadMoreHistory();
     } else {
-      // Visual top reached: align the last DOM child (= visually at the
-      // very top in column-reverse) with the top of the container.
+      // Visual top reached: align the list's first child with it.
       const oldest = shownRows[0]?.msg.id;
       if (win && oldest && !win.rowElement(oldest)) { win.scrollToKey(oldest); return; }
-      const last = el.lastElementChild as HTMLElement | null;
-      if (last) last.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      chatFlowRef.current?.firstElementChild?.scrollIntoView({ block: 'start', behavior: 'smooth' });
     }
   }, [hasMore, isLoadingMore, loadMoreHistory, roleByRowId, shownRows, detachedRef, loadDetached]);
   const onScrollUpUserClick = useCallback(() => scrollUpToRole('user'), [scrollUpToRole]);
@@ -1441,32 +1443,18 @@ export default function SessionView({
   const showScrollUpButton = !isAtTop || hasMore || isLoadingMore;
 
   // ── Jump to the start of the last (assistant) message ─────────────────
-  // Fast deterministic scroll (~240ms ease-out) instead of native
-  // scrollIntoView({behavior:'smooth'}): a long recap means a multi-thousand-px
-  // hop, and native smooth is slow/inconsistent across browsers for that.
-  // Absolute scrollTop math is sign-agnostic (Chrome AND Firefox use negative
-  // scrollTop in column-reverse; the delta is continuous either way), and
-  // appended older pages (visual top = DOM end) don't shift existing
-  // coordinates, so the animation stays stable even if loadMore fires.
+  // Older pages (the visual top) don't shift existing coordinates: the slide
+  // stays stable even if loadMore fires.
   const onJumpToMsgStart = useCallback(() => {
     const el = chatBodyRef.current;
     if (!el) return;
-    const bubble = el.querySelector<HTMLElement>('[data-msg-role="assistant"]');
+    const bubble = newestBubble(chatFlowRef.current, 'assistant');
     if (!bubble) return;
-    const start = el.scrollTop;
     // Land with the bubble's top 8px below the container top (breathing room;
     // also puts the post-jump gap at -8 < 4 → the pill auto-hides).
     const delta = bubble.getBoundingClientRect().top - el.getBoundingClientRect().top - 8;
     if (Math.abs(delta) < 2) return;
-    const t0 = performance.now();
-    const DURATION = 240;
-    const step = (now: number) => {
-      const p = Math.min(1, (now - t0) / DURATION);
-      const ease = 1 - Math.pow(1 - p, 3); // ease-out cubic
-      el.scrollTop = start + delta * ease;
-      if (p < 1) requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
+    slideChatTo(el, el.scrollTop + delta);
   }, []);
 
   // Count new VISIBLE messages when the user is NOT at the bottom, for the ↓ N
@@ -1569,8 +1557,8 @@ export default function SessionView({
               </span>
             )}
             {/* The phone's account usage (CSS-gated ≤820px, where the runtime
-                panel drops its usage cell). A custom endpoint bills per token
-                instead, and the runtime panel already shows those. */}
+                panel drops its usage cell). A custom endpoint keeps that cell:
+                its own limits, or its tokens. */}
             {!endpoint.active && <LiveUsageRings vpsId={vpsId} profile={usageProfile} vpsName={selectedVps?.name}
               onRefresh={onUsageRefresh} kind={sessionKind} accountLabel={usageAccountLabel} switchTarget={accountSwitch} />}
           </div>
@@ -1583,11 +1571,11 @@ export default function SessionView({
               effort={effort} showEffort={hasEffortAxis(sessionKind) && !endpoint.active}
               context={endpoint.active && !endpoint.active.checks?.[sessionKind as 'claude' | 'codex']?.contextWindow ? null : sessionContext}
               showContext={supportsSessionCapability(sessionKind, 'contextUsage')}
-              cache={promptCache} vpsId={vpsId} accountProfile={usageProfile} showUsage={!endpoint.active}
+              cache={promptCache} vpsId={vpsId} accountProfile={usageProfile} onEndpoint={!!endpoint.active} endpointKeyId={endpoint.active?.keyId}
               open={summaryOpen} onToggle={() => setSummaryOpen((v) => !v)} />
           )}
           <SessionRuntimePanel
-            tokenUsage={tokenUsage} vpsName={selectedVps?.name} onUsageRefresh={onUsageRefresh}
+            tokenUsage={tokenUsage} vpsName={selectedVps?.name} onUsageRefresh={onUsageRefresh} onEndpointUsageRefresh={refreshEndpointUsage}
             usageAccountLabel={usageAccountLabel} accountSwitch={accountSwitch}
             kind={sessionKind} accountProfile={usageProfile} profileNumber={profileNumber} vpsId={vpsId} sessionId={sessionId} endpoint={endpoint} onEndpointChanged={refreshEndpoint}
             model={model} fallbackModel={fallbackModel} effort={effort}
@@ -1596,7 +1584,7 @@ export default function SessionView({
             serviceTier={serviceTier} speedNextTurn={speedNextTurn} onSetServiceTier={sessionKind === 'codex' ? setServiceTier : undefined}
             persistent={persistent} onSetPersistent={sessionKind === 'codex' ? setPersistent : undefined}
             modelPendingApply={modelPendingApply} effortPendingApply={effortPendingApply}
-            effectiveModel={effectiveModel}
+            effectiveModel={effectiveModel} substitution={substitution}
             onSetModel={setModel} onSetEffort={setEffort}
             onApplyNow={doRestart}
             openRequest={runtimeOpen}
@@ -1723,7 +1711,9 @@ export default function SessionView({
             <SessionSearch sessionId={sessionId} view={transcriptView ?? 'full'} focusSignal={searchFocus}
               onJump={jumpToHit} onClose={closeSearch} />
           )}
-          <div className="app-chat" ref={chatBodyRef} onScroll={onChatScroll}>
+          {/* The scroller counts from the bottom, its one child is in READING
+              order: a text selection follows the DOM (§14.92). */}
+          <div className="app-chat" ref={chatBodyRef} onScroll={onChatScroll}><div className="app-chat-flow" ref={chatFlowRef}>
             {isLoadingHistory && messages.length === 0 ? (
               // Placeholder during the 1st refetch — differentiates "empty
               // session" from "history not yet loaded". Disappears as soon
@@ -1735,11 +1725,12 @@ export default function SessionView({
             ) : detached && detachedRenderable ? (
               // A window around a search hit (read-only), paged both ways.
               <>
-                {detachedPaging === 'newer' && (
+                {(detached.hasMore || detachedPaging === 'older') && (
                   <div className="app-loadmore-indicator" role="status"><span className="app-history-loading-spinner" aria-hidden /></div>
                 )}
+                {!detached.hasMore && <div className="app-history-start">— start of history —</div>}
                 <MessageHistory key={`around-${detached.nonce}`}
-                  scrollerRef={chatBodyRef} windowRef={chatWindowRef} followNewest={false} onResize={onChatResize}
+                  scrollerRef={chatBodyRef} listRef={chatFlowRef} windowRef={chatWindowRef} followNewest={false} onResize={onChatResize}
                   siblings={siblings} onOpenPeerSession={onOpenSession}
                   onPeerRequestHover={hoverRequest} onPeerRequestJump={jumpToRequest}
                   foldByDefault={foldByDefault}
@@ -1747,7 +1738,6 @@ export default function SessionView({
                   renderable={detachedRenderable}
                   liveRow={null}
                   kind={sessionKind}
-                  substitute={substitute} selectedModel={model}
                   vpsId={selected.vpsId}
                   cwd={selected.cwd}
                   authMsgId={null} continuableMsgId={null} schedulableMsgId={null} limitMsgId={null}
@@ -1759,31 +1749,27 @@ export default function SessionView({
                   finishMsgId={null} finishCue={null}
                   turnInFlight={false}
                 />
-                {(detached.hasMore || detachedPaging === 'older') && (
+                {detachedPaging === 'newer' && (
                   <div className="app-loadmore-indicator" role="status"><span className="app-history-loading-spinner" aria-hidden /></div>
                 )}
-                {!detached.hasMore && <div className="app-history-start">— start of history —</div>}
               </>
             ) : (
               <>
-                {/* First DOM child = visual BOTTOM (column-reverse): the cue
-                    sits exactly where the missing messages will land, so a
-                    cached transcript never reads as a finished one. */}
-                {showSyncing && (
-                  <div className="app-sync-indicator" role="status" aria-live="polite"
-                    title="What you see may be out of date — fetching the latest from the server">
-                    <span className="app-history-loading-spinner" aria-hidden />
-                    <span>checking for new messages…</span>
+                {/* "Loading older" / "start of history": the top of the chat. */}
+                {(hasMore || isLoadingMore) && (
+                  <div className="app-loadmore-indicator" role="status" aria-live="polite">
+                    {isLoadingMore ? (
+                      <><span className="app-history-loading-spinner" aria-hidden /> loading history…</>
+                    ) : (
+                      <button type="button" onClick={() => loadMoreHistory()}>↑ load older</button>
+                    )}
                   </div>
                 )}
-                {shownRecap && <RecapNote recap={shownRecap} />}
-                {liveMessage?.id === '__streaming' && (
-                  <Message m={{ ...liveMessage, model: effectiveModel }} streaming kind={sessionKind}
-                    substitutedFor={substitute ? model : null}
-                    onPeerRequestHover={hoverRequest} onPeerRequestJump={jumpToRequest} />
+                {!hasMore && !isLoadingMore && messages.length > 0 && (
+                  <div className="app-history-start">— start of history —</div>
                 )}
                 <MessageHistory key="live"
-                  scrollerRef={chatBodyRef} windowRef={chatWindowRef} onResize={onChatResize}
+                  scrollerRef={chatBodyRef} listRef={chatFlowRef} windowRef={chatWindowRef} onResize={onChatResize}
                   siblings={siblings} onOpenPeerSession={onOpenSession}
                   onPeerRequestHover={hoverRequest} onPeerRequestJump={jumpToRequest}
                   foldByDefault={foldByDefault}
@@ -1791,7 +1777,6 @@ export default function SessionView({
                   renderable={visibleRenderable}
                   liveRow={liveMessage?.id === '__streaming' ? null : liveMessage}
                   kind={sessionKind}
-                  substitute={substitute} selectedModel={model}
                   vpsId={selected.vpsId}
                   cwd={selected.cwd}
                   onReauth={endpoint.active ? undefined : onReauth}
@@ -1811,24 +1796,24 @@ export default function SessionView({
                   turnInFlight={status === 'thinking' || status === 'starting'
                     || status === 'reconnecting' || !!currentAssistant}
                 />
-                {/* "Loading older" / "start of history" indicator.
-                    In column-reverse, the last DOM child renders visually at
-                    the TOP of the chat — exactly where the user wants it. */}
-                {(hasMore || isLoadingMore) && (
-                  <div className="app-loadmore-indicator" role="status" aria-live="polite">
-                    {isLoadingMore ? (
-                      <><span className="app-history-loading-spinner" aria-hidden /> loading history…</>
-                    ) : (
-                      <button type="button" onClick={() => loadMoreHistory()}>↑ load older</button>
-                    )}
-                  </div>
+                {liveMessage?.id === '__streaming' && (
+                  <Message m={{ ...liveMessage, model: effectiveModel, substitutedFor: substitution?.got ? substitution.asked : null }} streaming kind={sessionKind}
+                    onPeerRequestHover={hoverRequest} onPeerRequestJump={jumpToRequest} />
                 )}
-                {!hasMore && !isLoadingMore && messages.length > 0 && (
-                  <div className="app-history-start">— start of history —</div>
+                {shownRecap && <RecapNote recap={shownRecap} />}
+                {/* Last = visual bottom: the cue sits exactly where the missing
+                    messages will land, so a cached transcript never reads as
+                    a finished one. */}
+                {showSyncing && (
+                  <div className="app-sync-indicator" role="status" aria-live="polite"
+                    title="What you see may be out of date — fetching the latest from the server">
+                    <span className="app-history-loading-spinner" aria-hidden />
+                    <span>checking for new messages…</span>
+                  </div>
                 )}
               </>
             )}
-          </div>
+          </div></div>
           {/* Top-center pill: jump to the START of the last assistant message
               (the long end-of-turn recap). Only when the turn is over (not
               thinking/starting) and the message start is scrolled out of view. */}
@@ -2132,7 +2117,7 @@ const MessageHistory = memo(function MessageHistory({
   renderable, kind, vpsId, cwd, onReauth, authMsgId, continuableMsgId, schedulableMsgId, onContinue, onScheduleResume, onCancelScheduledResume, turnInFlight,
   limitMsgId, currentAccount, onContinueWithAccount, finishMsgId, finishCue,
   siblings, onOpenPeerSession, onPeerRequestHover, onPeerRequestJump, foldByDefault, onForkFrom,
-  liveRow, substitute, selectedModel, scrollerRef, windowRef, followNewest = true, onResize,
+  liveRow, scrollerRef, listRef, windowRef, followNewest = true, onResize,
 }: {
   /** False for a window around a search hit: pages loaded toward the live
    *  end never move what is read (chatWindow.ts). */
@@ -2140,19 +2125,16 @@ const MessageHistory = memo(function MessageHistory({
   /** The chat or a row changed size without a scroll (chatWindow.ts). */
   onResize?: () => void;
   renderable: { msg: Msg; attached?: Msg }[];
-  /** The chat column (the window's scroller) and the window's controller
-   *  (chatWindow.ts): only the rows near the viewport are mounted. */
+  /** The chat (the window's scroller), the column its rows are children of
+   *  and the window's controller (chatWindow.ts): only the rows near the
+   *  viewport are mounted. */
   scrollerRef: RefObject<HTMLDivElement | null>;
+  listRef: RefObject<HTMLDivElement | null>;
   windowRef: { current: ChatWindowController | null };
   // A persisted row the live text is extending (`assistant_reopened`): drawn
   // in its place with the buffer appended, as a streaming bubble.
   liveRow?: Msg | null;
   kind: AgentKind;
-  // `substitutedModel`: bubbles answered by it get a red chip naming the
-  // selected model. Strings, and only the matching bubbles see the value
-  // (memo, §14.38).
-  substitute: string | null;
-  selectedModel: string | null;
   profileNumber?: number;
   vpsId: string;
   cwd: string | null;
@@ -2185,11 +2167,11 @@ const MessageHistory = memo(function MessageHistory({
   /** A persisted user row's fork button (stable). */
   onForkFrom?: (m: Msg) => void;
 }) {
-  // Newest first: the column is reversed (DOM start = visual bottom).
+  // Newest first: the window counts from the bottom (chatWindow.ts).
   const order = useMemo(() => [...renderable].reverse(), [renderable]);
   const keys = useMemo(() => order.map((e) => e.msg.id), [order]);
   const estimate = useCallback((i: number) => estimateRowHeight(order[i]!.msg), [order]);
-  const { start, end, bottomSpace, topSpace } = useChatWindow({ keys, estimate, scrollerRef, controllerRef: windowRef, followNewest, onResize });
+  const { start, end, bottomSpace, topSpace } = useChatWindow({ keys, estimate, scrollerRef, listRef, controllerRef: windowRef, followNewest, onResize });
   const rows = order.slice(start, end).map(({ msg, attached }) => {
     // One wrapper per row: the window measures it (`.vrow:empty` = a row
     // that draws nothing, no height and no gap).
@@ -2202,7 +2184,6 @@ const MessageHistory = memo(function MessageHistory({
     return <div key={rk} className="vrow" data-vkey={msg.id}><Message
       m={m} streaming={!!live}
       attachedResult={attached} kind={kind}
-      substitutedFor={substitute && m.model === substitute ? selectedModel : null}
       vpsId={vpsId} cwd={cwd}
       onReauth={msg.id === authMsgId ? onReauth : undefined}
       onContinue={msg.id === continuableMsgId || msg.id === authMsgId ? onContinue : undefined}
@@ -2217,12 +2198,12 @@ const MessageHistory = memo(function MessageHistory({
       finishCue={msg.id === finishMsgId ? finishCue : null}
       onForkFrom={msg.role === 'user' && /^m\d+$/.test(msg.id) ? onForkFrom : undefined}
     /></div>;
-  });
+  }).reverse();
   return (
     <>
-      {bottomSpace > 0 && <div className="vspace" style={{ height: bottomSpace }} aria-hidden="true" />}
-      {rows}
       {topSpace > 0 && <div className="vspace" style={{ height: topSpace }} aria-hidden="true" />}
+      {rows}
+      {bottomSpace > 0 && <div className="vspace" style={{ height: bottomSpace }} aria-hidden="true" />}
     </>
   );
 });
@@ -2233,7 +2214,7 @@ const MessageHistory = memo(function MessageHistory({
 function estimateRowHeight(m: Msg): number {
   switch (m.role) {
     case 'event': case 'edit_snapshot': return 0;
-    case 'user': case 'external': case 'assistant': case 'side': case 'error':
+    case 'user': case 'external': case 'assistant': case 'side':
       return Math.min(1600, 48 + Math.ceil(m.content.length / 90) * 21);
     default: return 46;
   }
@@ -2681,6 +2662,30 @@ const ChatInputBar = memo(function ChatInputBar({
     });
   }, [mention, setInput]);
 
+  // Dictation (§14.146): each guess replaces the previous one in the text, the
+  // caret set in the same go (as in insertWhileTyping).
+  const dictation = useDictation({
+    read: () => ({ text: inputRef.current, caret: Math.min(caretRef.current ?? inputRef.current.length, inputRef.current.length) }),
+    write: (text, caret) => {
+      disarmSend(sessionId);
+      inputRef.current = text;
+      caretRef.current = caret;
+      setSlash(null);
+      setMention(null);
+      flushSync(() => setInput(text));
+      const ta = taRef.current;
+      if (!ta) return;
+      if (document.activeElement === ta) ta.setSelectionRange(caret, caret);
+      if (caret === text.length) ta.scrollTop = ta.scrollHeight;
+    },
+  });
+  const cancelDictation = dictation.cancel;
+  const toggleDictation = () => {
+    // Touch: focusing would open the keyboard over the conversation.
+    if (dictation.phase === 'off' && !window.matchMedia?.('(pointer: coarse)').matches) taRef.current?.focus();
+    dictation.toggle();
+  };
+
   // Drain "insert this path" (Files tab) and "quote this" (chat selection).
   useEffect(() => {
     if (!insertRequest) return;
@@ -2867,6 +2872,7 @@ const ChatInputBar = memo(function ChatInputBar({
   const send = useCallback((now = false) => {
     const content = input.trim();
     if (uploadFailed || (!content && !travelling)) return;
+    cancelDictation();
     if (!travelling) { void dispatch(now, permissionId !== null); return; }
     setSlash(null);
     setMention(null);
@@ -2879,7 +2885,7 @@ const ChatInputBar = memo(function ChatInputBar({
         return { text, codexInputs: skills.length ? [{ type: 'text', text }, ...skills] : undefined };
       },
     });
-  }, [sessionId, input, travelling, uploadFailed, dispatch, permissionId, slashItems]);
+  }, [sessionId, input, travelling, uploadFailed, dispatch, permissionId, slashItems, cancelDictation]);
   const dispatchRef = useLatest(dispatch);
   useEffect(() => registerComposer(sessionId, (d) => { void dispatchRef.current(d.now, d.declines); }),
     [sessionId, dispatchRef]);
@@ -2887,13 +2893,14 @@ const ChatInputBar = memo(function ChatInputBar({
   const aside = useCallback(async () => {
     const question = input.trim();
     if (!question || !onAside || travelling) return;
+    cancelDictation();
     setInput('');
     inputRef.current = '';
     caretRef.current = 0;
     settleSentUploads(sessionId);
     try { await onAside(question); }
     catch { setInput(question); inputRef.current = question; }
-  }, [sessionId, input, travelling, onAside, setInput]);
+  }, [sessionId, input, travelling, onAside, setInput, cancelDictation]);
 
   return (
     <footer
@@ -3018,6 +3025,7 @@ const ChatInputBar = memo(function ChatInputBar({
           : ghost ?? undefined}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
+          if (dictation.phase !== 'off' && e.key === 'Escape') { e.preventDefault(); toggleDictation(); return; }
           if (armed && e.key === 'Escape') { e.preventDefault(); disarmSend(sessionId); return; }
           // The grey suggestion: Tab writes it out, Escape drops it.
           if (ghost && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -3108,6 +3116,7 @@ const ChatInputBar = memo(function ChatInputBar({
         >
           <IconPaperclip /><span className="attach-label">attach</span>
         </button>
+        <DictationButton dictation={dictation} onToggle={toggleDictation} />
         {onAside && (
           <button type="button" className="aside" onClick={() => void aside()} disabled={!input.trim() || travelling}
             aria-label="ask aside"
@@ -3318,17 +3327,6 @@ function fmtTokens(n: number): string {
   return (n / 1000).toFixed(n < 10000 ? 1 : 0) + 'k';
 }
 
-// The model the provider answered with INSTEAD of the selected one, or null.
-// ONE rule for the runtime cell and every bubble's model chip, so both turn
-// red together. Only the backend with a fallback model can substitute (a
-// provider whose configured id is a ROUTER legitimately answers with another
-// model, §14.102); "same model" is strict mode's rule (`sameModel`: an alias
-// resolves to `claude-<alias>-…`), so the warning and §14.118 never disagree.
-function substitutedModel(kind: AgentKind, model: string | null, effectiveModel: string | null): string | null {
-  return supportsSessionCapability(kind, 'fallbackModel')
-    && !!model && !!effectiveModel && !sameModel(model, effectiveModel) ? effectiveModel : null;
-}
-
 /** The phone header's gauges, reading the usage store themselves: a reading
  *  re-renders these rings only (app/usageStore.ts). */
 function LiveUsageRings({ vpsId, profile, kind, ...rest }: {
@@ -3338,15 +3336,27 @@ function LiveUsageRings({ vpsId, profile, kind, ...rest }: {
   return <UsageRings usage={usage} kind={kind} {...rest} />;
 }
 
+/** A custom endpoint's cell: its limits when it publishes them (OpenCode Go),
+ *  the session's tokens in their popover; otherwise the tokens alone. */
+function EndpointUsageCell({ endpoint, kind, tokens, onRefresh }: {
+  endpoint: CustomEndpoint; kind: AgentKind; tokens: SessionTokenUsage | null; onRefresh: () => void;
+}) {
+  const usage = useEndpointUsage(endpoint.keyId);
+  if (!usage?.ok) return <SessionTokenMeter usage={tokens} usageUrl={endpoint.usageUrl} />;
+  return <UsageMeter usage={usage} runtime onRefresh={onRefresh} kind={kind} accountLabel={openCodeAccountLabel(endpoint.name)}>
+    <SessionTokenTile usage={tokens} usageUrl={endpoint.usageUrl} />
+  </UsageMeter>;
+}
+
 /** Codex's Persistent reasoning, in its tooltip. */
 const CODEX_PERSISTENT_HINT = 'Keeps working until the task is done, with a clock and a time budget';
 
 /** Direct choices use the same provider catalogs as the creation/settings forms. */
 function SessionRuntimePanel({
-  tokenUsage, vpsName, onUsageRefresh, usageAccountLabel, kind, accountProfile = "default", profileNumber, vpsId, model, fallbackModel, effort,
+  tokenUsage, vpsName, onUsageRefresh, onEndpointUsageRefresh, usageAccountLabel, kind, accountProfile = "default", profileNumber, vpsId, model, fallbackModel, effort,
   ultracode = false, onSetUltracode, fastMode = false, fastModeVerdict = null, onSetFastMode,
   serviceTier = null, speedNextTurn = false, onSetServiceTier, persistent = false, onSetPersistent,
-  modelPendingApply, effortPendingApply, effectiveModel,
+  modelPendingApply, effortPendingApply, effectiveModel, substitution,
   onSetModel, onSetEffort, onApplyNow, sessionId, endpoint, onEndpointChanged, context, accountSwitch,
   openRequest,
 }: {
@@ -3380,6 +3390,7 @@ function SessionRuntimePanel({
    *  renders NOTHING then, so the panel keeps its three-cell height. */
   context?: React.ReactNode;
   tokenUsage: SessionTokenUsage | null;
+  onEndpointUsageRefresh: () => void;
   vpsName?: string | null;
   onUsageRefresh?: () => void;
   usageAccountLabel: string | null;
@@ -3391,6 +3402,7 @@ function SessionRuntimePanel({
   modelPendingApply: boolean;
   effortPendingApply: boolean;
   effectiveModel: string | null;
+  substitution: ModelSubstitution | null;
   onSetModel: (m: string | null, fallback?: string | null) => Promise<void>;
   onSetEffort: (e: string | null) => Promise<void>;
   onApplyNow?: () => Promise<void> | void;
@@ -3480,9 +3492,8 @@ function SessionRuntimePanel({
   // around it is empty. An endpoint always asks, because it adds its own name
   // under an id that is usually a vendor-prefixed one.
   const wantsRoom = !!endpoint.active || modelLabel.length > 16;
-  // The amber "your model was replaced" warning belongs to the ONE backend
-  // that has a fallback model (`substitutedModel`).
-  const mismatch = !!substitutedModel(kind, model, effectiveModel);
+  // Another model answers instead of the chosen one (§14.143): the hub's word.
+  const mismatch = !!substitution?.got && !substitution.pending;
   // No provider test: both flags come from the provider's own
   // `applied_at_next_start`, which is authoritative and already false for a
   // backend that applies per turn.
@@ -3532,7 +3543,7 @@ function SessionRuntimePanel({
         {/* Only a backend with a real effort AXIS gets the control — a provider
             with none would otherwise show furniture claiming a setting exists.
             `hasEffortAxis`, never `efforts.length`: an empty list also describes
-            a ladder declared PER MODEL (Cursor's, §14.103), which the control
+            a ladder declared PER MODEL (Grok's, §14.103), which the control
             fills from the selection beside it. */}
         {hasEffortAxis(kind) && (!endpoint.active || customEfforts.length > 0) && (
           <button ref={effortButton} type="button" className={`runtime-cell runtime-effort${anyPending ? ' has-pending' : ''}`}
@@ -3632,7 +3643,7 @@ function SessionRuntimePanel({
           }}>↻ Apply pending changes</button>}
         </div>}
       </div>
-      {endpoint.active ? <SessionTokenMeter usage={tokenUsage} usageUrl={endpoint.active.usageUrl} /> : <UsageMeter usage={usage} vpsName={vpsName} runtime onRefresh={onUsageRefresh} kind={kind} accountLabel={usageAccountLabel} switchTarget={accountSwitch} />}
+      {endpoint.active ? <EndpointUsageCell endpoint={endpoint.active} kind={kind} tokens={tokenUsage} onRefresh={onEndpointUsageRefresh} /> : <UsageMeter usage={usage} vpsName={vpsName} runtime onRefresh={onUsageRefresh} kind={kind} accountLabel={usageAccountLabel} switchTarget={accountSwitch} />}
       {context}
       {endpointOpen && supportsCustomEndpoint(kind) && <CustomEndpointModal sessionId={sessionId} engine={kind} vpsId={vpsId} initial={endpoint.active} onClose={() => setEndpointOpen(false)} onApplied={onEndpointChanged} />}
     </div>

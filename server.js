@@ -88,11 +88,7 @@ const STMT_KEYPATH = db.prepare("SELECT value FROM app_settings WHERE key = 'ssh
 // (session switch, F5, reconnect) is nothing → blank terminal. See
 // CLAUDE.md §14 gotcha 37.
 
-function parseCookie(header, name) {
-  if (!header) return null;
-  const m = ('; ' + header).match(new RegExp('; ' + name + '=([^;]+)'));
-  return m ? decodeURIComponent(m[1]) : null;
-}
+const { readCookie } = require('./lib/server/cookieHeader.js');
 
 // The cookie carries the RAW token; sessions.id stores its HMAC (see
 // lib/server/sessionHash.js — shared with lib/server/auth.ts).
@@ -349,7 +345,14 @@ httpListener().then(({ hub, listener }) => {
   // 1 MiB is generous (a huge clipboard paste) and bounds a hostile frame.
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
+  // Whatever an unauthenticated handshake makes throw costs that socket, never the hub.
   server.on('upgrade', (req, socket, head) => {
+    try { onUpgrade(req, socket, head); } catch (e) {
+      console.warn('[charon] refused a malformed WebSocket handshake:', e && e.message);
+      socket.destroy();
+    }
+  });
+  const onUpgrade = (req, socket, head) => {
     const { pathname } = parse(req.url || '');
     const m = pathname && pathname.match(/^\/api\/shells\/([a-f0-9]+)\/ws$/);
     if (!m) { socket.destroy(); return; }
@@ -358,14 +361,14 @@ httpListener().then(({ hub, listener }) => {
       socket.destroy();
       return;
     }
-    const sid = parseCookie(req.headers.cookie || '', 'charon_session');
+    const sid = readCookie(req.headers.cookie, 'charon_session');
     if (!sessionValid(sid)) {
       socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => handleShellWs(ws, m[1]));
-  });
+  };
 
   server.listen(port, hostname, () => {
     console.log(`[charon] ready on http://${hostname}:${port}  (ws: /api/shells/<id>/ws)`);

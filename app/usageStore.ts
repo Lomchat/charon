@@ -44,6 +44,7 @@ export function usageKeyOf(vpsId: string | null | undefined, usage: AccountUsage
   const provider = asSessionProvider(usage.provider);
   const profile = usage.accountProfile ?? DEFAULT_ACCOUNT_PROFILE;
   if (usage.scope === 'account') return accountScopedUsageKey(provider, profile);
+  if (usage.scope === 'endpoint') return null; // a key's: `putEndpointUsage`
   return vpsId ? profileUsageKey(vpsId, provider, profile) : null;
 }
 
@@ -63,6 +64,24 @@ export function putUsage(vpsId: string | null | undefined, usage: AccountUsage):
   const key = usageKeyOf(vpsId, usage);
   if (!key) return;
   const current = snapshot[key];
+  const next = newestAccountUsage(current, usage);
+  if (next === current || (current && sameUsage(current, next))) return;
+  publish({ ...snapshot, [key]: next });
+}
+
+const endpointUsageKey = (keyId: string): string => `endpoint:${keyId}`;
+
+/** An OpenCode Go key's limits, shared by its account button and every session
+ *  on it (app/endpointUsage.ts); null = none. */
+export function putEndpointUsage(keyId: string, usage: AccountUsage | null): void {
+  const key = endpointUsageKey(keyId);
+  const current = snapshot[key];
+  if (!usage) {
+    if (!current) return;
+    const { [key]: _gone, ...rest } = snapshot;
+    publish(rest);
+    return;
+  }
   const next = newestAccountUsage(current, usage);
   if (next === current || (current && sameUsage(current, next))) return;
   publish({ ...snapshot, [key]: next });
@@ -106,6 +125,18 @@ export function useUsage(
   return useSyncExternalStore(
     subscribeUsage,
     () => (vpsId ? readUsage(snapshot, vpsId, provider, profile) : null),
+    () => null,
+  );
+}
+
+export function readEndpointUsage(map: UsageMap, keyId: string): AccountUsage | null {
+  return map[endpointUsageKey(keyId)] ?? null;
+}
+
+export function useEndpointUsage(keyId: string | null | undefined): AccountUsage | null {
+  return useSyncExternalStore(
+    subscribeUsage,
+    () => (keyId ? readEndpointUsage(snapshot, keyId) : null),
     () => null,
   );
 }

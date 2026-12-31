@@ -12,7 +12,7 @@ import { historyAgentParams, rewriteNativeHistory } from './nativeHistoryRewrite
  * input opened produced anything, it takes that input back: the row leaves
  * every view, its text goes back to the composer of the tab that pressed it,
  * and the provider's own history drops it — Claude and Codex through the
- * history editor (a sleep → rewrite → resume, sends held meanwhile); Cursor
+ * history editor (a sleep → rewrite → resume, sends held meanwhile); Grok
  * and Antigravity cannot, they keep it.
  */
 

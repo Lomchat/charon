@@ -269,7 +269,7 @@ function buildAxes(latestByKey: Record<string, string | null>, builtVersion: str
     // Two gates, both required. The per-provider auto-update switch says
     // "keep this fresh"; the backend switch says "this hub offers it at all".
     // A backend turned OFF is not installed by the update flow either
-    // (bootstrap § install_cursor), so enrolling a VPS for its axis would
+    // (bootstrap § install_grok), so enrolling a VPS for its axis would
     // sleep and resume every session to change nothing, every tick.
     const auto = isBackendEnabled(p)
       && getSettingBool(PROVIDERS[p].settings.autoUpdateKey as SettingKey);

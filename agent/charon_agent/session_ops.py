@@ -242,6 +242,7 @@ OPS = frozenset({
     "set_session_handle",
     "set_session_name",
     "set_goal",
+    "set_switch_on_flag",
     "side_question",
     "prompt_suggestion",
     "sleep_session",
@@ -272,7 +273,7 @@ _SESSION_INSIGHT_ATTR = {
     "session_identity": "identity",
     # Missing from this map, `session_resources` reached `s_.resources()`
     # on a class that has none and surfaced the raw AttributeError
-    # (-32603 "'CursorSession' object has no attribute 'resources'") in
+    # (-32603 "'GrokSession' object has no attribute 'resources'") in
     # the panel.
     "session_resources": "resources",
 }
@@ -353,7 +354,12 @@ async def run(method: str, params: dict[str, Any], session: Any, host: Any) -> A
     """Answer one session RPC against the live object `session`."""
     if method == "interrupt":
         s = session
-        await s.interrupt()
+        # `subagents` (agent >= 0.191.0): the user's Stop reaches a Codex
+        # thread's sub-agents too, which outlive its turn (§14.91).
+        if params.get("subagents") is True and getattr(s, "kind", "claude") == "codex":
+            await s.interrupt(subagents=True)
+        else:
+            await s.interrupt()
         return {"ok": True}
 
     # NB: top-level branch on purpose - a dispatch nested under another
@@ -365,7 +371,7 @@ async def run(method: str, params: dict[str, Any], session: Any, host: Any) -> A
         if not isinstance(task_id, str) or not task_id:
             raise RpcError(ERR_INVALID_PARAMS, "task_id must be a non-empty string")
         fn = getattr(s, "stop_bg_task", None)
-        if fn is None:  # Codex session: no per-task stop in that SDK
+        if fn is None:  # a provider with no per-task stop
             raise RpcError(ERR_INVALID_PARAMS,
                            "stop_bg_task is not supported for this session kind")
         await fn(task_id)
@@ -857,6 +863,15 @@ async def run(method: str, params: dict[str, Any], session: Any, host: Any) -> A
             return {"ok": False, "reason": "unavailable"}
         return await fn(objective.strip() if objective else None, budget)
 
+    if method == "set_switch_on_flag":
+        on = params.get("on")
+        if not isinstance(on, bool):
+            raise RpcError(ERR_INVALID_PARAMS, "on must be a boolean")
+        fn = getattr(session, "set_switch_on_flag", None)
+        if not callable(fn):
+            return {"ok": False, "reason": "unavailable"}
+        return await fn(on)
+
     if method == "set_effort":
         s = session
         effort = params.get("effort")
@@ -904,9 +919,7 @@ async def run(method: str, params: dict[str, Any], session: Any, host: Any) -> A
         message = params.get("message")
         message = message[:2000] if isinstance(message, str) and message.strip() else None
         try:
-            if message is not None and getattr(s, "kind", "claude") == "cursor":
-                resolved = s.respond_permission(perm_id, bool(params.get("allow")), always, message=message)
-            elif message is not None and getattr(s, "kind", "claude") == "claude":
+            if message is not None and getattr(s, "kind", "claude") == "claude":
                 resolved = s.respond_permission(
                     perm_id, bool(params.get("allow")), always, suggestion=suggestion, message=message)
             elif suggestion is not None:
@@ -997,6 +1010,7 @@ async def run(method: str, params: dict[str, Any], session: Any, host: Any) -> A
         s._main_task = None
         s._connection_changing = False
         if "model" in params:
+            s._effective_model = None  # as `set_model`: judged against this pick
             s._emit("model_changed", model=s.model, fallback_model=s.fallback_model, applied_at_next_start=False)
         if "effort" in params:
             s._emit("effort_changed", effort=s.effort, applied_at_next_start=False)

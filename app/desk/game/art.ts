@@ -62,7 +62,7 @@ export const LAND = {
 
 /* ─────────────────────────────────────────────── robots ─────────────────── */
 
-export type RobotKind = 'claude' | 'codex' | 'cursor';
+export type RobotKind = 'claude' | 'codex' | 'grok';
 
 type Rect = [number, number, number, number];
 
@@ -106,7 +106,7 @@ const HEADS: Record<RobotKind, string[]> = {
     '..oBBBBBBBBDDo..',
     '...oooooooooo...',
   ],
-  cursor: [
+  grok: [
     '................',
     '................',
     '.....oooooo.....',
@@ -171,13 +171,13 @@ const ROBOT_PAL: Record<RobotKind, Pal> = {
   // Paper white, graphite joints.
   codex: { o: '#14171d', h: '#ffffff', H: '#eef0f4', B: '#d5d9e2', D: '#9aa1b1', V: '#1b1f29' },
   // Slate with a cold edge.
-  cursor: { o: '#0d1016', h: '#9fb1cc', H: '#7486a3', B: '#586882', D: '#3b4960', V: '#0f141d' },
+  grok: { o: '#0d1016', h: '#9fb1cc', H: '#7486a3', B: '#586882', D: '#3b4960', V: '#0f141d' },
 };
 
 const ROBOT_META: Record<RobotKind, Pick<RobotArt, 'eyes' | 'lamp' | 'scanner' | 'chest'>> = {
   claude: { eyes: [[6, 5, 1, 2], [9, 5, 1, 2]], lamp: [7, 0, 2, 2], scanner: false, chest: [7, 2, 2, 2] },
   codex: { eyes: [[5, 5, 2, 2], [9, 5, 2, 2]], lamp: [7, 2, 2, 1], scanner: false, chest: [7, 2, 2, 2] },
-  cursor: { eyes: [[6, 5, 4, 2]], lamp: [7, 3, 2, 1], scanner: true, chest: [7, 2, 2, 2] },
+  grok: { eyes: [[6, 5, 4, 2]], lamp: [7, 3, 2, 1], scanner: true, chest: [7, 2, 2, 2] },
 };
 
 function buildRobot(kind: RobotKind): RobotArt {
@@ -678,7 +678,7 @@ let cached: Art | null = null;
 export function art(): Art {
   if (cached) return cached;
   cached = {
-    robots: { claude: buildRobot('claude'), codex: buildRobot('codex'), cursor: buildRobot('cursor') },
+    robots: { claude: buildRobot('claude'), codex: buildRobot('codex'), grok: buildRobot('grok') },
     desk: bake(DESK_ROWS, DESK_PAL),
     lantern: bake(LANTERN_ROWS, LANTERN_PAL),
     crate: bake(CRATE_ROWS, CRATE_PAL),

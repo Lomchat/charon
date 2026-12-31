@@ -5,7 +5,7 @@
 ## Decision
 
 Charon runs one long-lived Python daemon on every managed VPS. It owns all
-provider sessions (Claude, Codex, Cursor), persistent terminal holders and
+provider sessions (Claude, Codex, Antigravity, Grok Build), persistent terminal holders and
 bounded workspace services (files, search, Git, LSP) for that VPS. The hub
 reaches it through one multiplexed SSH connection speaking line-delimited
 JSON-RPC; the daemon listens only on a local chmod-600 Unix socket and opens no
@@ -109,7 +109,7 @@ fleets degrade explicitly.
 
 Three stores, three jobs:
 
-1. **Provider history** (`~/.claude`, `~/.codex`, Cursor's store): what the model
+1. **Provider history** (`~/.claude`, `~/.codex`, `~/.grok`, …): what the model
    resumes and what native fork/compact manipulate.
 2. **Agent state** (`state.json`): which sessions to restore, with provider ids,
    configuration and lifecycle; tolerant on read, atomically replaced on write.

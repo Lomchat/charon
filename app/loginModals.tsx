@@ -54,5 +54,5 @@ export const PROVIDER_LOGIN: Record<SessionProvider, ProviderLoginSurface> = {
   codex: { Modal: hubLogin('codex'), signOut: noLocalSignOut, closesWizard: false },
   // A pasted code, like Claude's: the wizard would sit under it.
   antigravity: { Modal: hubLogin('antigravity'), signOut: noLocalSignOut, closesWizard: true },
-  cursor: { Modal: hubLogin('cursor'), signOut: noLocalSignOut, closesWizard: false },
+  grok: { Modal: hubLogin('grok'), signOut: noLocalSignOut, closesWizard: false },
 };

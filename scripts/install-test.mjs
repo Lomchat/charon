@@ -8,7 +8,7 @@
 // computer installs itself, a terminal runs a command and survives a restart
 // of the hub AND of the agent, files and git answer, a Claude session runs a
 // tool and a Codex one answers (against a fake API on this machine: no account,
-// no cost), and --purge leaves nothing behind. --providers also installs Cursor
+// no cost), and --purge leaves nothing behind. --providers also installs Grok
 // and Antigravity: their runtimes are per system, their sign-in is not tested.
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -180,10 +180,10 @@ async function main() {
   await api('DELETE', `/api/sessions/${cid}`);
 
   if (process.argv.includes('--providers')) {
-    await api('POST', '/api/settings', { 'cursor.enabled': 'true', 'antigravity.enabled': 'true' });
+    await api('POST', '/api/settings', { 'grok.enabled': 'true', 'antigravity.enabled': 'true' });
     const r = await api('POST', `/api/vps/${vpsId}/agent/update`);
     const m = await machine();
-    check(m.cursorAvailable === 1 && m.antigravityAvailable === 1, `Cursor ${m.cursorSdkVersion} and Antigravity ${m.antigravityVersion} run here`, JSON.stringify([r, m]));
+    check(m.grokAvailable === 1 && m.antigravityAvailable === 1, `Grok Build ${m.grokVersion} and Antigravity ${m.antigravityVersion} run here`, JSON.stringify([r, m]));
   }
 
   charon('restart');

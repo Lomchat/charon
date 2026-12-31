@@ -14,7 +14,7 @@ import type { ProviderAccount } from '@/lib/providerAccounts';
  * provider (never sent to a browser; agents get only `agentCredentials`):
  *   claude: the full OAuth login (refresh token included) + profile facts
  *   codex:  ChatGPT tokens (id/access/refresh) + account id
- *   cursor: the minted API key
+ *   grok:   the CLI's login (access + refresh token, 60 days)
  */
 export type ClaudeSecret = {
   accessToken: string; refreshToken: string; expiresAt: number; refreshTokenExpiresAt?: number | null;
@@ -22,7 +22,7 @@ export type ClaudeSecret = {
   oauthAccount?: Record<string, unknown> | null;
 };
 export type CodexSecret = { idToken: string; accessToken: string; refreshToken: string; accountId: string; planType?: string | null };
-export type CursorSecret = { apiKey: string; expiresAt?: number | null };
+export type GrokSecret = { accessToken: string; refreshToken?: string | null; userId?: string | null; expiresAt?: number | null };
 /** agy's own token file, verbatim (`antigravity-oauth-token`): an OAuth token
  *  WITH its refresh token, because agy refreshes it itself on the box — it
  *  holds the token in memory and never re-reads the file (antigravity_runtime). */
@@ -30,7 +30,7 @@ export type AntigravitySecret = {
   token: { access_token?: string; refresh_token: string; token_type?: string; expiry?: string; expires_in?: number };
   auth_method?: string; id_token_email?: string;
 };
-export type AccountSecret = ClaudeSecret | CodexSecret | CursorSecret | AntigravitySecret;
+export type AccountSecret = ClaudeSecret | CodexSecret | GrokSecret | AntigravitySecret;
 
 export type AccountRow = typeof providerAccounts.$inferSelect;
 
@@ -51,14 +51,14 @@ export function openSecret<T extends AccountSecret = AccountSecret>(row: Pick<Ac
 
 /** The SAME identity hash the agent derives for a login (account_profiles.py
  *  `_identity`): JSON of the list, compact, sha256 hex. Claude: native account
- *  + organization uuids; Codex: ChatGPT account id + casefolded email. Cursor
- *  has no agent-side key; its email stands in. */
+ *  + organization uuids; Codex: ChatGPT account id + casefolded email. Grok Build
+ *  and Antigravity have no agent-side key; their email stands in. */
 export function accountKeyFor(provider: SessionProvider, parts: { accountUuid?: string | null; organizationUuid?: string | null;
   accountId?: string | null; email?: string | null }): string | null {
   let identity: unknown[] | null = null;
   if (provider === 'claude' && parts.accountUuid && parts.organizationUuid) identity = ['claude', parts.accountUuid, parts.organizationUuid];
   else if (provider === 'codex' && parts.accountId && parts.email) identity = ['codex', parts.accountId, parts.email.toLowerCase()];
-  else if (provider === 'cursor' && parts.email) identity = ['cursor', parts.email.toLowerCase()];
+  else if (provider === 'grok' && parts.email) identity = ['grok', parts.email.toLowerCase()];
   else if (provider === 'antigravity' && parts.email) identity = ['antigravity', parts.email.toLowerCase()];
   return identity ? createHash('sha256').update(JSON.stringify(identity)).digest('hex') : null;
 }
@@ -97,7 +97,7 @@ export function publicAccounts(rows: AccountRow[] = listAccountRows()): Provider
       email: r.email, displayName: r.displayName, organization: r.organization, plan: r.plan,
       accountKey: r.accountKey, status: r.status as ProviderAccount['status'], lastError: r.lastError,
       accessExpiresAt: r.accessExpiresAt, loginExpiresAt: r.loginExpiresAt, lastRefreshAt: r.lastRefreshAt,
-      createdAt: r.createdAt, alwaysShow: r.alwaysShow === 1,
+      createdAt: r.createdAt, alwaysShow: r.alwaysShow === 1, hideName: r.hideName === 1,
     };
   });
 }
@@ -117,8 +117,8 @@ export function agentCredentials(row: AccountRow): Record<string, unknown> | nul
     return { accessToken: s.accessToken, accountId: s.accountId, planType: s.planType ?? null };
   }
   if (row.provider === 'antigravity') return secret as AntigravitySecret;
-  const s = secret as CursorSecret;
-  return { apiKey: s.apiKey, expiresAt: s.expiresAt ?? null };
+  const s = secret as GrokSecret;
+  return { accessToken: s.accessToken, userId: s.userId ?? null, expiresAt: s.expiresAt ?? null };
 }
 
 /** One account in the `accounts_set` RPC shape. */

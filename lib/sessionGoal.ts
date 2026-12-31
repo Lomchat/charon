@@ -5,6 +5,8 @@
 // event carries it in snake_case, the hub stores it camelCased on the session
 // row (`agent_sessions.goal`), the summary carries it to every tab.
 
+import type { SessionProvider } from './sessionCapabilities';
+
 export type SessionGoalStatus =
   | 'active' | 'paused' | 'blocked' | 'usage_limited' | 'budget_limited' | 'met' | 'failed';
 
@@ -35,6 +37,12 @@ export type WireSessionGoal = {
   set_at?: unknown; updated_at?: unknown;
 };
 
+/** The longest objective each provider takes (Claude CLI >= 2.1.354; Codex's
+ *  own limit). Longer is refused, never cut. */
+export const GOAL_MAX_CHARS: Partial<Record<SessionProvider, number>> = { claude: 8000, codex: 4000 };
+/** The longest any of them takes: what a stored goal is bounded to. */
+const GOAL_STORED_MAX = 8000;
+
 const STATUSES: ReadonlySet<string> = new Set([
   'active', 'paused', 'blocked', 'usage_limited', 'budget_limited', 'met', 'failed',
 ]);
@@ -50,7 +58,7 @@ export function goalFromWire(raw: WireSessionGoal | null | undefined): SessionGo
     ? raw.status as SessionGoalStatus : 'active';
   const durationMs = num(raw.duration_ms);
   return {
-    objective: raw.objective.slice(0, 4000),
+    objective: raw.objective.slice(0, GOAL_STORED_MAX),
     status,
     iterations: num(raw.iterations),
     reason: typeof raw.reason === 'string' && raw.reason ? raw.reason.slice(0, 2000) : null,

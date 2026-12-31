@@ -131,7 +131,7 @@ export function leaf(path: string): string {
   return path.split('/').filter(Boolean).pop() || path || '/';
 }
 
-/** claude-opus-5-5 → opus-5.5; Codex/Cursor ids read fine as they are. */
+/** claude-opus-5-5 → opus-5.5; Codex/Grok ids read fine as they are. */
 export function shortModel(m: string): string {
   return m.replace(/^claude-/, '').replace(/-(\d+)-(\d+)(\[1m\])?$/, '-$1.$2$3');
 }

@@ -113,7 +113,7 @@ class RewindPolicyTest(unittest.IsolatedAsyncioTestCase):
         self.server = Server(socket_path=root / "agent.sock", state_path=root / "state.json")
         self.server.schedule_save = lambda: None
         self.session = _Session()
-        self.session.kind = "cursor"
+        self.session.kind = "grok"
         self.session.send_inputs = []
 
         async def send_input(content, **_kw):
@@ -246,6 +246,24 @@ class WaitingSubAgentTest(unittest.TestCase):
         self.assertIsNot(waiting.get("terminal"), True)
         done = note(turn_limit={"turns": 50, "note": "limit"})
         self.assertEqual((done["kind"], done.get("stop_cause")), ("finished", "turn_limit"))
+
+    def test_a_late_frame_of_an_earlier_run_ends_nothing(self):
+        """A resumed sub-agent keeps its task_id under a new, greater run_id."""
+        from charon_agent.session import AgentSession
+        session = AgentSession("sid", cwd="/tmp", name=None, permission_mode="normal",
+                               claude_session_id=None, on_state_change=lambda: None,
+                               emit=lambda _: None)
+
+        def frame(kind, **data):
+            ev = type(kind, (), {})()
+            ev.task_id, ev.status, ev.data = "t1", "completed" if "Notif" in kind else None, data
+            return [e["kind"] for e in session._translate(ev) if e["event"] == "bg_task"]
+
+        self.assertEqual(frame("TaskStartedMessage", run_id="r1"), ["started"])
+        self.assertEqual(frame("TaskStartedMessage", run_id="r2"), ["started"])
+        self.assertEqual(frame("TaskNotificationMessage", run_id="r1"), [])
+        self.assertEqual(frame("TaskNotificationMessage"), ["finished"])  # an older CLI names no run
+        self.assertEqual(frame("TaskNotificationMessage", run_id="r2"), ["finished"])
 
 
 if __name__ == "__main__":

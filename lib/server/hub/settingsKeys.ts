@@ -8,7 +8,7 @@ import {
 //
 // Extracted from the route so it can be TESTED: a key missing here is dropped
 // silently by the write loop, so the toggle flips, saves "successfully" and
-// comes back on at the next GET. That is exactly how the Cursor switch shipped
+// comes back on at the next GET. That is exactly how the Grok switch shipped
 // doing nothing — the guard test existed but only knew the two hard-coded
 // keys it was written with.
 //
@@ -25,15 +25,18 @@ export const SETTINGS_WRITE_ALLOWLIST = [
   'app.density',
   // Hub-wide file icon style (app/fileIconStyle.ts), validated below.
   'app.file_icons',
+  // What the composer's microphone listens in (app/dictation.ts), validated below.
+  'app.dictation_lang',
   // Auto-sleep after N hours idle (lib/autoSleep.ts), validated below.
   'sessions.auto_sleep_hours',
   'sessions.sub_sleep_hours',
   'sessions.sub_delete_hours',
+  'storage.trim_tool_outputs',
   // In-app notification sounds (lib/notificationSounds.ts), validated below.
   ...Object.values(NOTIFICATION_SOUND_KEYS),
   // Hub-wide backend switches + per-provider defaults, DERIVED from the
   // registry (§14.102). A key missing here is dropped SILENTLY by the loop
-  // below — which is exactly how the Cursor toggle shipped doing nothing and
+  // below — which is exactly how the Grok toggle shipped doing nothing and
   // re-enabling itself on reopen. Deriving them means provider #4 cannot
   // repeat it.
   ...SESSION_PROVIDERS.flatMap((p) => [
@@ -64,6 +67,8 @@ export const SETTINGS_WRITE_ALLOWLIST = [
   // Auto-compact window in tokens, fleet-wide, read at every start: '400000'
   // or '' (= 1M, the default). The CLI caps it at the model's own window.
   'claude.auto_compact_window',
+  // 'false' = stop instead of switching models on a safeguards refusal (§14.143).
+  'claude.switch_on_flag',
   // Fleet default for the Claude settings scope (§14.100). A VPS and a session
   // may each override it; validated below through the shared parser so 'none'
   // and an unknown token can't be confused.

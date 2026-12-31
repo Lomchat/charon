@@ -128,6 +128,56 @@ class CodexSubagentLifecycleTest(unittest.TestCase):
                 self.assertEqual(len(s.events), 2)
             asyncio.run(main())
 
+    def test_stop_interrupts_the_running_turn_of_the_sub_agent(self):
+        """Its turn id is only in its rollout, however far back; a thread that
+        is not this session's, or that ended, is never interrupted."""
+        with tempfile.TemporaryDirectory() as home:
+            asked = []
+
+            class Client:
+                async def request(self, method, params, response_model=None):
+                    if method == "thread/backgroundTerminals/list":
+                        # Its command outlives the interrupt (CLI 0.180).
+                        return type("R", (), {"data": [{"processId": "77"}], "next_cursor": None})()
+                    if method == "thread/read":
+                        return {}
+                    asked.append((method, params))
+                    _rollout(home, [("task_started", t + 1), ("turn_aborted", t + 9)])
+
+            async def main():
+                s = _session(home)
+                s._client = type("C", (), {"_client": Client()})()
+                s._known_descendants = {CHILD: {"model": None, "effort": None}}
+
+                async def descendants():
+                    return []
+                s._codex_descendants = descendants
+                self._track(s, [("started", t)])
+                s._subagent_monitor_task.cancel()
+                _rollout(home, [("task_started", t + 1)])
+                path = os.path.join(home, "rollout-child.jsonl")
+                with open(path) as f:
+                    lines = f.read()
+                lines = lines.replace('"type": "task_started"', '"type": "task_started", "turn_id": "turn-9"')
+                with open(path, "w") as f:  # a long turn: megabytes past its start
+                    f.write(lines + (json.dumps({"type": "response_item", "payload": "x" * 4000}) + "\n") * 700)
+                await s.stop_bg_task(CHILD)
+                self.assertEqual(asked, [
+                    ("turn/interrupt", {"threadId": CHILD, "turnId": "turn-9"}),
+                    ("thread/backgroundTerminals/terminate", {"threadId": CHILD, "processId": "77"})])
+                self.assertEqual([(e["kind"], e["status"]) for e in s.events], [("finished", "killed")])
+                with self.assertRaises(RuntimeError):
+                    await s.stop_bg_task(CHILD)
+                with self.assertRaises(RuntimeError):
+                    await s.stop_bg_task(PARENT)
+                self.assertEqual(len(asked), 2)
+            t = time.time() - 60
+            try:
+                import openai_codex  # noqa: F401
+            except ImportError:
+                self.skipTest("the Codex SDK is not installed")
+            asyncio.run(main())
+
     def test_a_sub_session_s_reply_is_not_held_by_a_sub_agent_that_ended_on_disk(self):
         # Its ledger never hears the end (a runtime predating the fix, or an
         # end past its turn): the daemon reads the rollout before holding.

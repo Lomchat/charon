@@ -56,6 +56,7 @@ const gauges = (id, provider, plan, five, week) => ({
 // The ids demo-seed.mjs gives the sessions.
 const CLAUDE = 'c1a0de0000000001', CODEX = 'c0de000000000001';
 const accountsAnswer = {
+  endpointAccounts: [],
   accounts: [account(CLAUDE, 'claude', '', 'max'), account(CODEX, 'codex', '', 'pro')],
   usage: { [CLAUDE]: gauges(CLAUDE, 'claude', 'max', 41, 63), [CODEX]: gauges(CODEX, 'codex', 'pro', 29, 47) },
   migration: { waiting: 0, unmatched: 0 }, resetNoticesSeen: [],

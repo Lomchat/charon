@@ -4,6 +4,7 @@ import { db, agentSessions, sessionMessages, vps as vpsTable } from '@/lib/db';
 import { accountProfileId } from '@/lib/accountProfiles';
 import type { ForkJob } from '@/lib/forkJob';
 import { PROVIDERS, asSessionProvider, type SessionProvider } from '@/lib/sessionCapabilities';
+import { providerName } from '@/lib/providerText';
 import { getAgentClientForVpsId } from '@/lib/server/agent/AgentClientPool';
 import { peekStream, resumeSession, sleepSession } from '@/lib/server/agent/sessionOps';
 import type { AgentMethodName } from '@/lib/server/agent/types';
@@ -92,7 +93,7 @@ function claudeAnchorBefore(sourceId: string, rowId: number): string | undefined
 /** agy's native cut before a row: an answer's `messageId` from the LAST turn
  *  before it (agy keeps the whole turn holding that message). A turn without
  *  answer text names none ⇒ undefined: an earlier turn's id would drop it. */
-function agyAnchorBefore(sourceId: string, rowId: number): string | undefined {
+function answerAnchorBefore(sourceId: string, rowId: number): string | undefined {
   const lastUser = db.select({ id: sessionMessages.id }).from(sessionMessages)
     .where(and(eq(sessionMessages.sessionId, sourceId), lt(sessionMessages.id, rowId),
       eq(sessionMessages.role, 'user')))
@@ -109,7 +110,8 @@ function agyAnchorBefore(sourceId: string, rowId: number): string | undefined {
 export function anchorBefore(source: SessionRow, rowId: number): string | undefined {
   switch (asSessionProvider(source.kind)) {
     case 'claude': return claudeAnchorBefore(source.id, rowId);
-    case 'antigravity': return agyAnchorBefore(source.id, rowId);
+    case 'antigravity':
+    case 'grok': return answerAnchorBefore(source.id, rowId);
     default: return undefined;
   }
 }
@@ -204,13 +206,14 @@ async function codexInjected(ctx: ForkContext): Promise<ForkMade> {
   return { nativeId, started: true };
 }
 
-/** agy forks natively (`session/fork`): a short-lived agy on the box makes the
- *  copy, the source is never woken. A cut with history after it ends the copy
- *  after the turn of `anchor` (an answer's `messageId`, agy ≥ 1.5.28),
+/** The ACP backends fork natively (`<provider>_fork`): a short-lived CLI on the
+ *  box makes the copy, the source is never woken. A cut with history after it ends the copy
+ *  after the turn of `anchor` (an answer's `cliUuid`),
  *  asked of the agent first (`capability`: an older one would copy it all).
- *  No anchor, an agent or agy without the cut or the RPC ⇒ the handoff. */
-async function agyNative(ctx: ForkContext): Promise<ForkMade> {
+ *  No anchor, an agent or a CLI without the cut or the RPC ⇒ the handoff. */
+const acpNative = (rpc: 'antigravity_fork' | 'grok_fork') => async (ctx: ForkContext): Promise<ForkMade> => {
   const { source, row, job } = ctx;
+  const name = providerName(asSessionProvider(source.kind));
   if (!source.nativeSessionId) return handoff(ctx);
   const cut = job.cutoffId != null && !!db.select({ id: sessionMessages.id }).from(sessionMessages)
     .where(and(eq(sessionMessages.sessionId, source.id), gt(sessionMessages.id, job.cutoffId),
@@ -219,13 +222,13 @@ async function agyNative(ctx: ForkContext): Promise<ForkMade> {
   if (cut && !messageId) return handoff(ctx);
   const client = getAgentClientForVpsId(source.vpsId);
   if (messageId) {
-    const known = await client.call<{ ok?: boolean; cut?: boolean }>('antigravity_fork', { capability: true },
+    const known = await client.call<{ ok?: boolean; cut?: boolean }>(rpc, { capability: true },
       { timeoutMs: 30_000 }).catch(() => null);
     if (known?.ok !== true || known.cut !== true) return handoff(ctx);
   }
   let forked: { ok?: boolean; session_id?: string; message_id?: string; reason?: string; error?: string };
   try {
-    forked = await client.call<typeof forked>('antigravity_fork', {
+    forked = await client.call<typeof forked>(rpc, {
       session_id: source.nativeSessionId, cwd: source.cwd,
       account_profile: accountProfileId(row.providerConfig),
       ...(messageId ? { message_id: messageId } : {}),
@@ -237,18 +240,18 @@ async function agyNative(ctx: ForkContext): Promise<ForkMade> {
   }
   if (forked?.ok !== true || !forked.session_id) {
     if (forked?.reason === 'unsupported') return handoff(ctx);
-    throw new Error(forked?.error || 'Antigravity fork failed');
+    throw new Error(forked?.error || `${name} fork failed`);
   }
-  if (messageId && forked.message_id !== messageId) throw new Error('Antigravity did not cut the fork at this message');
+  if (messageId && forked.message_id !== messageId) throw new Error(`${name} did not cut the fork at this message`);
   return { nativeId: forked.session_id };
-}
+};
 
 /**
  * HANDOFF: the visible transcript in bounded files on the VPS
  * (`<cwd>/.charon/fork/`, charonDir.ts), named in the branch's first prompt.
  *
  * The fallback for every pair with no native path — Codex→Claude (no Claude
- * history-injection API) and every Cursor pair (its SDK forks nothing). It is
+ * history-injection API) and every branch into an ACP backend. It is
  * provider-neutral by construction: the files hold plain prose, so the only
  * thing that varies is which backend reads them.
  */
@@ -310,16 +313,12 @@ async function handoff(ctx: ForkContext): Promise<ForkMade> {
  * than discovered when a user forks into a blank session.
  */
 const FORK_TRANSPORTS: Record<SessionProvider, Record<SessionProvider, (ctx: ForkContext) => Promise<ForkMade>>> = {
-  claude: { claude: claudeNative, codex: codexInjected, antigravity: handoff, cursor: handoff },
-  codex: { codex: codexNative, claude: handoff, antigravity: handoff, cursor: handoff },
-  // agy forks natively, whole or after the turn of an answer it named; a cut
+  claude: { claude: claudeNative, codex: codexInjected, antigravity: handoff, grok: handoff },
+  codex: { codex: codexNative, claude: handoff, antigravity: handoff, grok: handoff },
+  // agy and grok fork natively, whole or after the turn of an answer it named; a cut
   // without that anchor and every other provider take the handoff.
-  antigravity: { antigravity: agyNative, claude: handoff, codex: handoff, cursor: handoff },
-  // Cursor's SDK has no fork of its own — not even same-provider — so every
-  // Cursor pair goes through the handoff, INCLUDING cursor→cursor. That is a
-  // real difference from the other two and not a shortcut: a branch gets the
-  // visible transcript, not the provider's internal state.
-  cursor: { cursor: handoff, claude: handoff, codex: handoff, antigravity: handoff },
+  antigravity: { antigravity: acpNative('antigravity_fork'), claude: handoff, codex: handoff, grok: handoff },
+  grok: { grok: acpNative('grok_fork'), claude: handoff, codex: handoff, antigravity: handoff },
 };
 
 /** A partial Claude cut with no native anchor (no answer before it carries

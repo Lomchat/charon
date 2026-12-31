@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { sessionApi } from '@/lib/api';
+import type { ModelSubstitution } from '@/lib/modelSubstitution';
 import type { SessionTokenUsage } from '@/lib/sessionTokenUsage';
 import type {
   Msg, ToolCallEntry, EditSnapshot,
@@ -144,6 +145,8 @@ export type SessionStreamState = {
   modelPendingApply: boolean;
   effortPendingApply: boolean;
   effectiveModel: string | null;
+  /** Another model answers instead of the chosen one (§14.143). */
+  substitution: ModelSubstitution | null;
   tokenUsage: SessionTokenUsage | null;
   liveUsage: { output: number; input?: number; final?: boolean; durationMs?: number; costUsd?: number | null; tools?: number } | null;
   responseSpeed: ResponseSpeedSnapshot | null;
@@ -925,7 +928,7 @@ export function useSessionStream(
     liveActivity: status === 'thinking' ? state.activity : null,
     model: modelPair.model, fallbackModel: modelPair.fallbackModel, effort, ultracode: state.meta.ultracode, fastMode: state.meta.fastMode, fastModeVerdict: state.meta.fastModeVerdict, serviceTier: state.meta.serviceTier, speedNextTurn: state.meta.speedNextTurn, persistent: state.meta.persistent,
     modelPendingApply: state.meta.modelPendingApply, effortPendingApply: state.meta.effortPendingApply,
-    effectiveModel: state.meta.effectiveModel,
+    effectiveModel: state.meta.effectiveModel, substitution: state.meta.substitution,
     liveUsage: state.liveUsage, tokenUsage: state.tokenUsage, responseSpeed,
     toolCalls: state.toolCalls, toolCallCount, edits: state.edits, editsMissing, loadEditContents, files: state.files, bgTasks, bgOlderEnded: state.bgOlderEnded,
     permQueue: state.queues.permissions, questionQueue: state.queues.questions, exitPlanQueue: state.queues.exitPlans,

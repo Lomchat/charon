@@ -88,15 +88,15 @@ export type AgentHelloResult = {
   codex_error?: string | null;
   codex_sdk_version?: string | null;
   codex_cli_version?: string | null;
-  // Cursor availability (§14.103). Absent on an agent predating the probe —
+  // Grok availability (§14.103). Absent on an agent predating the probe —
   // same no-null-clobber contract as the codex fields above.
-  cursor_available?: boolean;
+  grok_available?: boolean;
   // Hub-owned accounts (§14.115): the agent takes `accounts_set` (>= 0.120.0).
   global_accounts?: boolean;
   // A parent's message wakes its own sub-session asleep (agent >= 0.182.0, §14.137).
   sub_wake?: boolean;
-  cursor_error?: string | null;
-  cursor_sdk_version?: string | null;
+  grok_error?: string | null;
+  grok_version?: string | null;
   // Antigravity: the managed `agy` binary (same no-null-clobber contract).
   antigravity_available?: boolean;
   antigravity_error?: string | null;
@@ -271,7 +271,8 @@ export type AgentEvent = (
   // claims about itself in text (which is unreliable — training cutoff).
   // Persisted: agent_sessions.effective_model + stamped per assistant row
   // (session_messages.model, migration 0020).
-  | { event: 'effective_model'; session_id: string; model: string }
+  // `instead_of`: the provider says it replaced that model (Codex's reroute).
+  | { event: 'effective_model'; session_id: string; model: string; instead_of?: string; why?: string }
   // bg_task (agent >= 0.13.0): normalized background-task lifecycle, from the
   // SDK's first-class TaskStartedMessage / TaskUpdatedMessage /
   // TaskNotificationMessage (SDK ≥ 0.2.11x). kind: 'started' (Bash
@@ -379,7 +380,11 @@ export type AgentEvent = (
   // A provider's own non-blocking warning (Codex deprecation/config/warning).
   // `each`: one row per occurrence (a refusal, a denial), never merged with
   // an earlier notice of the same words.
-  | { event: 'provider_notice'; session_id: string; provider?: string; kind?: string; summary: string; details?: string; each?: boolean }
+  | { event: 'provider_notice'; session_id: string; provider?: string; kind?: string; summary: string; details?: string; each?: boolean;
+      // A Claude refusal answered by another model for the rest of the session.
+      substitution?: { asked: string; got: string; why: string | null };
+      // A Claude refusal that ended the turn: the hub writes its error card.
+      declined?: import('@/lib/sessionError').DeclinedTurn }
   // The user's likely next message, after a finished turn (Claude's CLI;
   // Codex answers the `prompt_suggestion` RPC instead). Transient, §14.138.
   | { event: 'prompt_suggestion'; session_id: string; text: string }
@@ -478,6 +483,8 @@ export type AgentEvent = (
       effort?: string | null; mode?: string | null; cwd?: string | null;
       // agent >= 0.134.0: nobody will watch the child (§14.119).
       unattended?: boolean;
+      // agent >= 0.192.0: which of the provider's accounts, by number or name.
+      account?: string | null;
     }
   // TRANSIENT (agent >= 0.139.0): the parent asks the hub to DELETE one of its
   // sub-sessions (charon_peer `kill_sub_session`); answered by `peer_kill_resolve`.
@@ -486,10 +493,14 @@ export type AgentEvent = (
   // deletes its own reminders (charon_peer `schedule_*`, §14.142); answered by
   // `peer_schedule_resolve`.
   | { event: 'peer_schedule_request'; session_id: string; request_id: string; op: string; args?: Record<string, unknown> }
+  // TRANSIENT (agent >= 0.191.0): the session's agent asks what is left of the
+  // plans (charon_peer `usage_limits`); answered by `peer_usage_resolve`.
+  | { event: 'peer_usage_request'; session_id: string; request_id: string }
   // turn_error (agent >= 0.36.0): typed failure off AssistantMessage.error
   // (authentication_failed, billing_error, …) — the same fact §14.65 infers by
   // regexing prose, stated.
-  | { event: 'turn_error'; session_id: string; kind: string }
+  // `message`: the CLI's own words about it, sent in place of an answer.
+  | { event: 'turn_error'; session_id: string; kind: string; message?: string }
   // `retrying` (agent >= 0.114.0): the provider retries on its own (Codex
   // "Reconnecting... n/5") — progress, not the turn's failure.
   | { event: 'error'; session_id: string; msg: string; fatal?: boolean; retrying?: boolean }
@@ -531,6 +542,8 @@ export type AgentMethodName =
   | 'peer_kill_resolve'
   | 'peer_schedule'
   | 'peer_schedule_resolve'
+  | 'peer_usage'
+  | 'peer_usage_resolve'
   | 'ping'
   | 'list_sessions'
   | 'get_usage'
@@ -559,24 +572,17 @@ export type AgentMethodName =
   | 'codex_auth_status'
   | 'codex_archive_thread'
   | 'codex_unarchive_thread'
-  // ── Cursor (§14.103) ───────────────────────────────────────────────────────
-  // Sign-in is the SDK's browser-link PKCE flow (§14.104), driven through the
-  // Node runtime bundled inside the cursor-sdk wheel: start → surface the URL →
-  // poll. No code is pasted back, unlike Claude's, and it is not a device code.
-  | 'cursor_login_start'
-  | 'cursor_login_status'
-  | 'cursor_login_cancel'
-  // Authoritative sign-in verdict (the stored key must also be unexpired and
-  // minted against this backend) + local sign-out.
-  | 'cursor_auth_status'
-  | 'cursor_logout'
-  // Box-level queries answered by a short-lived bridge, so a VPS whose
-  // sessions are all asleep still has a model catalog and an import list.
-  | 'cursor_list_models'
-  | 'cursor_list_agents'
-  | 'cursor_agent_messages'
-  | 'cursor_archive_agent'
-  | 'cursor_unarchive_agent'
+  // ── Grok Build (`grok` over ACP, §14.103) ─────────────────────────────────
+  // Sign-in: `grok login` held open while the hub polls (a link, no code to
+  // paste). The rest is a short-lived grok: catalog, plan usage, import, fork.
+  | 'grok_login_start'
+  | 'grok_login_status'
+  | 'grok_login_cancel'
+  | 'grok_list_models'
+  | 'grok_usage'
+  | 'grok_list_sessions'
+  | 'grok_session_messages'
+  | 'grok_fork'
   // ── Antigravity (`agy` over ACP) ───────────────────────────────────────────
   // Sign-in: `agy acp --login` held open between start (the Google link) and
   // submit (the code its landing page shows). The rest is a short-lived agy.
@@ -696,6 +702,7 @@ export type AgentMethodName =
   | 'set_effort'
   | 'side_question'
   | 'set_goal'
+  | 'set_switch_on_flag'
   // The composer's next-prompt suggestion (Codex, agent >= 0.174.0, §14.138).
   | 'prompt_suggestion'
   // Mirror Charon's display name into the provider transcript (agent >=

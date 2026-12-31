@@ -45,7 +45,7 @@ const SHOT_HOT = new Color('#ffb86b');
 /** A robot of another element (the sea's for a tank, the land's for a boat…) left this far behind takes to the air. */
 const LEFT_BEHIND = 520;
 /** What walks: whose sprite, how big. */
-const WALKERS: Partial<Record<FoeKind, { art: 'claude' | 'codex' | 'cursor' | 'red'; scale: number }>> = {
+const WALKERS: Partial<Record<FoeKind, { art: 'claude' | 'codex' | 'grok' | 'red'; scale: number }>> = {
   walker: { art: 'claude', scale: 0.5 }, trooper: { art: 'codex', scale: 0.5 }, mech: { art: 'red', scale: 1.25 },
 };
 

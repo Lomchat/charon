@@ -4,7 +4,8 @@ import type { UsageStats, UsageWindow } from '@/lib/usageStats';
 import type { SessionProvider } from '@/lib/sessionCapabilities';
 import AgentLogo from '../AgentLogo';
 import { IconArrowCounterclockwise, IconPlug } from '../icons';
-import { OUTSIDE, resetKind, type Dim } from './usageModel';
+import { count, OUTSIDE, percent, perPoint, resetKind, tokens, tokensOf, type Dim, type Slice } from './usageModel';
+import { TipHead, TipRow } from './UsageTip';
 
 const Svg = ({ children, width = 1.6 }: { children: ReactNode; width?: number }) => (
   <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
@@ -49,7 +50,7 @@ export function useBox<T extends HTMLElement>(): [(el: T | null) => void, { w: n
 // ── Names and marks ──────────────────────────────────────────────────────────
 
 const MODEL_MAKER: Array<[RegExp, SessionProvider]> = [
-  [/^claude/, 'claude'], [/^(gpt|codex|o\d)/, 'codex'], [/^gemini/, 'antigravity'], [/^(composer|grok)/, 'cursor'],
+  [/^claude/, 'claude'], [/^(gpt|codex|o\d)/, 'codex'], [/^gemini/, 'antigravity'], [/^(composer|grok)/, 'grok'],
 ];
 export function nameOf(d: UsageStats, dim: Dim, key: string): string {
   if (key === OUTSIDE) return 'Outside Charon';
@@ -69,6 +70,21 @@ export function Mark({ d, dim, id }: { d: UsageStats; dim: Dim; id: string }) {
   if (dim === 'session') return <AgentLogo kind={d.sessions.find((x) => x.key === id)?.provider} size={18} title="" />;
   const maker = MODEL_MAKER.find(([re]) => re.test(id))?.[1];
   return maker ? <AgentLogo kind={maker} size={18} title="" /> : <span className="us-mark"><IconPlug /></span>;
+}
+
+/** One entity's tokens by kind; `points`: its part of a limit. */
+export function SliceTip({ d, by, s, points }: { d: UsageStats; by: Dim; s: Slice; points?: number }) {
+  const buys = points == null ? null : perPoint(tokensOf(s), points);
+  return <>
+    <TipHead label={nameOf(d, by, s.key)} value={points == null ? undefined : tokens(tokensOf(s))} />
+    <TipRow label="Output" value={tokens(s.tokens[1])} /><TipRow label="Cache read" value={tokens(s.tokens[2])} />
+    <TipRow label="Cache write" value={tokens(s.tokens[3])} /><TipRow label="Input" value={tokens(s.tokens[0])} />
+    <TipRow label="Requests" value={count(s.requests)} />{by !== 'session' && <TipRow label="Sessions" value={count(s.sessions)} />}
+    {points != null && <><hr />
+      {s.sub > 0 && <TipRow label="Sub-agents" value={percent((s.sub / s.cost) * 100)} />}
+      {buys != null && <TipRow label="1% buys" value={tokens(buys)} />}
+    </>}
+  </>;
 }
 
 export const RESET_TEXT = { you: 'Reset by you', early: 'Early reset', weekly: 'Weekly reset' } as const;

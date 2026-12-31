@@ -1,7 +1,8 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 import type { AgentKind, ModelNoticesResponse } from '@/lib/types/api';
+import type { EnabledBackends } from './enabledBackends';
 import { subscribeAll } from './globalEventStream';
 import { PROVIDER_CATALOGS } from './modelPickers';
 import { SESSION_PROVIDERS } from '@/lib/sessionCapabilities';
@@ -12,7 +13,10 @@ const EMPTY: ModelNoticesResponse = {
   ...Object.fromEntries(SESSION_PROVIDERS.map((k) => [k, []])),
 } as ModelNoticesResponse;
 
-export function useModelNotices() {
+/** `enabled`: the hub's backend switches. One switched off shows no notice —
+ *  the hub sends none either; this follows a switch flipped since its last
+ *  revision. */
+export function useModelNotices(enabled: EnabledBackends) {
   const [notices, setNotices] = useState(EMPTY);
   const accept = useCallback((next: ModelNoticesResponse) => {
     // A provider that just announced new models has a stale catalog cached;
@@ -53,9 +57,14 @@ export function useModelNotices() {
     accept(await api.markModelsSeen({ provider, ids }));
   }, [accept]);
 
+  const visible = useMemo(() => ({
+    ...notices,
+    ...Object.fromEntries(SESSION_PROVIDERS.filter((p) => !enabled[p]).map((p) => [p, []])),
+  }) as ModelNoticesResponse, [notices, enabled]);
+
   return {
-    notices,
+    notices: visible,
     markSeen,
-    hasNewModels: SESSION_PROVIDERS.some((provider) => notices[provider].length > 0),
+    hasNewModels: SESSION_PROVIDERS.some((provider) => visible[provider].length > 0),
   };
 }

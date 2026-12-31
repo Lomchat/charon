@@ -1,5 +1,6 @@
 import 'server-only';
-import webpush from 'web-push';
+// v4 is ESM without a default export.
+import * as webpush from 'web-push';
 import { parseBrowserNotifications, effectiveBrowserNotifications, type NotificationEvent } from '@/lib/notificationPreferences';
 import { db, pushSubs } from '@/lib/db';
 import { eq } from 'drizzle-orm';

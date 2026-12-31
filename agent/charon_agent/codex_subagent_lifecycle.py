@@ -81,6 +81,53 @@ def file_key(path: str) -> tuple[int, int, int] | None:
     return st.st_ino, st.st_size, st.st_mtime_ns
 
 
+def running_turn(path: str) -> str | None:
+    """The id of the turn a sub-agent is in, else None. Read back to its last
+    lifecycle event, however far (a long turn writes megabytes after it)."""
+    try:
+        with open(path, "rb") as f:
+            end, carry = os.fstat(f.fileno()).st_size, b""
+            while end > 0:
+                start = max(0, end - TAIL_BYTES)
+                f.seek(start)
+                data = f.read(end - start) + carry
+                lines = data.split(b"\n")
+                # The first line may start in the previous block.
+                carry = lines.pop(0) if start else b""
+                for line in reversed(lines):
+                    if not any(m in line for m in _MARKERS):
+                        continue
+                    try:
+                        item = json.loads(line)
+                        payload = item["payload"] if item.get("type") == "event_msg" else {}
+                        kind = payload.get("type")
+                    except (ValueError, TypeError, KeyError, AttributeError):
+                        continue
+                    if kind in _STATUS:
+                        turn = payload.get("turn_id")
+                        return turn if kind == "task_started" and isinstance(turn, str) and turn else None
+                end = start
+    except OSError:
+        return None
+    return None
+
+
+def running_turns(codex_home: str, parent_id: str, task_ids: set[str]) -> dict[str, str]:
+    """thread id → running turn id, for those of `task_ids` that descend from
+    `parent_id` and work now. Blocking: run it in a thread."""
+    db_path = state_db(codex_home)
+    out: dict[str, str] = {}
+    for task_id in task_ids if db_path else ():
+        try:
+            path = rollout_path(db_path, parent_id, task_id)
+        except sqlite3.Error:
+            continue
+        turn = running_turn(path) if path else None
+        if turn:
+            out[task_id] = turn
+    return out
+
+
 def latest(path: str) -> tuple[str, float] | None:
     """(status, unix time) of the last lifecycle event in the rollout's tail:
     running / completed / killed; None when the tail does not say."""
@@ -151,4 +198,4 @@ def item_time(item: Any) -> float | None:
 
 
 __all__ = ["codex_home", "ended", "file_key", "item_time", "latest", "observe",
-           "rollout_path", "state_db"]
+           "rollout_path", "running_turn", "running_turns", "state_db"]

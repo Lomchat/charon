@@ -2,7 +2,7 @@
 
 Stdlib-only Python daemon that runs on each VPS and hosts N coding-agent
 sessions — **Claude** (`claude-agent-sdk`), **Codex** (`openai-codex`),
-**Antigravity** (Google's `agy` CLI over ACP) and **Cursor** (`cursor-sdk`) —
+**Antigravity** (Google's `agy` CLI over ACP) and **Grok Build** (xAI's `grok`, over ACP too) —
 plus persistent PTY shells and bounded file, Git and LSP services. The hub drives it over **one multiplexed SSH per VPS**, speaking
 line-delimited JSON-RPC to the Unix socket `~/.charon/agent.sock`.
 
@@ -22,7 +22,8 @@ protocol.py        error codes + METHODS  ← the spec
 providers.py       backend registry: kind → session class, config kwarg, availability
 session.py         Claude session (ClaudeSDKClient, hooks, can_use_tool)
 codex_session.py   Codex session (app-server; codex_compat.py, codex_login.py)
-cursor_session.py  Cursor session (cursor_runtime/_login/_catalog.py)
+grok_session.py    Grok Build session: `grok agent stdio` per session (acp_client.py,
+                   grok_runtime/_login/_catalog.py)
 antigravity_session.py  Antigravity session: `agy acp` per session (acp_client.py,
                    antigravity_runtime/_login/_catalog.py)
 account_profiles.py  per-provider login profiles (isolated config dirs)

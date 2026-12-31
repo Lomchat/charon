@@ -5,9 +5,13 @@ import re
 from urllib.parse import urlsplit
 
 
+# Go's documented address, then the one it had before (twin: lib/opencodeModels.ts).
+OPENCODE_GO_PATHS = ("/inference/go", "/zen/go")
+
+
 def is_opencode_go(endpoint: dict) -> bool:
     url = urlsplit(endpoint.get("baseUrl") or "")
-    return url.scheme == "https" and url.netloc == "opencode.ai" and url.path.rstrip("/") == "/zen/go"
+    return url.scheme == "https" and url.netloc == "opencode.ai" and url.path.rstrip("/") in OPENCODE_GO_PATHS
 
 
 def model_metadata(endpoint: dict, model: str) -> dict:

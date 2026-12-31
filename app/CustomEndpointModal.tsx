@@ -6,6 +6,7 @@ import { SetRow } from './SettingsKit';
 import Switch from './Switch';
 import { api } from '@/lib/api';
 import { ENDPOINT_ENGINES, endpointModelCheck, endpointModels, normalizeEndpointUrl, type CustomEndpoint, type EndpointAuth, type EndpointEngine, type EndpointInput } from '@/lib/customEndpoints';
+import { sameEndpointAddress } from '@/lib/opencodeModels';
 import { providerName } from '@/lib/providerText';
 import type { Vps } from '@/lib/types/api';
 import type { EndpointProbeResponse } from '@/lib/types/api';
@@ -68,9 +69,13 @@ export default function CustomEndpointModal({ sessionId, engine: initialEngine, 
     setModels(endpoint?.models || []); changed();
   }
   function changeUrl(value: string) {
-    let matchesSource = false;
-    try { matchesSource = normalizeEndpointUrl(value) === source?.baseUrl && auth === source?.auth; } catch { /* Typing. */ }
-    setBaseUrl(value); setHasToken(matchesSource && !!source?.hasToken); setToken('');
+    let matchesSource = false; let keepsToken = false;
+    try {
+      const url = normalizeEndpointUrl(value);
+      matchesSource = url === source?.baseUrl && auth === source.auth;
+      keepsToken = !!source && sameEndpointAddress(url, source.baseUrl) && auth === source.auth;
+    } catch { /* Typing. */ }
+    setBaseUrl(value); setHasToken(keepsToken && !!source?.hasToken); setToken('');
     setModels(matchesSource ? source?.models || [] : []);
     setModelInputMode(matchesSource && source?.models?.length ? 'list' : 'manual'); changed();
   }

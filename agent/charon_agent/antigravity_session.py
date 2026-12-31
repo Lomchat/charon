@@ -32,6 +32,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from .acp_activity import project_item as _project_item
 from .acp_client import AcpClient, AcpError
 from . import antigravity_runtime as rt
 from . import antigravity_usage
@@ -253,35 +254,6 @@ def _delivered_text(content: str) -> str:
         if marker >= 0:
             return inner[marker + len(" content="):].strip()
     return re.sub(r"</?SYSTEM_MESSAGE>", "", inner).strip()
-
-
-def _project_item(n: int, item: dict[str, Any]) -> list[dict[str, Any]]:
-    """One child item → AgentActivity entries (lib/subagentActivity.ts)."""
-    if item.get("type") == "text":
-        return [{"id": f"{n}:0", "kind": "text", "at": item.get("at"), "content": item.get("content", "")}]
-    name, inp = item.get("name") or "tool", item.get("input") or {}
-    entry: dict[str, Any] = {"id": f"{n}:0", "kind": "tool", "at": item.get("at"), "name": name,
-                             "toolId": item.get("toolId")}
-    path = inp.get("file_path") or inp.get("path")
-    if name == "Bash":
-        entry.update(target=inp.get("description") or inp.get("command"), detail=inp.get("command"))
-    elif name in ("Read", "Write", "Edit"):
-        entry.update(target=path, file=path, operation="read" if name == "Read" else "write")
-    elif name in ("Grep", "Glob", "LS"):
-        entry.update(target=inp.get("pattern") or path, operation="search")
-    elif name in ("WebFetch", "WebSearch"):
-        entry.update(target=inp.get("url") or inp.get("query"))
-    else:
-        target = next((inp.get(k) for k in ("description", "command", "file_path", "path", "query", "url")
-                       if isinstance(inp.get(k), str)), None)
-        if target:
-            entry["target"] = target
-    out = [{k: v for k, v in entry.items() if v is not None}]
-    if item.get("done"):
-        out.append({"id": f"{n}:1", "kind": "tool_result", "at": item.get("finished_at"),
-                    "toolId": item.get("toolId"), "content": item.get("result", ""),
-                    "error": bool(item.get("error"))})
-    return out
 
 
 # The session log's error step (CORTEX_STEP_TYPE_ERROR_MESSAGE): its payload
@@ -1534,7 +1506,7 @@ class AntigravitySession:
             "model": self.model,
             "fallback_model": None,
             "effort": self.effort,
-            # The key server.py READS BACK at boot (see cursor_session).
+            # The key server.py READS BACK at boot (see grok_session).
             "provider_config": self.session_config or None,
         }
 

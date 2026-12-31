@@ -1,5 +1,5 @@
-// The workflow FRISE (Gantt): a saved workflow's agents on a wall-clock axis,
-// one lane per role. Pure layout — the component only draws it. Times come
+// A saved workflow's agents in time: when each ran, how each ended, the step
+// far slower than its earlier rounds. Pure — the views draw it. Times come
 // from the hub's reading of the run folder (`workflowTranscript.ts §
 // workflowAgentTimes`), outcomes from its result summary.
 import type { WorkflowResultSummary } from '@/lib/types/api';
@@ -8,21 +8,15 @@ import type { BgAgent, BgTaskStatus } from './bgTasks';
 export type TimelineStatus = 'running' | 'done' | 'negative' | 'failed' | 'unknown';
 export type TimelineAgent = { agent: BgAgent; id: string; start: number; end: number; status: TimelineStatus; role: string };
 export type WorkflowTimeline = {
-  t0: number; t1: number;
-  lanes: Array<{ role: string; agents: TimelineAgent[] }>;
-  /** Agents started together (≤ 5 s apart, 2+): a round of a loop, a fan-out. */
-  waves: Array<{ at: number; label: string; size: number }>;
   phases: Array<{ name: string; status: TimelineStatus; size: number }>;
-  ticks: number[];
   agents: TimelineAgent[];
   running: TimelineAgent[];
   done: number;
   lastActivityAt: number | null;
-  /** A running agent far slower than its lane's earlier runs. */
+  /** A running agent far slower than its role's earlier runs. */
   slow: { agent: TimelineAgent; elapsed: number; usual: number } | null;
 };
 
-const WAVE_GAP_MS = 5_000;
 const SLOW_FACTOR = 2;
 const SLOW_MIN_MS = 20 * 60_000;
 const TICK_STEPS_MIN = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440];
@@ -36,8 +30,8 @@ export function localTicks(t0: number, t1: number, max = 8): number[] {
   return ticks;
 }
 
-/** One lane per role: a label without its round marks (`r2:judge` → `judge`,
- *  `fix-2` → `fix`), so successive rounds line up. */
+/** A label without its round marks (`r2:judge` → `judge`, `fix-2` → `fix`):
+ *  successive rounds of one role compare. */
 export function workflowRole(label: string): string {
   const role = label.replace(/^[a-z]{0,8}\d+[:/]\s*/i, '').replace(/[-_ #]\d+$/, '').trim();
   return role || label;
@@ -83,27 +77,6 @@ export function workflowTimeline(
   }).sort((a, b) => a.start - b.start);
   if (!placed.length) return null;
 
-  const t0 = Math.min(task.startedAt * 1000, placed[0].start);
-  const last = Math.max(...placed.map((a) => a.end), running ? nowMs : (task.endedAt ?? 0) * 1000);
-  const t1 = Math.max(last + (last - t0) * 0.02, t0 + 60_000);
-
-  const lanes: WorkflowTimeline['lanes'] = [];
-  for (const a of placed) {
-    const lane = lanes.find((l) => l.role === a.role);
-    if (lane) lane.agents.push(a); else lanes.push({ role: a.role, agents: [a] });
-  }
-
-  const groups: TimelineAgent[][] = [];
-  for (const a of placed) {
-    const g = groups[groups.length - 1];
-    if (g && a.start - g[0].start <= WAVE_GAP_MS) g.push(a); else groups.push([a]);
-  }
-  const waves = groups.filter((g) => g.length > 1).map((g) => {
-    const prefixes = new Set(g.map((a) => /^([^:/\s]{1,12})[:/]/.exec(a.agent.label ?? '')?.[1] ?? ''));
-    const [prefix] = [...prefixes];
-    return { at: g[0].start, size: g.length, label: prefixes.size === 1 && prefix ? prefix.toUpperCase() : `×${g.length}` };
-  });
-
   const phases: WorkflowTimeline['phases'] = [];
   for (const a of placed) {
     const name = a.agent.phaseTitle || '';
@@ -114,8 +87,6 @@ export function workflowTimeline(
     const st = placed.filter((a) => (a.agent.phaseTitle || '') === p.name).map((a) => a.status);
     p.status = st.includes('running') ? 'running' : st.includes('failed') ? 'failed' : st.includes('unknown') ? 'unknown' : 'done';
   }
-
-  const ticks = localTicks(t0, t1);
 
   let slow: WorkflowTimeline['slow'] = null;
   for (const a of placed) {
@@ -131,7 +102,7 @@ export function workflowTimeline(
 
   const activity = placed.map((a) => a.agent.lastActivityAt ?? 0).filter(Boolean);
   return {
-    t0, t1, lanes, waves, phases, ticks, agents: placed,
+    phases, agents: placed,
     running: placed.filter((a) => a.status === 'running'),
     done: placed.filter((a) => a.status !== 'running' && a.status !== 'unknown').length,
     lastActivityAt: activity.length ? Math.max(...activity) : null,

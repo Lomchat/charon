@@ -2,7 +2,7 @@
 
 Why this exists
 ---------------
-The provider CLIs (Claude, the Codex app-server, the Cursor bridge) are
+The provider CLIs (Claude, the Codex app-server, the Grok bridge) are
 children of whoever holds their SDK client, wired to it by pipes. When that
 holder was the daemon, an agent update — which restarts the daemon — cut every
 running turn and background task on the VPS, so updates had to wait for a
@@ -101,7 +101,7 @@ _NO_STATE_EVENTS = frozenset({
 })
 
 # Provider SDK packages imported whole at boot (see module docstring).
-_PRELOAD_PACKAGES = ("claude_agent_sdk", "openai_codex", "cursor_sdk")
+_PRELOAD_PACKAGES = ("claude_agent_sdk", "openai_codex")
 
 
 def runtimes_dir(state_dir: Path) -> Path:
@@ -129,8 +129,8 @@ def encode(obj: dict[str, Any]) -> bytes:
 def _preload() -> None:
     """Import every module a session may need, now, from the frozen archive
     and from the SDK versions installed at this instant."""
-    for mod in ("session", "codex_session", "cursor_session", "cursor_runtime",
-                "antigravity_session", "antigravity_runtime", "acp_client",
+    for mod in ("session", "codex_session", "grok_session", "grok_runtime",
+                "antigravity_session", "antigravity_runtime", "acp_client", "acp_activity",
                 "codex_compat", "prompt_cache", "custom_endpoints", "endpoint_proxy",
                 "endpoint_responses", "stream_metrics", "account_profiles",
                 "global_accounts", "usage", "history"):

@@ -12,7 +12,7 @@ import { ANTIGRAVITY_QUOTA_POOLS, providerName } from '@/lib/providerText';
 import { emitGlobalAccountProfiles, emitGlobalHubAccountUsage, emitGlobalVpsRuntimeFromDb } from '@/lib/server/agent/sessionOps';
 import {
   accountKeyFor, agentAccount, getAccountRow, listAccountRows, newAccountId, openSecret, publicAccounts, sealSecret,
-  type AccountRow, type AntigravitySecret, type ClaudeSecret, type CodexSecret, type CursorSecret,
+  type AccountRow, type AntigravitySecret, type ClaudeSecret, type CodexSecret, type GrokSecret,
 } from './store';
 import {
   ProviderHttpError, claudeAuthorize, claudeClaimReset, claudeExchange, claudeProfile, claudeRefresh, claudeSecretFrom, claudeUsage, claudePlan,
@@ -41,7 +41,7 @@ type Attempt = {
   phase: 'pending' | 'verifying' | 'success' | 'error';
   error?: string; account?: ProviderAccount;
   claude?: ClaudeAuthorize; codex?: CodexDevice;
-  cursor?: { vpsId: string; loginId: string };
+  grok?: { vpsId: string; loginId: string };
   /** Antigravity: the agy process holding the link's verifier (one VPS). */
   agy?: { vpsId: string; loginId: string };
   cancelled?: boolean;
@@ -75,8 +75,8 @@ const CLAUDE_REFRESH_LEAD_MS = 75 * 60_000;
 const CODEX_REFRESH_LEAD_MS = 3 * 86_400_000;
 const REFRESH_RETRY_MS = 5 * 60_000;
 const USAGE_STEADY_MS: Record<SessionProvider, number> = {
-  // Antigravity: each reading starts a hidden agy TUI on one VPS (~3 s).
-  claude: 10 * 60_000, codex: 5 * 60_000, cursor: Infinity, antigravity: 10 * 60_000,
+  // Antigravity, Grok Build: each reading starts their CLI on one VPS (~3 s).
+  claude: 10 * 60_000, codex: 5 * 60_000, grok: 10 * 60_000, antigravity: 10 * 60_000,
 };
 const USAGE_MIN_GAP_MS = 2 * 60_000;
 
@@ -90,13 +90,13 @@ export function providerAccountsFor(provider: SessionProvider): ProviderAccount[
   return publicAccounts().filter((a) => a.provider === provider);
 }
 
-function emitAccountsChanged(): void {
+export function emitAccountsChanged(): void {
   try { emitGlobalAccountProfiles('global'); } catch { /* bus is best-effort */ }
 }
 
 // ── Persisting a sign-in ─────────────────────────────────────────────────────
 
-type AccountSecretOf = ClaudeSecret | CodexSecret | CursorSecret | AntigravitySecret;
+type AccountSecretOf = ClaudeSecret | CodexSecret | GrokSecret | AntigravitySecret;
 
 type Identity = { email: string | null; displayName: string | null; organization: string | null; plan: string | null;
   accountKey: string | null; accessExpiresAt: number | null; loginExpiresAt: number | null; earliestRefreshAt?: number | null };
@@ -146,7 +146,7 @@ function sweepAttempts(): void {
   for (const [id, a] of state.attempts) if (now - a.createdAt > ATTEMPT_TTL_MS) {
     a.cancelled = true;
     state.attempts.delete(id);
-    if (a.cursor) void cancelCursorAgentLogin(a.cursor).catch(() => {});
+    if (a.grok) void cancelGrokAgentLogin(a.grok).catch(() => {});
     if (a.agy) void cancelAgyLogin(a.agy).catch(() => {});
   }
 }
@@ -179,9 +179,9 @@ export async function startLogin(provider: SessionProvider, accountId: string | 
     const agy = await startAgyLogin();
     attempt = { ...base, kind: 'code', url: agy.url, agy: { vpsId: agy.vpsId, loginId: agy.loginId } };
   } else {
-    const cursor = await startCursorAgentLogin();
-    attempt = { ...base, kind: 'link', url: cursor.url, cursor: { vpsId: cursor.vpsId, loginId: cursor.loginId } };
-    void pollCursorAgentLogin(attempt);
+    const grok = await startGrokAgentLogin();
+    attempt = { ...base, kind: 'link', url: grok.url, grok: { vpsId: grok.vpsId, loginId: grok.loginId } };
+    void pollGrokAgentLogin(attempt);
   }
   state.attempts.set(attempt.id, attempt);
   return view(attempt);
@@ -197,7 +197,7 @@ export async function cancelLogin(attemptId: string): Promise<void> {
   if (!a) return;
   a.cancelled = true;
   state.attempts.delete(attemptId);
-  if (a.cursor && a.phase === 'pending') await cancelCursorAgentLogin(a.cursor).catch(() => {});
+  if (a.grok && a.phase === 'pending') await cancelGrokAgentLogin(a.grok).catch(() => {});
   if (a.agy && a.phase !== 'success') await cancelAgyLogin(a.agy).catch(() => {});
 }
 
@@ -256,45 +256,37 @@ async function pollCodexDevice(a: Attempt): Promise<void> {
   if (!a.cancelled && a.phase === 'pending') { a.phase = 'error'; a.error = 'The code expired — start again.'; }
 }
 
-// Cursor signs in through its SDK's Node helper, which only an agent with the
-// runtime has: any connected VPS runs it in a throwaway HOME and hands the
-// minted key back; that box keeps nothing.
-function cursorCapableVps(): string | null {
-  const rows = db.select().from(vpsTable).all();
-  for (const v of rows) {
-    const client = getAgentClientForVpsId(v.id);
-    if (client.status === 'connected' && client.hello?.cursor_available && client.hello?.global_accounts) return v.id;
-  }
-  return null;
-}
+// Grok Build: `grok login` on a connected VPS with the CLI, in a throwaway
+// home; the login comes back to the hub and the box keeps nothing.
 
-async function startCursorAgentLogin(): Promise<{ vpsId: string; loginId: string; url: string }> {
-  const vpsId = cursorCapableVps();
-  if (!vpsId) throw new Error(`${providerName('cursor')} sign-in needs one connected machine with its runtime (update that machine's agent).`);
-  const r = await getAgentClientForVpsId(vpsId).call<{ ok: boolean; login_id: string; url: string }>('cursor_login_start', { isolated: true }, { timeoutMs: 60_000 });
-  if (!r?.ok || !r.url) throw new Error(`${providerName('cursor')} did not return a sign-in link`);
+async function startGrokAgentLogin(): Promise<{ vpsId: string; loginId: string; url: string }> {
+  const vpsId = capableVpsIds('grok_available')[0];
+  if (!vpsId) throw new Error(`${providerName('grok')} sign-in needs one connected machine with its CLI (update that machine's agent).`);
+  const r = await getAgentClientForVpsId(vpsId).call<{ ok: boolean; login_id: string; url: string }>('grok_login_start', {}, { timeoutMs: 60_000 });
+  if (!r?.ok || !r.url) throw new Error(`${providerName('grok')} did not return a sign-in link`);
   return { vpsId, loginId: r.login_id, url: r.url };
 }
 
-async function cancelCursorAgentLogin(c: { vpsId: string; loginId: string }): Promise<void> {
-  await getAgentClientForVpsId(c.vpsId).call('cursor_login_cancel', { login_id: c.loginId });
+async function cancelGrokAgentLogin(c: { vpsId: string; loginId: string }): Promise<void> {
+  await getAgentClientForVpsId(c.vpsId).call('grok_login_cancel', { login_id: c.loginId });
 }
 
-async function pollCursorAgentLogin(a: Attempt): Promise<void> {
-  const c = a.cursor!;
+async function pollGrokAgentLogin(a: Attempt): Promise<void> {
+  const c = a.grok!;
   while (!a.cancelled && Date.now() - a.createdAt < ATTEMPT_TTL_MS) {
     await new Promise((r) => setTimeout(r, 3_000));
     if (a.cancelled) return;
     try {
       const r = await getAgentClientForVpsId(c.vpsId).call<{ ok: boolean; status: string; error?: string; email?: string;
-        credentials?: { apiKey: string; expiresAt?: number | null } }>('cursor_login_status', { login_id: c.loginId });
+        credentials?: Omit<GrokSecret, 'expiresAt'> & { expiresAt?: string | null } }>('grok_login_status', { login_id: c.loginId });
       if (r.status === 'pending') continue;
-      if (r.status !== 'success' || !r.credentials?.apiKey) { a.phase = 'error'; a.error = r.error ?? 'Sign-in failed'; return; }
+      if (r.status !== 'success' || !r.credentials?.accessToken) { a.phase = 'error'; a.error = r.error ?? 'Sign-in failed'; return; }
       a.phase = 'verifying';
-      const secret: CursorSecret = { apiKey: r.credentials.apiKey, expiresAt: r.credentials.expiresAt ?? null };
-      const row = saveLogin('cursor', secret, {
+      const ends = Date.parse(r.credentials.expiresAt ?? '');
+      const secret: GrokSecret = { ...r.credentials, expiresAt: Number.isFinite(ends) ? ends : null };
+      const row = saveLogin('grok', secret, {
         email: r.email ?? null, displayName: null, organization: null, plan: null,
-        accountKey: accountKeyFor('cursor', { email: r.email }), accessExpiresAt: secret.expiresAt ?? null, loginExpiresAt: secret.expiresAt ?? null,
+        accountKey: accountKeyFor('grok', { email: r.email }), accessExpiresAt: secret.expiresAt ?? null, loginExpiresAt: secret.expiresAt ?? null,
       }, a.accountId);
       a.account = await afterLogin(row);
       a.phase = 'success';
@@ -309,26 +301,22 @@ async function pollCursorAgentLogin(a: Attempt): Promise<void> {
 
 // Antigravity: `agy acp --login` on a connected VPS with the runtime, in a
 // throwaway home; the token comes back to the hub and the box keeps nothing.
-function agyCapableVpsIds(): string[] {
-  // The hub's own box first: the quota probe starts an agy every reading, and
-  // a customer's VPS should not pay for it while the hub's can.
+function capableVpsIds(cli: 'antigravity_available' | 'grok_available'): string[] {
+  // The hub's own box first: a usage reading starts the CLI every time, and a
+  // customer's VPS should not pay for it while the hub's can.
   const local = new Set(['127.0.0.1', 'localhost', '::1', ...Object.values(networkInterfaces())
     .flatMap((list) => (list ?? []).map((a) => a.address))]);
   return db.select().from(vpsTable).all()
     .filter((v) => {
       const client = getAgentClientForVpsId(v.id);
-      return client.status === 'connected' && !!client.hello?.antigravity_available && !!client.hello?.global_accounts;
+      return client.status === 'connected' && !!client.hello?.[cli] && !!client.hello?.global_accounts;
     })
     .sort((a, b) => Number(local.has(b.ip)) - Number(local.has(a.ip)))
     .map((v) => v.id);
 }
 
-function agyCapableVps(): string | null {
-  return agyCapableVpsIds()[0] ?? null;
-}
-
 async function startAgyLogin(): Promise<{ vpsId: string; loginId: string; url: string }> {
-  const vpsId = agyCapableVps();
+  const vpsId = capableVpsIds('antigravity_available')[0];
   if (!vpsId) throw new Error(`${providerName('antigravity')} sign-in needs one connected machine with its CLI (update that machine's agent).`);
   const r = await getAgentClientForVpsId(vpsId).call<{ ok: boolean; login_id: string; url: string }>(
     'antigravity_login_start', {}, { timeoutMs: 90_000 });
@@ -372,8 +360,10 @@ async function submitAgyCode(a: Attempt, code: string): Promise<AttemptView> {
 
 // ── Account management ───────────────────────────────────────────────────────
 
+/** An empty name is a choice: logo and gauges alone in the header. */
 export function renameAccount(id: string, name: string): void {
-  db.update(providerAccounts).set({ name: name.trim().slice(0, 80) }).where(eq(providerAccounts.id, id)).run();
+  const next = name.trim().slice(0, 80);
+  db.update(providerAccounts).set({ name: next, hideName: next ? 0 : 1 }).where(eq(providerAccounts.id, id)).run();
   const row = getAccountRow(id);
   if (row) void pushToAgents([row], { credentials: false });
   emitAccountsChanged();
@@ -444,14 +434,14 @@ export async function pushAccountsToClient(client: AgentClient): Promise<void> {
 export function repairAfterAuthError(id: string, vpsId: string, live = true): void {
   const row = getAccountRow(id);
   if (!row) return;
-  if (row.provider === 'antigravity') {
+  if (!hubRefreshes(row)) {
     // A replayed old failure must not expire a login signed in since.
     if (!live) return;
-    // No hub refresh to try: agy refreshes on the box, so a refused sign-in
-    // means Google dropped the login. The account says so everywhere and asks
-    // for a new sign-in (saveLogin sets it back to ok).
+    // No hub refresh to try (`hubRefreshes`): a refused sign-in means the
+    // provider dropped the login. The account says so everywhere and asks for
+    // a new sign-in (saveLogin sets it back to ok).
     if (row.status !== 'expired') {
-      db.update(providerAccounts).set({ status: 'expired', lastError: 'Google refused the sign-in — sign in again' })
+      db.update(providerAccounts).set({ status: 'expired', lastError: `${row.provider === 'antigravity' ? 'Google' : providerName(row.provider as SessionProvider)} refused the sign-in — sign in again` })
         .where(eq(providerAccounts.id, id)).run();
       syncVpsLoginColumns();
       emitAccountsChanged();
@@ -465,8 +455,9 @@ export function repairAfterAuthError(id: string, vpsId: string, live = true): vo
 
 // ── Refresh ──────────────────────────────────────────────────────────────────
 
-/** Only Claude and Codex logins rotate through the hub. Cursor's is a key;
- *  Antigravity's agy refreshes on the box itself (see AntigravitySecret). */
+/** Only Claude and Codex logins rotate through the hub. Grok Build's lasts 60
+ *  days and is signed in again; Antigravity's agy refreshes on the box itself
+ *  (see AntigravitySecret). */
 function hubRefreshes(row: AccountRow): boolean {
   return row.provider === 'claude' || row.provider === 'codex';
 }
@@ -604,7 +595,7 @@ export function accountUsage(id: string): AccountUsage | null {
 
 export function pollAccountUsage(id: string, opts: { force?: boolean; steady?: boolean } = {}): Promise<AccountUsage | null> {
   const row = getAccountRow(id);
-  if (!row || row.provider === 'cursor' || row.status === 'expired') {
+  if (!row || row.status === 'expired') {
     return Promise.resolve(accountUsage(id));
   }
   const st = usageState(id);
@@ -628,6 +619,8 @@ export function pollAccountUsage(id: string, opts: { force?: boolean; steady?: b
         if (next.ok) next.resets = claudeResets(r.body?.cedar_ember);
       } else if (row.provider === 'antigravity') {
         next = await agyUsage(row);
+      } else if (row.provider === 'grok') {
+        next = await grokUsage(row);
       } else {
         const secret = openSecret<CodexSecret>(row);
         const r = await codexUsage(secret);
@@ -657,7 +650,7 @@ async function agyUsage(row: AccountRow): Promise<AccountUsage> {
   let r: Reading | null = null;
   // Any box with the CLI answers for any account; one whose agent predates the
   // reading (-32601, mid fleet update) passes the question on.
-  for (const vpsId of agyCapableVpsIds()) {
+  for (const vpsId of capableVpsIds('antigravity_available')) {
     try {
       r = await getAgentClientForVpsId(vpsId).call<Reading>('antigravity_quota', { account_profile: row.id }, { timeoutMs: 75_000 });
       break;
@@ -699,6 +692,39 @@ async function agyUsage(row: AccountRow): Promise<AccountUsage> {
     fiveHour: five ? { utilization: five.percent, resetsAt: five.resetsAt } : null,
     sevenDay: week ? { utilization: week.percent, resetsAt: week.resetsAt } : null,
     limits,
+  };
+}
+
+/** Grok Build's plan has ONE window (a week; a month on the older plans), read
+ *  by its CLI on ONE box that has it (grok_catalog § usage). */
+async function grokUsage(row: AccountRow): Promise<AccountUsage> {
+  const fetchedAt = Date.now();
+  type Reading = { ok: boolean; reason?: string; plan?: string | null; period?: string | null;
+    used_percent?: number; resets_at_ms?: number | null };
+  let r: Reading | null = null;
+  for (const vpsId of capableVpsIds('grok_available')) {
+    try {
+      r = await getAgentClientForVpsId(vpsId).call<Reading>('grok_usage', { account_profile: row.id }, { timeoutMs: 75_000 });
+      break;
+    } catch (e: any) {
+      if (e?.code !== -32601) throw e; // an agent mid fleet update: ask the next
+    }
+  }
+  if (!r?.ok || typeof r.used_percent !== 'number') {
+    return { ok: false, fetchedAt, provider: 'grok', error: r?.reason === 'logged_out' ? 'no_credentials' : r?.reason ?? 'no_quota', statusCode: null };
+  }
+  if (r.plan && r.plan !== row.plan) {
+    db.update(providerAccounts).set({ plan: r.plan }).where(eq(providerAccounts.id, row.id)).run();
+    emitAccountsChanged();
+  }
+  const percent = Math.min(100, Math.max(0, Math.round(r.used_percent * 10) / 10));
+  const resetsAt = typeof r.resets_at_ms === 'number' ? new Date(r.resets_at_ms).toISOString() : null;
+  const weekly = r.period !== 'monthly';
+  return {
+    ok: true, fetchedAt, provider: 'grok', subscriptionType: r.plan ?? row.plan ?? null,
+    fiveHour: null, sevenDay: weekly ? { utilization: percent, resetsAt } : null,
+    limits: [{ kind: weekly ? 'weekly_all' : 'monthly', group: weekly ? 'weekly' : 'monthly', percent,
+      severity: percent >= 90 ? 'critical' : percent >= 75 ? 'warning' : 'normal', resetsAt }],
   };
 }
 
@@ -786,7 +812,7 @@ export function claimAccountReset(id: string, grantId: string): Promise<ResetCla
     const row = getAccountRow(id);
     const st = usageState(id);
     const fail = (outcome: ResetClaim['outcome'], reason: string): ResetClaim => ({ outcome, reason, usage: accountUsage(id) });
-    if (!row || row.provider === 'cursor' || row.provider === 'antigravity') return fail('unavailable', 'no_resets');
+    if (!row || row.provider === 'grok' || row.provider === 'antigravity') return fail('unavailable', 'no_resets');
     if (row.status === 'expired') return fail('error', 'signed_out');
     const grant = st.last?.resets?.grants.find((x) => x.id === grantId);
     if (!grant) return fail('unavailable', 'unknown_grant');

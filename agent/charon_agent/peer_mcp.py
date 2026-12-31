@@ -31,7 +31,7 @@ PEER_MODEL_INSTRUCTIONS = (
     "start_sub_session opens a NEW Charon session under this one, visible in the "
     "user's Charon sidebar: use it only when the user asks for a Charon session or "
     "sub-session, for work they can open and follow in Charon, or for another "
-    "provider than yours (Claude, Codex, Antigravity, Cursor). A bare \"agent\", \"subagent\" or "
+    "provider than yours (Claude, Codex, Antigravity, Grok Build). A bare \"agent\", \"subagent\" or "
     "\"in parallel\" means your native subagent tool; ordinary coding tasks need "
     "neither. Its final answer arrives later as a <charon-peer-reply>, once its "
     "background work and its own sub-sessions are done (a failure arrives the same "
@@ -123,22 +123,27 @@ _TOOLS = [
         "name": "start_sub_session",
         "description": (
             "Open a NEW, separate Charon session under this one (same VPS, shown in the "
-            "user's Charon sidebar; Claude, Codex, Antigravity or Cursor) and send it `task`. Not your "
+            "user's Charon sidebar; Claude, Codex, Antigravity or Grok Build) and send it `task`. Not your "
             "native subagent tool: use it only when the user asks for a Charon session or "
             "sub-session, something they can follow in Charon, or another provider. "
             "Returns its @handle at once; its final answer arrives later as a "
             "<charon-peer-reply>, once its background work and its own sub-sessions are "
             "done (a failure too), so end your turn instead of polling. Left idle it "
             "falls asleep (send_message wakes it), and is deleted about a day later. Never "
-            "more permissions than this session."
+            "more permissions than this session. usage_warning in the result: its plan is "
+            "nearly or fully used up, so it may stop before it finishes."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "task": {"type": "string", "description": "Full instructions for the sub-session"},
                 "name": {"type": "string", "description": "Optional display name"},
-                "provider": {"type": "string", "enum": ["claude", "codex", "antigravity", "cursor"],
+                "provider": {"type": "string", "enum": ["claude", "codex", "antigravity", "grok"],
                              "description": "Default: same as this session"},
+                "account": {"type": "string",
+                            "description": "Which of the provider's accounts, by its number (\"2\") or its name, "
+                                           "as usage_limits lists them. Default: this session's own account for "
+                                           "its provider, else the provider's first"},
                 "model": {"type": "string"},
                 "effort": {"type": "string"},
                 "mode": {"type": "string", "description": "Permission mode, capped at this session's"},
@@ -152,6 +157,17 @@ _TOOLS = [
             "additionalProperties": False,
         },
         "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False},
+    },
+    {
+        "name": "usage_limits",
+        "description": (
+            "The user's accounts, for each provider, and what is left of each one's plan "
+            "limits: percent left and reset time of each window. default marks the account "
+            "a sub-session takes when you name none. Read it before you hand out long or "
+            "parallel work, to pick the provider and the account."
+        ),
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
     },
     {
         "name": "interrupt_sub_session",
@@ -399,11 +415,19 @@ def _handle(request: dict[str, Any], source_session_id: str, socket_path: str) -
                 })
             elif name == "start_sub_session":
                 spawn = {"source_session_id": source_session_id}
-                for key in ("task", "name", "provider", "model", "effort", "mode", "cwd", "unattended"):
+                for key in ("task", "name", "provider", "account", "model", "effort", "mode", "cwd", "unattended"):
                     if args.get(key) is not None:
                         spawn[key] = args[key]
+                # A model may well write the number as a number.
+                if type(spawn.get("account")) is int:
+                    spawn["account"] = str(spawn["account"])
                 # Hub answer (25 s) + child readiness (20 s) + slack.
                 value = _agent_call(socket_path, "peer_spawn", spawn, timeout=75.0)
+            elif name == "usage_limits":
+                # Hub answer (25 s) + slack.
+                value = _agent_call(socket_path, "peer_usage", {
+                    "source_session_id": source_session_id,
+                }, timeout=45.0)
             elif name == "interrupt_sub_session":
                 value = _agent_call(socket_path, "peer_interrupt", {
                     "source_session_id": source_session_id,

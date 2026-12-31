@@ -1,6 +1,6 @@
 import 'server-only';
 import type { AgentKind, ModelNotice, ModelNoticesResponse } from '@/lib/types/api';
-import { getSetting, setSetting } from './settings';
+import { getSetting, isBackendEnabled, setSetting } from './settings';
 import { SESSION_PROVIDERS, type SessionProvider } from '@/lib/sessionCapabilities';
 import { publish } from '@/lib/server/sync/syncBus';
 
@@ -30,10 +30,11 @@ function read(): Ledger {
   return emptyLedger();
 }
 
+/** A backend switched off on this hub (`<id>.enabled`) announces nothing. */
 function response(state: Ledger): ModelNoticesResponse {
   return {
     revision: state.revision,
-    ...Object.fromEntries(SESSION_PROVIDERS.map((k) => [k, state[k]?.unread ?? []])),
+    ...Object.fromEntries(SESSION_PROVIDERS.map((k) => [k, isBackendEnabled(k) ? state[k]?.unread ?? [] : []])),
   } as ModelNoticesResponse;
 }
 
@@ -72,8 +73,11 @@ export function normalizeNoticeModel(kind: AgentKind, model: ModelNotice): Model
 }
 
 /** Monotonic union across VPSes/catalogs. Empty/failed refreshes never reset
- * history; the first nonempty catalog per provider is a silent baseline. */
+ * history; the first nonempty catalog per provider is a silent baseline. A
+ * backend switched off records nothing: turned back on, it announces what
+ * came out meanwhile. */
 export function observeModels(kind: AgentKind, models: ModelNotice[]): void {
+  if (!isBackendEnabled(kind)) return;
   const catalog = new Map<string, ModelNotice>();
   for (const model of models) {
     const normalized = normalizeNoticeModel(kind, model);

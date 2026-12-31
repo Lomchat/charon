@@ -643,7 +643,7 @@ class GitWorkspaceTest(unittest.TestCase):
 
     def test_agent_worktrees_are_not_projects(self):
         # `.claude/worktrees/wf_*` are linked worktrees of a repo the panel
-        # already lists; Codex/Cursor park theirs under `.codex`/`.cursor`.
+        # already lists; Codex/Grok park theirs under `.codex`/`.cursor`.
         for rel in (".claude/worktrees/wf_1", ".codex/worktrees/a1/proj",
                     ".cursor/worktrees/proj/b2"):
             p = os.path.join(self.dir, rel)

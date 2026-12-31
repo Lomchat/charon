@@ -91,6 +91,8 @@ export type BridgeEvent =
   // change only; persisted (agent_sessions.effective_model + per-row
   // session_messages.model stamp, migration 0020).
   | { type: 'effective_model'; model: string }
+  // Another model answers instead of the chosen one, or no longer does (§14.143).
+  | { type: 'model_substitution'; substitution: import('@/lib/modelSubstitution').ModelSubstitution | null }
   // bg_task = background-task lifecycle (agent >= 0.13.0, SDK Task*Message):
   // started / updated / finished. Drives the BgTasks bar above the chat
   // input. Persisted as a role='event' row; high-volume routing (focused conn).
@@ -242,8 +244,8 @@ export type AccountUsageWindow = {
   resetsAt: string | null;     // ISO 8601, or null when the window is idle
 };
 export type AccountUsageLimit = {
-  kind: string;                // 'session' | 'weekly_all' | 'weekly_scoped' | …
-  group?: string | null;       // 'weekly' | 'session' | …
+  kind: string;                // 'session' | 'weekly_all' | 'weekly_scoped' | 'monthly' | …
+  group?: string | null;       // 'weekly' | 'session' | 'monthly' | …
   percent: number;             // 0–100
   severity: string;            // 'normal' | 'warning' | 'critical' | …
   resetsAt?: string | null;
@@ -255,8 +257,10 @@ export type AccountUsage = {
   accountKey?: string | null;
   /** 'account' = a hub account's reading (§14.115): VPS-independent, ONE
    *  `account_usage` frame per reading (sessionId `accounts`), stored under the
-   *  account, never per VPS. Absent = a legacy per-VPS reading (sessionId = vpsId). */
-  scope?: 'account';
+   *  account, never per VPS. Absent = a legacy per-VPS reading (sessionId = vpsId).
+   *  'endpoint' = a custom endpoint's key (OpenCode Go), read by the session's
+   *  own route, never broadcast nor recorded in the usage history. */
+  scope?: 'account' | 'endpoint';
   ok: boolean;
   fetchedAt: number;           // hub Date.now() (ms) — for "updated Ns ago"
   // Which coding-agent account these gauges belong to. 'claude' (default when
@@ -354,7 +358,7 @@ export type SyntheticEvent =
   // browser discards its buffer. A failed flush announces nothing (the buffer
   // runs on). Focused-only, like the `assistant_text` deltas it closes.
   | { type: 'assistant_flushed'; rowId: number | null; length: number; tsMs: number | null;
-      model: string | null; content?: string; duplicate?: true }
+      model: string | null; substitutedFor?: string; content?: string; duplicate?: true }
   // Replay only: the `assistant_text` deltas that follow EXTEND persisted row
   // `rowId`, whose first `length` chars are already rendered (a SIGTERM
   // partial). Never sent for a buffer that stays inside that prefix.
@@ -390,8 +394,8 @@ export type SyntheticEvent =
       // Third backend, same contract (§14.103/§14.104). The emitter forwards
       // every provider's columns by derivation (`pickVpsRuntimeFields`), so
       // these are here to TYPE the payload, not to enumerate it.
-      cursorAvailable?: number | null; cursorSdkVersion?: string | null;
-      cursorLoggedIn?: number | null;
+      grokAvailable?: number | null; grokVersion?: string | null;
+      grokLoggedIn?: number | null;
       antigravityAvailable?: number | null; antigravityVersion?: string | null;
       antigravityLoggedIn?: number | null }
   // Per-session "finished, unread" marker fanned onto the global SSE bus

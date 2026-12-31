@@ -22,7 +22,9 @@ import type { Vps, VpsFolder } from '@/lib/db/schema';
 import type { BulkDeleteSessionsResponse, SessionListItem, AgentKind } from '@/lib/types/api';
 import AgentLogo from './AgentLogo';
 import { IconSearch, IconTrash } from './icons';
-import { subSessionsDeletedWith } from './sidebarSubSessions';
+import { DeleteWarnings } from './DeleteSessionsModal';
+import { deleteRisk } from './deleteRisk';
+import HoldButton from './HoldButton';
 import {
   buildPausedTree, formatAgo, formatStamp, groupCheckState, sessionHeadline,
   toggleGroup, toggleRow, type CheckState,
@@ -135,7 +137,9 @@ export default function PausedSessionsModal({
   const visible = useMemo(() => new Set(tree.ids), [tree]);
   const selectedIds = everything.ids.filter((id) => selected.has(id));
   const hiddenSelected = selectedIds.filter((id) => !visible.has(id)).length;
-  const alsoDeleted = subSessionsDeletedWith(selectedIds, allSessions ?? sessions);
+  // Paused is not harmless: a reminder still wakes it, a sub-session may work.
+  const risk = deleteRisk(sessions.filter((s) => selected.has(s.id)), allSessions ?? sessions, now);
+  const deleteLabel = busy ? 'Deleting…' : risk.subs.length ? `Delete ${selectedIds.length + risk.subs.length} permanently` : 'Delete permanently';
   const order = selectable(tree.ids);
 
   function edit(next: Set<string>) {
@@ -202,9 +206,9 @@ export default function PausedSessionsModal({
         <span className="pc-warn">
           Permanently delete <b>{plural(selectedIds.length, 'session')}</b> and their whole
           history{hiddenSelected ? <> — <b>{hiddenSelected}</b> of them hidden by the filter</> : null}?
-          {alsoDeleted.length > 0 && (
+          {risk.idle.length > 0 && (
             <span role="alert">
-              {' '}<b>{plural(alsoDeleted.length, 'sub-session')}</b> deleted with {selectedIds.length === 1 ? 'it' : 'them'}: {alsoDeleted
+              {' '}<b>{plural(risk.idle.length, `${risk.working.length ? 'other ' : ''}sub-session`)}</b> deleted with {selectedIds.length === 1 ? 'it' : 'them'}: {risk.idle
                 .map((s) => s.name || (s.handle ? `@${s.handle}` : s.id.slice(0, 8))).join(', ')}.
             </span>
           )}
@@ -216,9 +220,9 @@ export default function PausedSessionsModal({
       </>}
       foot={confirming ? <>
         <button type="button" className="st-btn" autoFocus disabled={busy} onClick={() => setConfirming(false)}>Back</button>
-        <button type="button" className="st-btn danger" disabled={busy || selectedIds.length === 0} onClick={() => { void runDelete(); }}>
-          {busy ? 'Deleting…' : alsoDeleted.length ? `Delete ${selectedIds.length + alsoDeleted.length} permanently` : 'Delete permanently'}
-        </button>
+        {risk.grave
+          ? <HoldButton disabled={busy} icon={<IconTrash />} onClick={() => { void runDelete(); }}>{deleteLabel}</HoldButton>
+          : <button type="button" className="st-btn danger" disabled={busy || selectedIds.length === 0} onClick={() => { void runDelete(); }}>{deleteLabel}</button>}
       </> : <>
         <button type="button" className="st-btn" onClick={onClose}>Close</button>
         <button type="button" className="st-btn danger" disabled={selectedIds.length === 0}
@@ -305,6 +309,7 @@ export default function PausedSessionsModal({
           ))}
         </div>
 
+        {confirming && risk.grave && <div className="pc-messages pc-risk"><DeleteWarnings risk={risk} now={now} /></div>}
         {(notice || error) && (
           <div className="pc-messages">
             {notice && <p className="pc-notice">{notice}</p>}

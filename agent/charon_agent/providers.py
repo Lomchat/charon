@@ -49,8 +49,8 @@ class ProviderSpec:
         # ── History surgery, declared rather than inferred ────────────────────
         # `rollback_session` and `compact_session` used to be `kind == "codex"`
         # with a Claude FALLTHROUGH, which is the §14.102 failure in its most
-        # destructive form: a Cursor rewind ran Claude's transcript fork, which
-        # NULLs `claude_session_id` — for Cursor that column is the agent id,
+        # destructive form: a Grok rewind ran Claude's transcript fork, which
+        # NULLs `claude_session_id` — for Grok that column is the agent id,
         # i.e. the only resume handle there is, so the conversation was gone.
         # A backend that cannot do the operation says so and the server answers
         # -32602 instead of borrowing someone else's mechanism.
@@ -94,14 +94,14 @@ def _codex_availability() -> "tuple[bool, str]":
     return CODEX_AVAILABLE, f"Codex SDK unavailable: {CODEX_IMPORT_ERROR}"
 
 
-def _cursor_class() -> Any:
-    from .cursor_session import CursorSession
-    return CursorSession
+def _grok_class() -> Any:
+    from .grok_session import GrokSession
+    return GrokSession
 
 
-def _cursor_availability() -> "tuple[bool, str]":
-    from .cursor_runtime import CURSOR_AVAILABLE, CURSOR_IMPORT_ERROR
-    return CURSOR_AVAILABLE, f"Cursor SDK unavailable: {CURSOR_IMPORT_ERROR}"
+def _grok_availability() -> "tuple[bool, str]":
+    from .grok_runtime import availability
+    return availability()
 
 
 def _antigravity_class() -> Any:
@@ -129,12 +129,10 @@ PROVIDERS: "dict[str, ProviderSpec]" = {
         "antigravity", "session_config", _antigravity_class, _antigravity_availability,
         rewind=None, compact="slash_command",
     ),
-    # No rollback primitive and no transcript fork to branch at; compaction is
-    # `agent.summarize()` (cursor-sdk ≥ 1.4). The hub hides the rewind button
-    # from the registry's `rewind` capability.
-    "cursor": ProviderSpec(
-        "cursor", "session_config", _cursor_class, _cursor_availability,
-        rewind=None, compact="native",
+    # Grok Build's `grok` over ACP, with its own rewind and compaction calls.
+    "grok": ProviderSpec(
+        "grok", "session_config", _grok_class, _grok_availability,
+        rewind="native", compact="native",
     ),
 }
 
