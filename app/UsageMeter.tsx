@@ -166,16 +166,19 @@ function UsageHead({ provider, plan, onRefresh, usage }: {
       {provider ? <BrandLogo brand={provider} size={15} /> : null}
       <span className="pop-title">Usage</span>
       {plan ? <span className="pop-badge">{plan}</span> : null}
-      {resets > 0 && account ? (
-        <button type="button" className="pop-action um-resets" onClick={() => openAccountResets(account)}
-          title="banked limit resets" aria-label={`${resets} limit reset${resets > 1 ? 's' : ''} available`}>
-          <IconArrowCounterclockwise />{resets} reset{resets > 1 ? 's' : ''}
-        </button>
-      ) : null}
       {usage?.scope === 'account' && account ? (
         <button type="button" className="pop-action" onClick={() => openUsage('limits', account)} title="who used it">Details</button>
       ) : null}
       {onRefresh ? <button type="button" className="pop-icon-btn" onClick={onRefresh} title="Refresh" aria-label="Refresh usage">↻</button> : null}
+      {/* A line of its own: beside the plan it pushed ↻ under the logo. */}
+      {resets > 0 && account ? (
+        <div className="um-resets-line">
+          <button type="button" className="pop-action um-resets" onClick={() => openAccountResets(account)}
+            title="banked limit resets" aria-label={`${resets} limit reset${resets > 1 ? 's' : ''} available`}>
+            <IconArrowCounterclockwise />{resets} reset{resets > 1 ? 's' : ''}
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
